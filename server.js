@@ -21,9 +21,20 @@ const MAX_LIVES = 3;
 const RESPAWN_MS = 3000;
 const HIT_INV_MS = 700;
 const RESPAWN_INV_MS = 2000;
-const ULT_INV_MS = 1500;
 const MAX_PLAYERS = 3;
 const COLORS = ['#4fc3f7', '#81c784', '#ffb74d', '#ba68c8', '#f06292', '#fff176'];
+
+// ---------- 대시 (Space) ----------
+const DASH_MS = 160;
+const DASH_SPEED = 720;
+const DASH_CD = 2000;
+const DASH_INV_MS = 280;
+
+// ---------- 시간정지 (R) ----------
+const TIME_STOP_MS = 5000; // 파동이 보스에 닿으면 정지되는 시간
+const WAVE_SPEED = 750;
+const WAVE_MAX = 1100;
+const ULT_INV_MS = 600;
 
 // ---------- 보스 체력 (사람 수에 따라 변경) ----------
 // maxHp = teacher.hp * 10 * (1 + 0.6 * (인원 - 1))
@@ -36,7 +47,7 @@ const SKILL = {
   basic: { cd: 250, dmg: 10, speed: 600, r: 4 }, // 마우스 클릭
   s1: { cd: 4000, dmg: 8, count: 5, spread: 0.18, speed: 650, r: 5 }, // Q: 산탄
   s2: { cd: 7000, dmg: 60, speed: 420, r: 14 }, // E: 파괴탄 (보스 탄을 지우며 날아감)
-  ult: { dmg: 400, max: 100, gain: 0.4 }, // R: 궁극기 (게이지 가득 찼을 때)
+  ult: { max: 100, gain: 0.4 }, // R: 시간정지 (게이지 가득 찼을 때)
 };
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -47,7 +58,26 @@ const respawnPoint = () => ({ x: W / 2 + (Math.random() - 0.5) * 60, y: H - 60 }
 const bossMaxHp = (teacher, n) =>
   Math.round(teacher.hp * BOSS_HP_UNIT * (1 + BOSS_HP_PER_EXTRA * (Math.max(1, n) - 1)));
 
-function movePlayer(p) {
+// 파티 전체 남은 체력 비율 (목숨 포함) -> 등급 E~A
+function healthRatio(party) {
+  const ps = [...party.players.values()];
+  if (!ps.length) return 0;
+  let pool = 0;
+  for (const p of ps) {
+    if (p.state === 'out') continue;
+    const hp = p.state === 'respawning' ? PLAYER_MAX_HP : p.hp;
+    pool += (p.lives - 1) * PLAYER_MAX_HP + hp;
+  }
+  return Math.max(0, pool / (ps.length * MAX_LIVES * PLAYER_MAX_HP));
+}
+const rankOf = (r) => (r >= 0.8 ? 'A' : r >= 0.6 ? 'B' : r >= 0.4 ? 'C' : r >= 0.2 ? 'D' : 'E');
+
+function movePlayer(p, now) {
+  if (p.dashUntil && now < p.dashUntil) {
+    p.x = clamp(p.x + p.dashDx * DASH_SPEED * DT, PLAYER_R, W - PLAYER_R);
+    p.y = clamp(p.y + p.dashDy * DASH_SPEED * DT, PLAYER_R, H - PLAYER_R);
+    return;
+  }
   const dx = (p.input.right ? 1 : 0) - (p.input.left ? 1 : 0);
   const dy = (p.input.down ? 1 : 0) - (p.input.up ? 1 : 0);
   const len = Math.hypot(dx, dy) || 1;
@@ -77,6 +107,11 @@ function resetPlayer(p, i) {
   p.cd1At = 0;
   p.cd2At = 0;
   p.ult = 0;
+  p.dashUntil = 0;
+  p.dashCdAt = 0;
+  p.dashDx = 0;
+  p.dashDy = 0;
+  p.dealt = 0;
 }
 
 app.prepare().then(() => {
@@ -107,8 +142,12 @@ app.prepare().then(() => {
     party.status = 'waiting';
     party.bullets = [];
     party.shots = [];
-    party.fx = [];
     party.boss = null;
+    party.wave = null;
+    party.freezeUntil = 0;
+    party.score = 0;
+    party.bonus = 0;
+    party.events = [];
     let i = 0;
     for (const p of party.players.values()) {
       resetPlayer(p, i);
@@ -195,7 +234,11 @@ app.prepare().then(() => {
         boss: null,
         bullets: [],
         shots: [],
-        fx: [],
+        wave: null,
+        freezeUntil: 0,
+        score: 0,
+        bonus: 0,
+        events: [],
       });
       io.to('lobby').emit('parties', partiesList());
       cb && cb({ id });
@@ -241,12 +284,31 @@ app.prepare().then(() => {
       if (!party || !p || party.status !== 'playing' || p.state !== 'alive') return;
       if (typeof angle !== 'number' || !isFinite(angle)) return;
       const now = Date.now();
-      if (now - p.lastShot < SKILL.basic.cd) return;
+      if (now - p.lastShot < SKILL.basic.cd - 40) return; // 네트워크 지터 허용
       p.lastShot = now;
       addShot(party, p, angle, SKILL.basic, false);
     });
 
-    // 스킬 1(Q) / 스킬 2(E) / 궁극기(R)
+    // 대시 (Space)
+    socket.on('dash', () => {
+      const party = parties.get(socket.data.partyId);
+      const p = party && party.players.get(socket.id);
+      if (!party || !p || party.status !== 'playing' || p.state !== 'alive') return;
+      const now = Date.now();
+      if (now < p.dashCdAt) return;
+      const dx = (p.input.right ? 1 : 0) - (p.input.left ? 1 : 0);
+      const dy = (p.input.down ? 1 : 0) - (p.input.up ? 1 : 0);
+      if (!dx && !dy) return;
+      const len = Math.hypot(dx, dy);
+      p.dashDx = dx / len;
+      p.dashDy = dy / len;
+      p.dashUntil = now + DASH_MS;
+      p.dashCdAt = now + DASH_CD;
+      p.invUntil = Math.max(p.invUntil, now + DASH_INV_MS);
+      party.events.push(['dash', p.id, Math.round(p.x), Math.round(p.y)]);
+    });
+
+    // 스킬 1(Q) / 스킬 2(E) / 시간정지(R)
     socket.on('skill', ({ id, angle } = {}) => {
       const party = parties.get(socket.data.partyId);
       const p = party && party.players.get(socket.id);
@@ -266,14 +328,11 @@ app.prepare().then(() => {
         p.cd2At = now + SKILL.s2.cd;
         addShot(party, p, angle, SKILL.s2, true);
       } else if (id === 3) {
-        if (p.ult < SKILL.ult.max || !party.boss) return;
+        if (p.ult < SKILL.ult.max || !party.boss || party.wave || now < party.freezeUntil) return;
         p.ult = 0;
-        party.bullets = [];
-        party.boss.spiral = null;
-        party.boss.hp -= SKILL.ult.dmg;
+        party.wave = { x: p.x, y: p.y, r: 0 };
         p.invUntil = Math.max(p.invUntil, now + ULT_INV_MS);
-        party.fx.push({ x: p.x, y: p.y, life: 0.7, type: 0 });
-        party.fx.push({ x: party.boss.x, y: party.boss.y, life: 0.4, type: 1 });
+        party.events.push(['wv', Math.round(p.x), Math.round(p.y)]);
       }
     });
 
@@ -358,80 +417,100 @@ app.prepare().then(() => {
         p.hp = PLAYER_MAX_HP;
         p.state = 'alive';
         p.invUntil = now + RESPAWN_INV_MS;
+        p.dashUntil = 0;
       }
-      if (p.state === 'alive') movePlayer(p);
+      if (p.state === 'alive') movePlayer(p, now);
     }
     if (party.status !== 'playing') return;
 
     const b = party.boss;
     const teacher = party.teacher;
-    const mult = b.hp < b.maxHp / 2 ? { cd: 0.7, bullet: 1.2 } : { cd: 1, bullet: 1 };
 
-    // 보스 이동
-    b.t += DT;
-    b.x = W / 2 + Math.sin(b.t * 0.6 * teacher.speed) * 250;
-    b.y = 90 + Math.sin(b.t * 1.1) * 20;
-
-    // 패턴 발사
-    b.cd -= DT;
-    if (b.cd <= 0) {
-      const pat = teacher.patterns[b.idx % teacher.patterns.length];
-      firePattern(party, pat, mult);
-      b.idx++;
-      b.cd = pat.cooldown * mult.cd;
-    }
-
-    // 회오리
-    if (b.spiral && b.spiral.left > 0) {
-      const s = b.spiral;
-      s.timer -= DT;
-      if (s.timer <= 0) {
-        s.timer = 0.06;
-        for (let k = 0; k < 2; k++) {
-          const a = s.ang + k * Math.PI;
-          party.bullets.push({
-            x: b.x,
-            y: b.y,
-            vx: Math.cos(a) * s.speed,
-            vy: Math.sin(a) * s.speed,
-            r: s.r,
-            dmg: s.dmg,
-          });
-        }
-        s.ang += 0.35;
-        s.left--;
+    // 시간정지 파동: 보스에 닿으면 5초 정지
+    if (party.wave) {
+      const w = party.wave;
+      w.r += WAVE_SPEED * DT;
+      if (Math.hypot(b.x - w.x, b.y - w.y) <= w.r + BOSS_R) {
+        party.freezeUntil = now + TIME_STOP_MS;
+        party.wave = null;
+        party.events.push(['fz', Math.round(b.x), Math.round(b.y)]);
+      } else if (w.r > WAVE_MAX) {
+        party.wave = null;
       }
     }
+    const frozen = now < party.freezeUntil;
+    const mult = b.hp < b.maxHp / 2 ? { cd: 0.7, bullet: 1.2 } : { cd: 1, bullet: 1 };
 
-    // 보스 탄 이동
-    for (const bl of party.bullets) {
-      bl.x += bl.vx * DT;
-      bl.y += bl.vy * DT;
-    }
-    party.bullets = party.bullets.filter(
-      (bl) => bl.x > -40 && bl.x < W + 40 && bl.y > -40 && bl.y < H + 40
-    );
+    if (!frozen) {
+      // 보스 이동
+      b.t += DT;
+      b.x = W / 2 + Math.sin(b.t * 0.6 * teacher.speed) * 250;
+      b.y = 90 + Math.sin(b.t * 1.1) * 20;
 
-    // 플레이어 피격
-    for (const p of party.players.values()) {
-      if (p.state !== 'alive' || now < p.invUntil) continue;
-      for (let i = 0; i < party.bullets.length; i++) {
-        const bl = party.bullets[i];
-        if (Math.hypot(bl.x - p.x, bl.y - p.y) < bl.r + PLAYER_R) {
-          p.hp -= bl.dmg || 1;
-          p.invUntil = now + HIT_INV_MS;
-          party.bullets.splice(i, 1);
-          if (p.hp <= 0) {
-            p.hp = 0;
-            p.lives--;
-            if (p.lives > 0) {
-              p.state = 'respawning';
-              p.respawnAt = now + RESPAWN_MS;
-            } else {
-              p.state = 'out'; // 관전
-            }
+      // 패턴 발사
+      b.cd -= DT;
+      if (b.cd <= 0) {
+        const pat = teacher.patterns[b.idx % teacher.patterns.length];
+        firePattern(party, pat, mult);
+        b.idx++;
+        b.cd = pat.cooldown * mult.cd;
+      }
+
+      // 회오리
+      if (b.spiral && b.spiral.left > 0) {
+        const s = b.spiral;
+        s.timer -= DT;
+        if (s.timer <= 0) {
+          s.timer = 0.06;
+          for (let k = 0; k < 2; k++) {
+            const a = s.ang + k * Math.PI;
+            party.bullets.push({
+              x: b.x,
+              y: b.y,
+              vx: Math.cos(a) * s.speed,
+              vy: Math.sin(a) * s.speed,
+              r: s.r,
+              dmg: s.dmg,
+            });
           }
-          break;
+          s.ang += 0.35;
+          s.left--;
+        }
+      }
+
+      // 보스 탄 이동
+      for (const bl of party.bullets) {
+        bl.x += bl.vx * DT;
+        bl.y += bl.vy * DT;
+      }
+      party.bullets = party.bullets.filter(
+        (bl) => bl.x > -40 && bl.x < W + 40 && bl.y > -40 && bl.y < H + 40
+      );
+
+      // 플레이어 피격 (시간정지 중에는 탄이 멈춰서 안전)
+      for (const p of party.players.values()) {
+        if (p.state !== 'alive' || now < p.invUntil) continue;
+        for (let i = 0; i < party.bullets.length; i++) {
+          const bl = party.bullets[i];
+          if (Math.hypot(bl.x - p.x, bl.y - p.y) < bl.r + PLAYER_R) {
+            const dmg = bl.dmg || 1;
+            p.hp -= dmg;
+            p.invUntil = now + HIT_INV_MS;
+            party.bullets.splice(i, 1);
+            party.events.push(['ph', p.id, Math.round(p.x), Math.round(p.y), dmg]);
+            if (p.hp <= 0) {
+              p.hp = 0;
+              p.lives--;
+              party.events.push(['pd', p.id, Math.round(p.x), Math.round(p.y)]);
+              if (p.lives > 0) {
+                p.state = 'respawning';
+                p.respawnAt = now + RESPAWN_MS;
+              } else {
+                p.state = 'out'; // 관전
+              }
+            }
+            break;
+          }
         }
       }
     }
@@ -448,36 +527,42 @@ app.prepare().then(() => {
       }
       if (Math.hypot(s.x - b.x, s.y - b.y) < BOSS_R + s.r) {
         b.hp -= s.dmg;
+        party.score += s.dmg;
         const owner = party.players.get(s.owner);
-        if (owner) owner.ult = Math.min(SKILL.ult.max, owner.ult + s.dmg * SKILL.ult.gain);
+        if (owner) {
+          owner.dealt += s.dmg;
+          owner.ult = Math.min(SKILL.ult.max, owner.ult + s.dmg * SKILL.ult.gain);
+        }
+        party.events.push(['bh', Math.round(s.x), Math.round(s.y), s.dmg]);
         return false;
       }
       return true;
     });
 
-    // 이펙트 수명
-    for (const f of party.fx) f.life -= DT;
-    party.fx = party.fx.filter((f) => f.life > 0);
-
     // 승패
     if (b.hp <= 0) {
       b.hp = 0;
       party.status = 'won';
+      party.bonus = Math.round(healthRatio(party) * 1000); // 남은 체력 보너스
+      party.score += party.bonus;
       party.bullets = [];
       party.shots = [];
+      party.wave = null;
     } else if (![...party.players.values()].some((p) => p.state !== 'out')) {
       party.status = 'lost';
       party.bullets = [];
       party.shots = [];
+      party.wave = null;
     }
   }
 
   let tickCount = 0;
   setInterval(() => {
     tickCount++;
+    const now = Date.now();
 
     // 로비
-    for (const p of lobby.values()) movePlayer(p);
+    for (const p of lobby.values()) movePlayer(p, now);
     io.to('lobby').emit(
       'lobbyState',
       [...lobby.values()].map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, color: p.color }))
@@ -485,12 +570,17 @@ app.prepare().then(() => {
     if (tickCount % 30 === 0) io.to('lobby').emit('parties', partiesList());
 
     // 파티
-    const now = Date.now();
     for (const party of parties.values()) {
       updateParty(party);
+      const ratio = healthRatio(party);
       io.to(party.id).emit('partyState', {
         status: party.status,
         hostId: party.hostId,
+        score: party.score,
+        bonus: party.bonus,
+        rank: rankOf(ratio),
+        freeze: Math.max(0, party.freezeUntil - now),
+        wave: party.wave ? [Math.round(party.wave.x), Math.round(party.wave.y), Math.round(party.wave.r)] : null,
         players: [...party.players.values()].map((p) => ({
           id: p.id,
           name: p.name,
@@ -503,8 +593,10 @@ app.prepare().then(() => {
           inv: now < p.invUntil,
           cd1: Math.max(0, p.cd1At - now),
           cd2: Math.max(0, p.cd2At - now),
+          dash: Math.max(0, p.dashCdAt - now),
           ult: Math.floor(p.ult),
           respawn: p.state === 'respawning' ? Math.max(0, p.respawnAt - now) : 0,
+          dealt: Math.round(p.dealt),
         })),
         boss: party.boss && {
           x: party.boss.x,
@@ -512,10 +604,24 @@ app.prepare().then(() => {
           hp: party.boss.hp,
           maxHp: party.boss.maxHp,
         },
-        bullets: party.bullets.map((b) => [Math.round(b.x), Math.round(b.y), b.r]),
-        shots: party.shots.map((s) => [Math.round(s.x), Math.round(s.y), s.r, s.breaker ? 1 : 0]),
-        fx: party.fx.map((f) => [Math.round(f.x), Math.round(f.y), f.life, f.type]),
+        bullets: party.bullets.map((bl) => [
+          Math.round(bl.x),
+          Math.round(bl.y),
+          bl.r,
+          Math.round(bl.vx),
+          Math.round(bl.vy),
+        ]),
+        shots: party.shots.map((s) => [
+          Math.round(s.x),
+          Math.round(s.y),
+          s.r,
+          s.breaker ? 1 : 0,
+          Math.round(s.vx),
+          Math.round(s.vy),
+        ]),
+        ev: party.events,
       });
+      party.events = [];
     }
   }, TICK_MS);
 
