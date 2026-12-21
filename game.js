@@ -15,13 +15,12 @@ const C = {
   RESPAWN_INV_MS: 2000,
   MAX_PLAYERS: 3,
 
-  // R 시간정지
-  ULT_MAX: 200,
+  // R 궁극기 (직업마다 다름, 게이지 최대치는 jobs.js 의 ult.max)
   ULT_GAIN: 0.25, // 보스에게 준 데미지 x 0.25 만큼 충전
-  TIME_STOP_MS: 3000,
-  WAVE_SPEED: 750,
+  ULT_INV_MS: 600, // 궁극기 쓰는 순간 잠깐 무적
+  WAVE_SPEED: 750, // 시간정지 파동
   WAVE_MAX: 1100,
-  ULT_INV_MS: 600,
+  HOMING_SPEED: 520, // 요약 정리 유도탄
 
   // 보스
   BOSS_R: 40,
@@ -49,8 +48,13 @@ const publicJob = (j) => ({
   basic: { name: j.basic.name, cd: j.basic.cd },
   q: { name: j.q.name, cd: j.q.cd, type: j.q.type },
   e: { name: j.e.name, cd: j.e.cd, type: j.e.type },
-  ult: { name: j.ult.name },
+  icon: j.icon,
+  ult: { name: j.ult.name, desc: j.ult.desc, type: j.ult.type, max: j.ult.max },
 });
+
+// 탄 종류 (클라이언트가 모양을 다르게 그림)
+const SHOT = { basic: 0, breaker: 1, big: 2, homing: 3, skill: 4 };
+const jobIndex = (job) => Math.max(0, JOBS.indexOf(job));
 
 const clientConfig = () => ({
   W: C.W,
@@ -59,8 +63,6 @@ const clientConfig = () => ({
   HIT_R: C.HIT_R,
   MAX_LIVES: C.MAX_LIVES,
   MAX_PLAYERS: C.MAX_PLAYERS,
-  ULT_MAX: C.ULT_MAX,
-  TIME_STOP_MS: C.TIME_STOP_MS,
   DASH_CD: M.DASH_CD,
   BOSS_R: C.BOSS_R,
 });
@@ -102,8 +104,9 @@ const sanitizeInput = (i) => ({
   left: !!(i && i.left),
   right: !!(i && i.right),
 });
-const initialSpawn = (i) => ({ x: clamp(C.W / 2 + (i - 1) * 80, 40, C.W - 40), y: C.H - 60 });
-const respawnPoint = () => ({ x: C.W / 2 + (Math.random() - 0.5) * 60, y: C.H - 60 });
+// 아래쪽 스킬바(HUD)에 가리지 않도록 조금 위에서 시작
+const initialSpawn = (i) => ({ x: clamp(C.W / 2 + (i - 1) * 80, 40, C.W - 40), y: C.H - 130 });
+const respawnPoint = () => ({ x: C.W / 2 + (Math.random() - 0.5) * 60, y: C.H - 130 });
 
 // ---------- 파티 ----------
 function createParty(id, teacherId, now) {
@@ -143,6 +146,9 @@ function resetPlayer(p, i) {
   p.eAt = 0;
   p.dashCdAt = 0;
   p.rapidUntil = 0;
+  p.beamUntil = 0;
+  p.beamAcc = 0;
+  p.buffUntil = 0;
   p.ult = 0;
   p.dealt = 0;
 }
@@ -154,7 +160,6 @@ function resetToWaiting(party) {
   party.shots = [];
   party.wave = null;
   party.freezeUntil = 0;
-  party.afterFreezeInv = 0;
   party.score = 0;
   party.bonus = 0;
   party.events = [];
@@ -260,17 +265,20 @@ function skill(party, id, key, angle, now) {
   }
 
   if (key === 'r') {
-    if (p.ult < C.ULT_MAX || !party.boss || party.wave || now < party.freezeUntil) return false;
+    const u = p.job.ult;
+    if (p.ult < u.max || !party.boss) return false;
+    if (u.type === 'timeStop' && (party.wave || now < party.freezeUntil)) return false;
+    if (u.type === 'beam' && now < p.beamUntil) return false;
     p.ult = 0;
-    party.wave = { x: p.x, y: p.y, r: 0, owner: p.id };
     p.invUntil = Math.max(p.invUntil, now + C.ULT_INV_MS);
-    party.events.push(['wv', Math.round(p.x), Math.round(p.y)]);
+    party.events.push(['ult', p.id, Math.round(p.x), Math.round(p.y), u.type]);
+    useUlt(party, p, u, angle, now);
     return true;
   }
   return false;
 }
 
-function addShot(party, p, angle, spec, breaker) {
+function addShot(party, p, angle, spec, kind) {
   party.shots.push({
     x: p.x,
     y: p.y,
@@ -278,15 +286,18 @@ function addShot(party, p, angle, spec, breaker) {
     vy: Math.sin(angle) * spec.speed,
     dmg: spec.dmg,
     r: spec.r,
-    breaker: !!breaker,
+    kind,
+    breaker: kind === SHOT.breaker,
+    homing: false,
+    ji: jobIndex(p.job),
     owner: p.id,
   });
 }
 
-function fan(party, p, angle, spec) {
+function fan(party, p, angle, spec, kind) {
   const c = spec.count || 1;
   const sp = spec.spread || 0;
-  for (let i = 0; i < c; i++) addShot(party, p, angle + (i - (c - 1) / 2) * sp, spec, false);
+  for (let i = 0; i < c; i++) addShot(party, p, angle + (i - (c - 1) / 2) * sp, spec, kind);
 }
 
 const alivePlayers = (party) => [...party.players.values()].filter((p) => p.state === 'alive');
@@ -295,15 +306,15 @@ function useSkill(party, p, spec, angle, now) {
   const ev = (kind, ...rest) => party.events.push([kind, p.id, Math.round(p.x), Math.round(p.y), ...rest]);
   switch (spec.type) {
     case 'spread':
-      fan(party, p, angle, spec);
+      fan(party, p, angle, spec, SHOT.skill);
       ev('sk', 'spread');
       break;
     case 'breaker':
-      addShot(party, p, angle, spec, true);
+      addShot(party, p, angle, spec, SHOT.breaker);
       ev('sk', 'breaker');
       break;
     case 'big':
-      addShot(party, p, angle, spec, false);
+      addShot(party, p, angle, spec, SHOT.big);
       ev('sk', 'big');
       break;
     case 'rapid':
@@ -355,32 +366,65 @@ function useSkill(party, p, spec, angle, now) {
   }
 }
 
-// 시간정지 파동이 보스에 닿았을 때: 직업별 추가 효과
-function onFreeze(party, owner, now) {
-  if (!owner) return;
-  const u = owner.job.ult;
+// ---------- 궁극기 ----------
+function useUlt(party, p, u, angle, now) {
   switch (u.type) {
-    case 'resetCd':
-      owner.qAt = 0;
-      owner.eAt = 0;
-      owner.dashCdAt = 0;
-      party.events.push(['sk', owner.id, Math.round(owner.x), Math.round(owner.y), 'reset']);
+    case 'timeStop':
+      party.wave = { x: p.x, y: p.y, r: 0, owner: p.id, dur: u.dur };
       break;
-    case 'afterInv':
-      party.afterFreezeInv = u.dur;
+    case 'beam':
+      p.beamUntil = now + u.dur;
+      p.beamAcc = 0;
+      p.shootAngle = angle;
       break;
-    case 'partyHeal':
+    case 'convert': {
+      const list = party.bullets;
+      party.bullets = [];
+      const n = Math.min(list.length, u.maxShots);
+      // 멀리 있는 탄보다 가까운 탄부터 (내 주변이 먼저 깨끗해지는 느낌)
+      list.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
+      for (let i = 0; i < n; i++) {
+        const bl = list[i];
+        const a = Math.random() * Math.PI * 2;
+        party.shots.push({
+          x: bl.x,
+          y: bl.y,
+          vx: Math.cos(a) * 160,
+          vy: Math.sin(a) * 160,
+          dmg: u.dmgPer,
+          r: 4,
+          kind: SHOT.homing,
+          breaker: false,
+          homing: true,
+          ji: jobIndex(p.job),
+          owner: p.id,
+        });
+      }
+      party.events.push(['cv', p.id, Math.round(p.x), Math.round(p.y), list.length]);
+      break;
+    }
+    case 'fortress':
+      for (const t of alivePlayers(party)) {
+        t.invUntil = Math.max(t.invUntil, now + u.invDur);
+        party.events.push(['gd', t.id, Math.round(t.x), Math.round(t.y), u.invDur]);
+      }
+      p.buffUntil = now + u.buffDur;
+      break;
+    case 'rally':
       for (const t of party.players.values()) {
-        if (t.state === 'alive' && t.hp < t.maxHp) {
-          t.hp = Math.min(t.maxHp, t.hp + u.amount);
-          party.events.push(['hl', t.id, Math.round(t.x), Math.round(t.y), u.amount]);
+        if (t.state === 'alive') {
+          if (t.hp < t.maxHp) {
+            const h = Math.min(u.heal, t.maxHp - t.hp);
+            t.hp += h;
+            party.events.push(['hl', t.id, Math.round(t.x), Math.round(t.y), h]);
+          }
+          t.invUntil = Math.max(t.invUntil, now + u.invDur);
         } else if (t.state === 'respawning') {
           t.respawnAt = now; // 다음 틱에 즉시 부활
           party.events.push(['rv', t.id]);
         }
       }
       break;
-    // freezeDmg 는 dealDamage 에서 처리, none 은 효과 없음
   }
 }
 
@@ -388,14 +432,15 @@ function dealDamage(party, owner, baseDmg, x, y, now) {
   const b = party.boss;
   if (!b) return;
   let dmg = baseDmg;
-  if (owner && owner.job.ult.type === 'freezeDmg' && now < party.freezeUntil) dmg = Math.round(dmg * owner.job.ult.mul);
+  if (owner && now < owner.buffUntil) dmg = Math.round(dmg * owner.job.ult.dmgMul);
   b.hp -= dmg;
   party.score += dmg;
   if (owner) {
     owner.dealt += dmg;
-    owner.ult = Math.min(C.ULT_MAX, owner.ult + dmg * C.ULT_GAIN);
+    // 궁극기 쓰는 중(레이저)에는 게이지가 안 참
+    if (now >= owner.beamUntil) owner.ult = Math.min(owner.job.ult.max, owner.ult + dmg * C.ULT_GAIN);
   }
-  party.events.push(['bh', Math.round(x), Math.round(y), dmg]);
+  party.events.push(['bh', Math.round(x), Math.round(y), dmg, owner ? jobIndex(owner.job) : 0]);
 }
 
 // ---------- 보스 패턴 ----------
@@ -439,6 +484,7 @@ function killCheck(party, p, now) {
   p.lives--;
   p.shooting = false;
   p.dashLeft = 0;
+  p.beamUntil = 0;
   party.events.push(['pd', p.id, Math.round(p.x), Math.round(p.y)]);
   if (p.lives > 0) {
     p.state = 'respawning';
@@ -469,15 +515,6 @@ function update(party, now, dt) {
   const b = party.boss;
   const teacher = party.teacher;
 
-  // 정지가 끝난 순간 파티 무적 (개근왕)
-  if (party.afterFreezeInv && now >= party.freezeUntil) {
-    for (const p of alivePlayers(party)) {
-      p.invUntil = Math.max(p.invUntil, now + party.afterFreezeInv);
-      party.events.push(['gd', p.id, Math.round(p.x), Math.round(p.y), party.afterFreezeInv]);
-    }
-    party.afterFreezeInv = 0;
-  }
-
   // 기본 공격 자동 연사
   for (const p of party.players.values()) {
     if (p.state !== 'alive' || !p.shooting) continue;
@@ -487,7 +524,31 @@ function update(party, now, dt) {
     if (since < cd) continue;
     // 틱 간격(33ms) 때문에 연사 속도가 깎이지 않도록 쿨타임 단위로 누적
     p.lastShot = since < cd * 2 ? p.lastShot + cd : now;
-    fan(party, p, p.shootAngle, basic);
+    fan(party, p, p.shootAngle, basic, SHOT.basic);
+  }
+
+  // 올나이트 레이저 (벼락치기 궁극기): 마우스 방향, 닿는 보스 탄 삭제, 보스에 닿으면 지속 피해
+  for (const p of party.players.values()) {
+    if (p.state !== 'alive' || now >= p.beamUntil) continue;
+    const u = p.job.ult;
+    const dx = Math.cos(p.shootAngle);
+    const dy = Math.sin(p.shootAngle);
+    party.bullets = party.bullets.filter((bl) => {
+      const rx = bl.x - p.x;
+      const ry = bl.y - p.y;
+      return !(rx * dx + ry * dy > 0 && Math.abs(rx * dy - ry * dx) < u.width + bl.r);
+    });
+    const bx = b.x - p.x;
+    const by = b.y - p.y;
+    const proj = bx * dx + by * dy;
+    if (proj > 0 && Math.abs(bx * dy - by * dx) < C.BOSS_R + u.width) {
+      p.beamAcc += u.dps * dt;
+      if (p.beamAcc >= 18) {
+        const d = Math.floor(p.beamAcc);
+        p.beamAcc -= d;
+        dealDamage(party, p, d, p.x + dx * (proj - C.BOSS_R * 0.7), p.y + dy * (proj - C.BOSS_R * 0.7), now);
+      }
+    }
   }
 
   // 시간정지 파동
@@ -495,10 +556,9 @@ function update(party, now, dt) {
     const w = party.wave;
     w.r += C.WAVE_SPEED * dt;
     if (Math.hypot(b.x - w.x, b.y - w.y) <= w.r + C.BOSS_R) {
-      party.freezeUntil = now + C.TIME_STOP_MS;
+      party.freezeUntil = now + w.dur;
       party.wave = null;
       party.events.push(['fz', Math.round(b.x), Math.round(b.y)]);
-      onFreeze(party, party.players.get(w.owner), now);
     } else if (w.r > C.WAVE_MAX) {
       party.wave = null;
     }
@@ -566,6 +626,13 @@ function update(party, now, dt) {
 
   // 플레이어 공격 이동 + 보스 피격
   for (const s of party.shots) {
+    if (s.homing) {
+      // 유도탄: 보스 쪽으로 서서히 방향을 틀며 가속
+      const a = Math.atan2(b.y - s.y, b.x - s.x);
+      const k = Math.min(1, dt * 5);
+      s.vx += (Math.cos(a) * C.HOMING_SPEED - s.vx) * k;
+      s.vy += (Math.sin(a) * C.HOMING_SPEED - s.vy) * k;
+    }
     s.x += s.vx * dt;
     s.y += s.vy * dt;
   }
@@ -598,7 +665,11 @@ function endBattle(party, now) {
   party.shots = [];
   party.wave = null;
   party.freezeUntil = 0;
-  for (const p of party.players.values()) p.shooting = false;
+  for (const p of party.players.values()) {
+    p.shooting = false;
+    p.beamUntil = 0;
+    p.buffUntil = 0;
+  }
 }
 
 // ---------- 클라이언트로 보내는 상태 ----------
@@ -630,13 +701,17 @@ function snapshot(party, now) {
       cdE: Math.max(0, p.eAt - now),
       dash: Math.max(0, p.dashCdAt - now),
       rapid: Math.max(0, p.rapidUntil - now),
+      beam: Math.max(0, p.beamUntil - now),
+      buff: Math.max(0, p.buffUntil - now),
+      aim: Math.round(p.shootAngle * 100) / 100,
       ult: Math.floor(p.ult),
+      ultMax: p.job.ult.max,
       respawn: p.state === 'respawning' ? Math.max(0, p.respawnAt - now) : 0,
       dealt: Math.round(p.dealt),
     })),
     boss: party.boss && { x: party.boss.x, y: party.boss.y, hp: party.boss.hp, maxHp: party.boss.maxHp },
     bullets: party.bullets.map((bl) => [Math.round(bl.x), Math.round(bl.y), bl.r, Math.round(bl.vx), Math.round(bl.vy), bl.dmg]),
-    shots: party.shots.map((s) => [Math.round(s.x), Math.round(s.y), s.r, s.breaker ? 1 : 0, Math.round(s.vx), Math.round(s.vy)]),
+    shots: party.shots.map((s) => [Math.round(s.x), Math.round(s.y), s.r, s.kind, Math.round(s.vx), Math.round(s.vy), s.ji]),
     ev: party.events,
   };
 }
@@ -646,6 +721,7 @@ module.exports = {
   JOBS,
   TEACHERS,
   COLORS,
+  SHOT,
   jobOf,
   teacherOf,
   publicTeacher,

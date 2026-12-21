@@ -47,7 +47,7 @@ function prefer(p, d, boss) {
   const x = p.x + (d ? d.x * sp : 0);
   const y = p.y + (d ? d.y * sp : 0);
   let s = 0;
-  s += Math.abs(y - (G.C.H - 130)) * 0.25; // 아래쪽에 머물기
+  s += Math.abs(y - (G.C.H - 150)) * 0.25; // 아래쪽에 머물기
   if (boss) s += Math.abs(x - boss.x) * 0.06; // 보스 밑에 있기
   if (x < 40 || x > G.C.W - 40) s += 60;
   if (y > G.C.H - 25) s += 60;
@@ -127,7 +127,15 @@ function botAct(party, p, bot, now) {
     else if (spec.type === 'guard' || spec.type === 'shield' || spec.type === 'barrier') use = scared;
     if (use) G.skill(party, p.id, key, ang, now);
   }
-  if (p.ult >= G.C.ULT_MAX) G.skill(party, p.id, 'r', ang, now);
+  // 궁극기: 직업마다 쓰기 좋은 타이밍에
+  const u = p.job.ult;
+  if (p.ult >= u.max) {
+    let use = true;
+    if (u.type === 'convert') use = party.bullets.length >= 25;
+    else if (u.type === 'rally') use = party3.some((t) => t.state === 'respawning' || (t.state === 'alive' && t.hp <= t.maxHp - 3));
+    else if (u.type === 'fortress') use = scared || party.bullets.length >= 40;
+    if (use) G.skill(party, p.id, 'r', ang, now);
+  }
 }
 
 function runGame(jobIds, teacherId, level) {

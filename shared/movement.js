@@ -10,11 +10,11 @@ const ACCEL_TIME = 0.35; // 최고 속도까지 걸리는 시간(초)
 // 1차원 3차 베지어 (시작 0.3 → 0.3 → 1 → 1): 처음 느리게, 중간에 빨라지고, 끝에서 최고속도에 붙는다
 const BEZ = [0.3, 0.3, 1, 1];
 
-const DASH_DIST = 260;
-const DASH_TIME = 0.24;
+const DASH_DIST = 180; // 짧고
+const DASH_TIME = 0.12; // 순식간에
 const DASH_SPEED = DASH_DIST / DASH_TIME;
 const DASH_CD = 2000; // ms
-const DASH_INV = 520; // ms (대시 무적, 피격 무적과 별도)
+const DASH_INV = 650; // ms (대시 무적, 이동이 끝난 뒤에도 0.5초 넘게 유지. 피격 무적과 별도)
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
