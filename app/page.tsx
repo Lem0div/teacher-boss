@@ -5,74 +5,98 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
-import { avatar, chalkboard, nameTag, text } from '@/lib/draw';
-import { sec, type Config, type Job, type Meta, type Teacher } from '@/lib/types';
+import { BASIC_ICON, BOSS_BOX, INK, PLAYER_BOX, bossArt, drawArt, paper, playerArt, txt } from '@/lib/art';
+import { BossSprite, DoodleBg, Icon, PlayerSprite } from '@/components/Art';
+import { DIFF_COLOR, sec, type Config, type Diff, type Job, type Meta, type Teacher } from '@/lib/types';
 
 type LobbyPlayer = { id: string; name: string; x: number; y: number; color: string; job: string };
-type PartyInfo = { id: string; teacherName: string; color: string; count: number; status: string };
+type PartyInfo = {
+  id: string;
+  teacherName: string;
+  teacherId: string;
+  color: string;
+  diff: string;
+  diffName: string;
+  count: number;
+  max: number;
+  status: string;
+};
 
 const W = 800;
 const H = 600;
 const cssVar = (c: string) => ({ '--c': c }) as CSSProperties;
+const LOGO_COLORS = ['#ff6b9a', '#ffd84d', '#4c9bff', '#3dbf6e', '#9b6bff', '#ff9f1c'];
 
-// ---------- 직업 스킬 설명 ----------
-function JobDetail({ j }: { j: Job }) {
+function Pips({ n, max, color }: { n: number; max: number; color: string }) {
   return (
-    <div className="job-detail">
-      <div className="head">
-        <span style={{ fontSize: 18, color: j.color }}>
-          {j.icon} {j.name}
-        </span>
-        <span>
-          체력 {j.hp} · 이동 {Math.round(j.move * 100)}%
-        </span>
-      </div>
-      <div className="skill-line">
-        <span className="k">
-          <span className="kbd">자동</span>
-        </span>
-        <span>{j.basic.name}</span>
-      </div>
-      <div className="skill-line">
-        <span className="k">
-          <span className="kbd">Q</span>
-        </span>
-        <span>
-          {j.q.name} <small>· 쿨 {sec(j.q.cd)}</small>
+    <span className="pips" style={cssVar(color)}>
+      {Array.from({ length: max }, (_, i) => (
+        <i key={i} className={i < n ? 'on' : ''} />
+      ))}
+    </span>
+  );
+}
+
+// ---------- 직업 상세 ----------
+function JobDetail({ j }: { j: Job }) {
+  const spd = Math.max(1, Math.min(5, Math.round((j.move - 0.8) / 0.07)));
+  return (
+    <div className="job-detail" key={j.id} style={cssVar(j.color)}>
+      <div className="portrait">
+        <PlayerSprite job={j.id} color={j.color} scale={2.6} run />
+        <span className="name">{j.name}</span>
+        <span className="tag" style={cssVar(j.color)}>
+          {j.role}
         </span>
       </div>
-      <div className="skill-line">
-        <span className="k">
-          <span className="kbd">E</span>
-        </span>
-        <span>
-          {j.e.name} <small>· 쿨 {sec(j.e.cd)}</small>
-        </span>
-      </div>
-      <div className="skill-line ult">
-        <span className="k">
-          <span className="kbd">R</span>
-        </span>
-        <span>
-          <span style={{ color: '#ffd54f' }}>궁극기 · {j.ult.name}</span>
-          <br />
-          <small>{j.ult.desc}</small>
-        </span>
+      <div>
+        <div className="stat">
+          체력 <Pips n={j.hp - 4} max={7} color="#ff6b81" />
+        </div>
+        <div className="stat">
+          속도 <Pips n={spd} max={5} color="#4c9bff" />
+        </div>
+        <div className="stat">
+          난이도 <Pips n={j.level} max={3} color="#ffd84d" />
+        </div>
+        <p style={{ margin: '6px 0', fontSize: 13 }}>{j.desc}</p>
+        <div className="skill-row">
+          <span className="ic">
+            <Icon name={BASIC_ICON[j.id] || 'star'} />
+          </span>
+          <span className="t">
+            {j.basic.name} <small>· 자동 연사</small>
+          </span>
+        </div>
+        {(['q', 'e'] as const).map((k) => (
+          <div className="skill-row" key={k}>
+            <span className="ic">
+              <Icon name={j[k].type || 'star'} />
+              <span className="key sm">{k.toUpperCase()}</span>
+            </span>
+            <span className="t">
+              {j[k].name} <small>· 쿨 {sec(j[k].cd)}</small>
+            </span>
+          </div>
+        ))}
+        <div className="skill-row ult">
+          <span className="ic">
+            <Icon name={j.ult.type} />
+            <span className="key sm">R</span>
+          </span>
+          <span className="t">
+            {j.ult.name}
+            <br />
+            <small>{j.ult.desc}</small>
+          </span>
+        </div>
       </div>
     </div>
   );
 }
 
 // ---------- 튜토리얼 ----------
-function Key({ label, on, wide }: { label: string; on?: boolean; wide?: boolean }) {
-  return (
-    <span className={`key${on ? ' on' : ''}`} style={wide ? { minWidth: 140 } : undefined}>
-      {label}
-    </span>
-  );
-}
-
-function Tutorial({ onClose, jobs, config }: { onClose: () => void; jobs: Job[]; config: Config | null }) {
+function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs: Job[]; diffs: Diff[]; config: Config | null }) {
   const [step, setStep] = useState(0);
   const [pressed, setPressed] = useState<Record<string, boolean>>({});
 
@@ -90,8 +114,12 @@ function Tutorial({ onClose, jobs, config }: { onClose: () => void; jobs: Job[];
     };
   }, []);
 
-  const k = (code: string, label: string, wide?: boolean) => <Key label={label} on={!!pressed[code]} wide={wide} />;
-  const maxP = config?.MAX_PLAYERS ?? 3;
+  const k = (code: string, label: string, w?: number) => (
+    <span className={`key${pressed[code] ? ' on' : ''}`} style={w ? { minWidth: w } : undefined}>
+      {label}
+    </span>
+  );
+  const maxP = config?.MAX_PLAYERS ?? 6;
 
   const pages: { title: string; content: ReactNode }[] = [
     {
@@ -99,22 +127,22 @@ function Tutorial({ onClose, jobs, config }: { onClose: () => void; jobs: Job[];
       content: (
         <>
           <p>
-            선생님(보스)을 <b>최대 {maxP}명</b>이 파티로 잡는 2D 탄막 보스전이야.
+            선생님(보스)을 <b>최대 {maxP}명</b>이 파티로 잡는 탄막 보스 레이드야.
           </p>
           <p>
-            ① 오른쪽에서 <b>직업</b>과 <b>선생님</b>을 고르고 <b>파티 만들기</b>
-            <br />② 친구는 <b>열린 파티</b>에서 참가하거나 파티 링크로 들어와
-            <br />③ 파티장이 <b>전투 시작</b>을 누르면 시작!
+            ① <b>캐릭터</b> 고르기 → ② <b>선생님</b>과 <b>시험(난이도)</b> 고르기 → ③ <b>파티 만들기</b>
+            <br />
+            친구는 <b>열린 파티</b>에서 참가하거나 초대 링크로 들어와. 파티장이 <b>전투 시작</b>!
           </p>
-          <p className="muted">보스 체력과 탄 발사 빈도는 인원이 많을수록 늘어나서 1명이어도 충분히 이길 수 있어.</p>
+          <p className="muted">선생님은 교실을 마음대로 돌아다니고, 체력이 줄면 페이즈가 바뀌면서 더 세져.</p>
         </>
       ),
     },
     {
-      title: '이동 · 공격 · 대시',
+      title: '조작',
       content: (
         <>
-          <p className="muted">직접 눌러봐. 누르는 키가 노랗게 켜져.</p>
+          <p className="muted">직접 눌러봐. 누르는 키가 노랗게 눌려.</p>
           <div style={{ textAlign: 'center', margin: '8px 0' }}>
             <div>{k('KeyW', 'W')}</div>
             <div>
@@ -122,66 +150,115 @@ function Tutorial({ onClose, jobs, config }: { onClose: () => void; jobs: Job[];
               {k('KeyS', 'S')}
               {k('KeyD', 'D')}
             </div>
-            <div style={{ marginTop: 6 }}>{k('Space', 'SPACE', true)}</div>
+            <div style={{ marginTop: 6 }}>
+              {k('Space', 'SPACE', 150)} {k('KeyQ', 'Q')} {k('KeyE', 'E')} {k('KeyR', 'R')}
+            </div>
           </div>
           <p>
-            <b>WASD / 방향키</b> 이동 — 살짝 느리게 출발해서 금방 최고 속도, 손을 떼면 바로 멈춰.
+            <b>WASD</b> 이동 · <b>마우스</b> 조준 (기본 공격은 자동 연사)
             <br />
-            <b>마우스</b> 조준 — 전투 중에는 마우스 방향으로 기본 공격을 계속 자동 연사해.
+            <b>SPACE</b> 대시: 짧게 휙 튀어나가고 그 뒤로도 잠깐 무적. 쿨타임 {config ? sec(config.DASH_CD) : '2초'}
             <br />
-            <b>Space</b> 대시 — 순식간에 짧게 튀어나가고, 그 뒤로도 잠깐 무적이 남아. 쿨타임{' '}
-            {config ? sec(config.DASH_CD) : '2초'}
+            <b>Q / E</b> 스킬 · <b>R</b> 궁극기 (선생님을 때리면 게이지가 참)
           </p>
+          <p className="muted">맞는 판정은 캐릭터 가운데 작은 점뿐이야. 살짝 스치는 건 괜찮아.</p>
         </>
       ),
     },
     {
-      title: '직업 5종 · Q / E / R',
+      title: '캐릭터 5종',
       content: (
         <>
-          <p className="muted">직업마다 기본 공격 모양, 스킬, 궁극기가 전부 달라.</p>
           {jobs.map((j) => (
-            <div key={j.id} style={{ marginBottom: 10 }}>
-              <JobDetail j={j} />
+            <div key={j.id} className="row" style={{ marginBottom: 8, alignItems: 'center', gap: 12 }}>
+              <PlayerSprite job={j.id} color={j.color} scale={1.4} />
+              <div style={{ flex: 1, fontSize: 13 }}>
+                <b style={{ fontSize: 16 }}>{j.name}</b>{' '}
+                <span className="tag" style={cssVar(j.color)}>
+                  {j.role}
+                </span>
+                <div>
+                  Q {j.q.name} · E {j.e.name} · <b>R {j.ult.name}</b>
+                </div>
+                <div className="muted" style={{ fontSize: 12 }}>
+                  {j.ult.desc}
+                </div>
+              </div>
             </div>
           ))}
         </>
       ),
     },
     {
-      title: 'R 궁극기',
+      title: '선생님의 공격',
       content: (
         <>
-          <div style={{ textAlign: 'center', margin: '8px 0' }}>{k('KeyR', 'R')}</div>
           <p>
-            보스에게 공격을 맞히면 궁극기 게이지가 차. <b>가득 차면</b> R로 사용!
-            <br />
-            궁극기는 직업마다 완전히 달라:
+            <b>탄막</b>: 동글동글 잉크 방울, 쌀알, 별, 마름모. 큰 탄은 더 아파.
           </p>
-          {jobs.map((j) => (
-            <p key={j.id} style={{ margin: '4px 0' }}>
-              <span style={{ color: j.color }}>
-                {j.icon} {j.name}
-              </span>{' '}
-              · <b>{j.ult.name}</b> <span className="muted">— {j.ult.desc}</span>
-            </p>
-          ))}
+          <p>
+            <b>낙하</b>: 바닥에 <span style={{ color: '#e8475f' }}>빨간 원</span>이 차오르면 하늘에서 사전·농구공이 떨어져. 원 밖으로!
+          </p>
+          <p>
+            <b>레이저</b>: 줄이 그어지면 곧 발사. 선생님한테서 뻗은 레이저가 <b>빙글 돌며</b> 쓸고 지나가기도 해.
+          </p>
+          <p>
+            <b>충격파</b>: 화면 끝까지 퍼지는 고리. <b>빈틈</b>으로 빠져나가거나 <b>대시 무적</b>으로 통과!
+          </p>
+          <p>
+            <b>돌진 · 점프</b>: 화살표/그림자가 보이면 그 길과 착지 지점에서 벗어나. 선생님 몸에 닿아도 아파.
+          </p>
+          <p>
+            <b>웅덩이 · 부하</b>: 빨간 잉크 웅덩이는 한동안 남아 있어. 쫓아오는 공책, 튕겨 다니는 숫자·피구공은 쏴서 없앨 수 있어.
+          </p>
+          <p>
+            <b>퀴즈</b>: <span style={{ color: '#3dbf6e' }}>초록 정답 구역</span> 밖은 전부 터져. 빨리 들어가!
+          </p>
         </>
       ),
     },
     {
-      title: '체력 · 목숨 · 관전',
+      title: '시험 = 난이도',
       content: (
-        <p>
-          체력은 <b>직업마다 다르고</b>, 목숨은 <b>{config?.MAX_LIVES ?? 3}개</b>야.
-          <br />
-          맞는 판정은 캐릭터 가운데 작은 점이라 살짝 스치는 건 괜찮아.
-          <br />
-          체력이 0이 되면 <b>3초 뒤 부활</b>(2초 무적). 목숨이 다 떨어지면 <b>관전</b>으로 넘어가. (클릭 또는 ← →
-          로 대상 변경)
-          <br />
-          맞으면 체력바에 깎인 만큼 하얀 잔상이 남았다가 주르륵 줄어들어.
-        </p>
+        <>
+          {diffs.map((d) => (
+            <div key={d.id} className="mech" style={{ ...cssVar(DIFF_COLOR[d.id] || INK), marginBottom: 8 }}>
+              <h4>
+                {d.name} <span className="tag" style={cssVar(DIFF_COLOR[d.id] || INK)}>{d.tag}</span>
+              </h4>
+              <p>{d.desc}</p>
+            </div>
+          ))}
+          <p className="muted">중간고사부터는 혼자서 못 깨. 친구랑 협동 기믹을 맞춰야 해.</p>
+        </>
+      ),
+    },
+    {
+      title: '협동 기믹',
+      content: (
+        <div className="mech-grid">
+          <div className="mech" style={cssVar('#f59f2a')}>
+            <h4>모여!</h4>
+            <p>
+              한 명 위에 노란 원이 뜨면 <b>표시된 인원수만큼</b> 그 안에 모여. 다 모이면 피해 0, 모자라면 안에 있는 사람끼리 큰 피해를 나눠 받아.
+            </p>
+          </div>
+          <div className="mech" style={cssVar('#9b6bff')}>
+            <h4>흩어져!</h4>
+            <p>모두에게 보라 원이 붙어. 터질 때 다른 사람 원 안에 있으면 맞아. 서로 떨어져!</p>
+          </div>
+          <div className="mech" style={cssVar('#4c9bff')}>
+            <h4>봉인 해제</h4>
+            <p>
+              페이즈가 바뀌면 선생님이 <b>무적 방패</b>를 쓰고 바닥에 발판이 생겨. <b>발판을 전부 동시에</b> 밟고 있으면 방패가 깨지고 선생님이 기절(추가
+              피해)! 20초 안에 못 풀면 폭발.
+            </p>
+          </div>
+          <div className="mech" style={cssVar('#3dbf6e')}>
+            <h4>부활</h4>
+            <p>체력이 0이 되면 바로 죽지 않고 쓰러져. 동료가 옆에 2초 서 있으면 부활! 7초 안에 못 살리면 목숨 -1.</p>
+          </div>
+        </div>
       ),
     },
     {
@@ -189,24 +266,15 @@ function Tutorial({ onClose, jobs, config }: { onClose: () => void; jobs: Job[];
       content: (
         <>
           <p>
-            <b>점수</b> = 보스에게 준 데미지 합계. 이기면 <b>남은 체력 보너스(최대 1000)</b>가 붙어.
+            <b>점수</b> = 선생님에게 준 데미지 × 시험 배율. 이기면 <b>남은 체력 보너스</b>가 붙어.
           </p>
           <p>
-            <b>등급</b>은 <b>E에서 시작</b>해서 보스를 깎을수록 <b>A 쪽으로 올라가</b>. 대신 파티가 맞을수록
-            올라갈 수 있는 최대 등급이 낮아져.
+            <b>등급</b>은 <b>E에서 시작</b>해서 선생님을 깎을수록 <b>A 쪽으로</b> 올라가. 파티가 많이 맞을수록 올라갈 수 있는 최대 등급이 낮아져.
           </p>
-          <div style={{ textAlign: 'center', fontSize: 22 }}>
-            <span style={{ color: '#ef5350' }}>E</span>
-            {' → '}
-            <span style={{ color: '#ffa726' }}>D</span>
-            {' → '}
-            <span style={{ color: '#ffee58' }}>C</span>
-            {' → '}
-            <span style={{ color: '#9ccc65' }}>B</span>
-            {' → '}
-            <span style={{ color: '#66bb6a' }}>A</span>
+          <div style={{ textAlign: 'center', fontFamily: 'var(--title)', fontSize: 30 }}>
+            <span style={{ color: '#e8475f' }}>E</span> → <span style={{ color: '#ff9f1c' }}>D</span> → <span style={{ color: '#e0b400' }}>C</span> →{' '}
+            <span style={{ color: '#3dbf6e' }}>B</span> → <span style={{ color: '#4c9bff' }}>A</span>
           </div>
-          <p style={{ marginTop: 12 }}>준비 끝! 직업과 선생님을 골라서 파티를 만들어보자.</p>
         </>
       ),
     },
@@ -214,8 +282,8 @@ function Tutorial({ onClose, jobs, config }: { onClose: () => void; jobs: Job[];
 
   const last = step === pages.length - 1;
   return (
-    <div className="modal-bg">
-      <div className="modal">
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal card tape" onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <h2>{pages[step].title}</h2>
           <div className="dots">
@@ -224,17 +292,19 @@ function Tutorial({ onClose, jobs, config }: { onClose: () => void; jobs: Job[];
             ))}
           </div>
         </div>
-        <div style={{ marginTop: 12 }}>{pages[step].content}</div>
+        <div key={step} className="rise" style={{ marginTop: 12, fontSize: 14 }}>
+          {pages[step].content}
+        </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 18 }}>
           <button className="btn btn-ghost" onClick={onClose}>
             건너뛰기
           </button>
           <div className="row">
             <button className="btn" disabled={step === 0} onClick={() => setStep(step - 1)}>
-              이전
+              ← 이전
             </button>
             <button className="btn btn-primary" onClick={() => (last ? onClose() : setStep(step + 1))}>
-              {last ? '시작하기' : '다음'}
+              {last ? '시작!' : '다음 →'}
             </button>
           </div>
         </div>
@@ -250,15 +320,17 @@ export default function LobbyPage() {
   const [entered, setEntered] = useState(false);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [diffs, setDiffs] = useState<Diff[]>([]);
   const [config, setConfig] = useState<Config | null>(null);
-  const [selected, setSelected] = useState<string>('');
-  const [job, setJob] = useState<string>('');
+  const [selected, setSelected] = useState('');
+  const [diff, setDiff] = useState('quiz');
+  const [job, setJob] = useState('');
   const [parties, setParties] = useState<PartyInfo[]>([]);
   const [showTutorial, setShowTutorial] = useState(false);
 
   const socketRef = useRef<Socket | null>(null);
   const playersRef = useRef<LobbyPlayer[]>([]);
-  const jobsRef = useRef<Job[]>([]);
+  const teachersRef = useRef<Teacher[]>([]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const jobRef = useRef('');
 
@@ -267,6 +339,8 @@ export default function LobbyPage() {
     const j = localStorage.getItem('playerJob') || '';
     setJob(j);
     jobRef.current = j;
+    setDiff(localStorage.getItem('playerDiff') || 'quiz');
+    setSelected(localStorage.getItem('playerTeacher') || '');
   }, []);
 
   useEffect(() => {
@@ -277,10 +351,12 @@ export default function LobbyPage() {
     socket.on('connect', () => socket.emit('enterLobby', { name, job: jobRef.current }));
     socket.on('meta', (m: Meta) => {
       setTeachers(m.teachers);
+      teachersRef.current = m.teachers;
       setJobs(m.jobs);
-      jobsRef.current = m.jobs;
+      setDiffs(m.diffs || []);
       setConfig(m.config);
-      setSelected((s) => s || m.teachers[0]?.id || '');
+      setSelected((s) => (m.teachers.some((t) => t.id === s) ? s : m.teachers[0]?.id || ''));
+      setDiff((d) => ((m.diffs || []).some((x) => x.id === d) ? d : m.diffs?.[0]?.id || 'quiz'));
       setJob((j) => {
         const v = m.jobs.some((x) => x.id === j) ? j : m.jobs[0]?.id || '';
         jobRef.current = v;
@@ -321,41 +397,114 @@ export default function LobbyPage() {
     window.addEventListener('keyup', ku);
     window.addEventListener('blur', onBlur);
 
-    // 렌더 (서버 좌표를 부드럽게 보간)
-    const renderPos = new Map<string, { x: number; y: number }>();
+    // 렌더 (서버 좌표를 부드럽게 보간, 움직이면 걷기 프레임)
+    const renderPos = new Map<string, { x: number; y: number; moving: number; flip: boolean }>();
     let raf = 0;
     let last = performance.now();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const draw = (t: number) => {
       const dt = Math.min(0.05, (t - last) / 1000);
       last = t;
       const k = 1 - Math.exp(-dt * 20);
+      const s = t / 1000;
       const c = canvasRef.current;
       const ctx = c?.getContext('2d');
       if (c && ctx) {
-        chalkboard(ctx, W, H);
-        text(ctx, '선생님 보스전', W / 2, 70, 44, 'rgba(246,242,228,0.16)', 'center', 0);
-        text(ctx, '오늘의 보스: 선생님 · 파티를 만들어 도전!', W / 2, 104, 16, 'rgba(246,242,228,0.12)', 'center', 0);
+        if (c.width !== W * dpr) {
+          c.width = W * dpr;
+          c.height = H * dpr;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.drawImage(paper(W, H), 0, 0);
+        // 게시판 + 선생님 사진
+        ctx.fillStyle = '#e9d7b5';
+        ctx.fillRect(0, 0, W, 128);
+        ctx.fillStyle = 'rgba(43,34,51,0.06)';
+        for (let i = 0; i < 60; i++) ctx.fillRect((i * 137) % W, (i * 53) % 128, 3, 3);
+        ctx.fillStyle = INK;
+        ctx.fillRect(0, 126, W, 3);
+        txt(ctx, '이번 학기 보스', 80, 30, 16, INK, 'left', '', 'title');
+        const ts = teachersRef.current;
+        ts.forEach((tc, i) => {
+          const x = W / 2 + 40 + (i - (ts.length - 1) / 2) * 170;
+          const rot = (i % 2 ? 1 : -1) * 0.05;
+          ctx.save();
+          ctx.translate(x, 62);
+          ctx.rotate(rot + Math.sin(s * 1.3 + i) * 0.015);
+          ctx.fillStyle = 'rgba(43,34,51,0.2)';
+          ctx.fillRect(-44, -48, 92, 108);
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(-46, -52, 92, 108);
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(-46, -52, 92, 108);
+          ctx.fillStyle = tc.color;
+          ctx.globalAlpha = 0.25;
+          ctx.fillRect(-38, -44, 76, 72);
+          ctx.globalAlpha = 1;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(-38, -44, 76, 72);
+          ctx.clip();
+          drawArt(ctx, bossArt(tc.id, tc.color, 0), 0, -6, BOSS_BOX.cx, 46, { scale: 0.62 });
+          ctx.restore();
+          ctx.strokeRect(-38, -44, 76, 72);
+          txt(ctx, tc.subject, 0, 47, 15, INK, 'center', '', 'title');
+          ctx.beginPath();
+          ctx.arc(0, -52, 6, 0, Math.PI * 2);
+          ctx.fillStyle = LOGO_COLORS[i % LOGO_COLORS.length];
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        });
+        txt(ctx, 'W A S D 로 돌아다니기', W / 2, H - 16, 14, 'rgba(43,34,51,0.35)', 'center', '', 'title');
 
         const list = playersRef.current;
         const ids = new Set(list.map((p) => p.id));
         for (const id of [...renderPos.keys()]) if (!ids.has(id)) renderPos.delete(id);
-
-        for (const p of list) {
+        const sorted = [...list].sort((a, b) => a.y - b.y);
+        for (const p of sorted) {
           let r = renderPos.get(p.id);
           if (!r) {
-            r = { x: p.x, y: p.y };
+            r = { x: p.x, y: p.y, moving: 0, flip: false };
             renderPos.set(p.id, r);
           }
-          if (Math.hypot(p.x - r.x, p.y - r.y) > 120) {
+          const dx = p.x - r.x;
+          const dy = p.y - r.y;
+          if (Math.hypot(dx, dy) > 120) {
             r.x = p.x;
             r.y = p.y;
           } else {
-            r.x += (p.x - r.x) * k;
-            r.y += (p.y - r.y) * k;
+            r.x += dx * k;
+            r.y += dy * k;
           }
-          const j = jobsRef.current.find((x) => x.id === p.job);
-          avatar(ctx, r.x, r.y, 14, p.color, j?.icon || '', p.id === socket.id);
-          nameTag(ctx, p.name, r.x, r.y - 22, p.id === socket.id ? '#ffd54f' : '#fff');
+          const mv = Math.hypot(dx, dy) > 1.2;
+          r.moving = mv ? 0.15 : Math.max(0, r.moving - dt);
+          if (Math.abs(dx) > 1) r.flip = dx < 0;
+          const walking = r.moving > 0;
+          const frame = walking ? 1 + (Math.floor(s * 8) % 2) : 0;
+          const bob = walking ? Math.abs(Math.sin(s * 12.5)) * -3 : Math.sin(s * 3) * 0.8;
+          const ry = Math.max(175, r.y);
+          ctx.beginPath();
+          ctx.ellipse(r.x, ry + 18, 13, 4, 0, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(43,34,51,0.15)';
+          ctx.fill();
+          drawArt(ctx, playerArt(p.job, p.color, frame), r.x, ry + 18 + bob, PLAYER_BOX.cx, 31, { scale: 1.6, flip: r.flip, rot: walking ? Math.sin(s * 12.5) * 0.06 : 0 });
+          const me = p.id === socket.id;
+          txt(ctx, p.name, r.x, ry - 38, 15, me ? '#e8475f' : INK, 'center', '#fff', 'title', 5);
+          if (me) {
+            const ay = ry - 60 + Math.sin(s * 6) * 3;
+            ctx.beginPath();
+            ctx.moveTo(r.x - 7, ay);
+            ctx.lineTo(r.x + 7, ay);
+            ctx.lineTo(r.x, ay + 8);
+            ctx.closePath();
+            ctx.fillStyle = '#e8475f';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = INK;
+            ctx.stroke();
+          }
         }
       }
       raf = requestAnimationFrame(draw);
@@ -377,24 +526,28 @@ export default function LobbyPage() {
     localStorage.setItem('playerJob', id);
     socketRef.current?.emit('lobbyJob', id);
   };
-
+  const pickTeacher = (id: string) => {
+    setSelected(id);
+    localStorage.setItem('playerTeacher', id);
+  };
+  const pickDiff = (id: string) => {
+    setDiff(id);
+    localStorage.setItem('playerDiff', id);
+  };
   const closeTutorial = () => {
     localStorage.setItem('tutorialSeen', '1');
     setShowTutorial(false);
   };
-
   const go = (partyId: string) => {
     localStorage.setItem('playerJob', jobRef.current);
     router.push(`/${partyId}`);
   };
-
   const createParty = () => {
-    socketRef.current?.emit('createParty', { teacherId: selected }, (res: { id?: string; error?: string }) => {
+    socketRef.current?.emit('createParty', { teacherId: selected, diff }, (res: { id?: string; error?: string }) => {
       if (res.error || !res.id) return alert(res.error || '파티를 못 만들었어');
       go(res.id);
     });
   };
-
   const enter = () => {
     const n = name.trim() || '익명';
     setName(n);
@@ -404,119 +557,177 @@ export default function LobbyPage() {
   };
 
   if (!entered) {
+    const title = '선생님 보스전';
     return (
-      <main className="hero">
-        <div className="hero-card">
-          <div className="hero-icons">✏️⚡📝📚⭐</div>
-          <h1 className="hero-title">선생님 보스전</h1>
-          <p className="hero-sub">친구랑 최대 3명이서 선생님을 잡는 2D 탄막 레이드</p>
-          <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <input
-              className="input"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && enter()}
-              placeholder="닉네임 (최대 12자)"
-              maxLength={12}
-              autoFocus
-            />
-            <button className="btn btn-primary btn-lg btn-block" onClick={enter}>
-              교실 입장
-            </button>
+      <main>
+        <DoodleBg />
+        <div className="title-screen">
+          <div className="title-box">
+            <div className="title-bosses">
+              <BossSprite id="korean" color="#ff6b8a" scale={0.95} />
+              <BossSprite id="math" color="#4c9bff" scale={1.2} mood={1} />
+              <BossSprite id="pe" color="#3dbf6e" scale={0.95} />
+            </div>
+            <h1 className="logo-big">
+              {[...title].map((ch, i) => (
+                <span
+                  key={i}
+                  style={{ ['--c' as string]: LOGO_COLORS[i % LOGO_COLORS.length], ['--rot' as string]: `${(i % 2 ? 1 : -1) * 3}deg`, animationDelay: `${i * -0.18}s` }}
+                >
+                  {ch === ' ' ? '\u00a0' : ch}
+                </span>
+              ))}
+            </h1>
+            <div className="logo-sub">TEACHER BOSS RAID</div>
+            <div className="card tape pop">
+              <label style={{ fontFamily: 'var(--title)', fontSize: 14, color: 'var(--ink2)' }}>이름을 적어줘</label>
+              <input
+                className="input"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && enter()}
+                placeholder="닉네임 (최대 12자)"
+                maxLength={12}
+                autoFocus
+                style={{ marginTop: 6 }}
+              />
+              <button className="btn btn-primary btn-lg btn-block" style={{ marginTop: 12 }} onClick={enter}>
+                게임 시작 →
+              </button>
+            </div>
+            <div className="press">PRESS ENTER</div>
+            <div className="credit">최대 6인 협동 탄막 레이드 · 쪽지시험 / 중간고사 / 기말고사</div>
           </div>
         </div>
       </main>
     );
   }
 
-  const maxP = config?.MAX_PLAYERS ?? 3;
   const myJob = jobs.find((j) => j.id === job);
+  const myTeacher = teachers.find((t) => t.id === selected);
+  const myDiff = diffs.find((d) => d.id === diff);
 
   return (
-    <main className="page">
-      {showTutorial && <Tutorial onClose={closeTutorial} jobs={jobs} config={config} />}
+    <main>
+      <div className="page">
+        {showTutorial && <Tutorial onClose={closeTutorial} jobs={jobs} diffs={diffs} config={config} />}
 
-      <header className="topbar">
-        <div className="logo">
-          선생님 보스전 <small>교실 로비</small>
-        </div>
-        <div className="row">
-          <span className="chip">
-            {myJob?.icon} {name}
-          </span>
-          <button className="btn btn-ghost" onClick={() => setShowTutorial(true)}>
-            📖 튜토리얼
-          </button>
-        </div>
-      </header>
-
-      <div className="lobby-grid">
-        <section>
-          <div className="board-frame">
-            <canvas ref={canvasRef} width={W} height={H} />
+        <header className="topbar">
+          <div className="logo">
+            선생님 보스전<small>LOBBY</small>
           </div>
-          <p className="hint">
-            <span className="kbd">W</span> <span className="kbd">A</span> <span className="kbd">S</span>{' '}
-            <span className="kbd">D</span> 로 교실을 돌아다닐 수 있어. 다른 친구들도 여기 보여.
-          </p>
-        </section>
+          <div className="row">
+            <span className="me-chip">
+              {myJob && <PlayerSprite job={myJob.id} color={myJob.color} scale={0.9} />}
+              <span>{name}</span>
+            </span>
+            <button className="btn" onClick={() => setShowTutorial(true)}>
+              ? 게임 방법
+            </button>
+          </div>
+        </header>
 
-        <aside className="side">
-          <div className="panel">
-            <h3 className="step">
-              <b>1</b>직업 고르기
-            </h3>
-            <div className="job-grid">
-              {jobs.map((j) => (
-                <div key={j.id} className={`job-card${job === j.id ? ' on' : ''}`} style={cssVar(j.color)} onClick={() => pickJob(j.id)}>
-                  <span className="ic">{j.icon}</span>
-                  <span className="nm">{j.name}</span>
-                  <span className="hp">♥ {j.hp}</span>
+        <div className="lobby">
+          <section className="card room">
+            <canvas ref={canvasRef} width={W} height={H} />
+            <div className="room-hint">로비에 있는 다른 친구들도 여기 보여. 파티를 만들거나 열린 파티에 참가해!</div>
+          </section>
+
+          <aside className="side">
+            <div className="card tape rise">
+              <h3 className="h-title">
+                <span className="num">1</span>캐릭터 고르기
+              </h3>
+              <div className="job-grid">
+                {jobs.map((j) => (
+                  <div key={j.id} className={`job-card${job === j.id ? ' on' : ''}`} style={cssVar(j.color)} onClick={() => pickJob(j.id)}>
+                    <PlayerSprite job={j.id} color={j.color} scale={1.5} run={job === j.id} />
+                    <span className="nm">{j.name}</span>
+                    <span className="tag" style={cssVar(j.color)}>
+                      {j.role}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              {myJob && <JobDetail j={myJob} />}
+            </div>
+
+            <div className="card tape pink rise" style={{ animationDelay: '0.05s' }}>
+              <h3 className="h-title">
+                <span className="num">2</span>선생님 · 시험 고르기
+              </h3>
+              <div className="teacher-grid">
+                {teachers.map((t) => (
+                  <div key={t.id} className={`teacher-card${selected === t.id ? ' on' : ''}`} style={cssVar(t.color)} onClick={() => pickTeacher(t.id)}>
+                    <BossSprite id={t.id} color={t.color} scale={0.72} mood={selected === t.id ? 1 : 0} />
+                    <span className="nm">{t.name}</span>
+                  </div>
+                ))}
+              </div>
+              {myTeacher && (
+                <div className="teacher-desc">
+                  {myTeacher.desc}
+                  <div className="phases">
+                    {myTeacher.phases.slice(0, myDiff?.phases ?? 2).map((p, i) => (
+                      <span key={i} className="tag" style={cssVar(i === 0 ? '#4c9bff' : i === 1 ? '#f59f2a' : '#e8475f')}>
+                        {i + 1}페이즈 · {p}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="diff-row">
+                {diffs.map((d) => (
+                  <button key={d.id} className={`diff-btn${diff === d.id ? ' on' : ''}`} style={cssVar(DIFF_COLOR[d.id] || INK)} onClick={() => pickDiff(d.id)}>
+                    {d.minPlayers > 1 && (
+                      <span className="tag min" style={cssVar(DIFF_COLOR[d.id] || INK)}>
+                        {d.minPlayers}인+
+                      </span>
+                    )}
+                    <span className="tg">{d.tag}</span>
+                    <span className="nm">{d.name}</span>
+                    <span className="pp">
+                      {Array.from({ length: d.phases }, (_, i) => (
+                        <i key={i} />
+                      ))}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <div className="diff-desc">{myDiff?.desc}</div>
+              <button className="btn btn-pink btn-lg btn-block" onClick={createParty}>
+                파티 만들기 →
+              </button>
+            </div>
+
+            <div className="card tape blue rise" style={{ animationDelay: '0.1s' }}>
+              <h3 className="h-title">
+                <span className="num">3</span>열린 파티
+              </h3>
+              {parties.length === 0 && <div className="empty">아직 열린 파티가 없어. 먼저 만들어봐!</div>}
+              {parties.map((p) => (
+                <div key={p.id} className="party-row">
+                  <span className="info">
+                    <BossSprite id={p.teacherId} color={p.color} scale={0.4} />
+                    <span>
+                      <span className="who">{p.teacherName}</span>
+                      <br />
+                      <span className="tag" style={cssVar(DIFF_COLOR[p.diff] || INK)}>
+                        {p.diffName}
+                      </span>{' '}
+                      <span className="muted">
+                        {p.count}/{p.max}명 · {p.status === 'waiting' ? '대기 중' : '전투 중'}
+                      </span>
+                    </span>
+                  </span>
+                  <button className="btn btn-primary" disabled={p.status !== 'waiting' || p.count >= p.max} onClick={() => go(p.id)}>
+                    참가
+                  </button>
                 </div>
               ))}
             </div>
-            {myJob && <JobDetail j={myJob} />}
-          </div>
-
-          <div className="panel">
-            <h3 className="step">
-              <b>2</b>선생님 고르기
-            </h3>
-            {teachers.map((t) => (
-              <div key={t.id} className={`list-card${selected === t.id ? ' on' : ''}`} style={cssVar(t.color)} onClick={() => setSelected(t.id)}>
-                <span className="dot">{t.subject}</span>
-                <div className="t">
-                  <span style={{ color: t.color }}>{t.name}</span> <small className="muted">HP {t.hp}</small>
-                  <div>{t.desc}</div>
-                </div>
-              </div>
-            ))}
-            <button className="btn btn-primary btn-lg btn-block" onClick={createParty} style={{ marginTop: 6 }}>
-              이 선생님으로 파티 만들기
-            </button>
-          </div>
-
-          <div className="panel">
-            <h3 className="step">
-              <b>3</b>열린 파티
-            </h3>
-            {parties.length === 0 && <div className="empty">아직 파티가 없어. 먼저 만들어봐!</div>}
-            {parties.map((p) => (
-              <div key={p.id} className="party-row">
-                <span className="row">
-                  <span style={{ color: p.color }}>{p.teacherName}</span>
-                  <span className="muted">
-                    {p.count}/{maxP}명
-                  </span>
-                  <span className={`badge${p.status === 'waiting' ? '' : ' busy'}`}>{p.status === 'waiting' ? '대기중' : '전투중'}</span>
-                </span>
-                <button className="btn" disabled={p.status !== 'waiting' || p.count >= maxP} onClick={() => go(p.id)}>
-                  참가
-                </button>
-              </div>
-            ))}
-          </div>
-        </aside>
+          </aside>
+        </div>
       </div>
     </main>
   );

@@ -6,9 +6,29 @@ import { useParams, useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
 import Movement from '@/shared/movement';
-import { avatar, chalkboard, font, nameTag, panel, roundRect, text } from '@/lib/draw';
-import type { Config, Job, Teacher } from '@/lib/types';
+import {
+  BASIC_ICON,
+  BOSS_BOX,
+  INK,
+  PLAYER_BOX,
+  bossArt,
+  bulletArt,
+  card,
+  drawArt,
+  drawDrop,
+  drawMinion,
+  gauge,
+  iconArt,
+  paper,
+  playerArt,
+  spiky,
+  txt,
+} from '@/lib/art';
+import { BossSprite, Icon, PlayerSprite } from '@/components/Art';
+import { DIFF_COLOR, type Config, type Diff, type Job, type Teacher } from '@/lib/types';
 
+// ---------- 서버 데이터 모양 ----------
+type PState = 'alive' | 'respawning' | 'out' | 'down';
 type PPlayer = {
   id: string;
   name: string;
@@ -19,7 +39,7 @@ type PPlayer = {
   hp: number;
   maxHp: number;
   lives: number;
-  state: 'alive' | 'respawning' | 'out';
+  state: PState;
   inv: boolean;
   dinv: boolean;
   dashing: boolean;
@@ -33,12 +53,54 @@ type PPlayer = {
   ult: number;
   ultMax: number;
   respawn: number;
+  down: number;
+  rev: number;
   dealt: number;
+  revives: number;
 };
+type Hz = {
+  i: number;
+  k: string;
+  rem: number;
+  tot: number;
+  x?: number;
+  y?: number;
+  r?: number;
+  x2?: number;
+  y2?: number;
+  w?: number;
+  end?: number;
+  th?: number;
+  g?: number[];
+  gw?: number;
+  s?: [number, number, number][];
+  n?: number;
+  t?: string;
+  a?: number;
+  rot?: number;
+  obj?: string;
+};
+type Boss = {
+  x: number;
+  y: number;
+  vx: number;
+  hp: number;
+  maxHp: number;
+  phase: number;
+  phases: number;
+  th: number[];
+  shield: boolean;
+  trans: number;
+  stun: number;
+  air: number;
+  act: string;
+};
+type Seal = { pads: [number, number, number][]; prog: number; left: number; need: number };
 type GameEvent = (string | number)[];
 type PartyState = {
   status: 'waiting' | 'playing' | 'won' | 'lost';
   hostId: string;
+  diff: string;
   score: number;
   bonus: number;
   rank: string;
@@ -46,13 +108,19 @@ type PartyState = {
   freeze: number;
   wave: [number, number, number] | null;
   players: PPlayer[];
-  boss: { x: number; y: number; hp: number; maxHp: number } | null;
-  bullets: [number, number, number, number, number, number][];
+  boss: Boss | null;
+  seal: Seal | null;
+  hazards: Hz[];
+  // x, y, r, kind(0 쫓아옴 1 튕김), 체력%, id, 모양
+  minions: [number, number, number, number, number, number, string][];
+  // x, y, r, vx, vy, 피해, 모양, 색
+  bullets: [number, number, number, number, number, number, number, number][];
   // x, y, r, kind(0 기본 1 형광펜 2 백과사전 3 유도탄 4 스킬), vx, vy, 직업 번호
   shots: [number, number, number, number, number, number, number][];
   ev: GameEvent[];
+  bt: number;
 };
-type JoinRes = { ok?: boolean; error?: string; teacher?: Teacher; jobs?: Job[]; config?: Config };
+type JoinRes = { ok?: boolean; error?: string; teacher?: Teacher; jobs?: Job[]; config?: Config; diff?: Diff };
 type Result = {
   won: boolean;
   score: number;
@@ -60,33 +128,36 @@ type Result = {
   rank: string;
   time: number;
   bossLeft: number;
-  players: { name: string; color: string; job: string; dealt: number }[];
+  players: { name: string; color: string; job: string; dealt: number; revives: number }[];
 };
-type Particle = { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; size: number };
-type Floater = { x: number; y: number; text: string; color: string; size: number; life: number };
-type Trail = { x: number; y: number; color: string; life: number };
-type Laser = { x: number; y: number; ang: number; len: number; color: string; life: number };
-type Ring = { x: number; y: number; r: number; color: string; life: number; max: number; grow: number };
-type Banner = { title: string; sub: string; icon: string; color: string; life: number };
+
+// ---------- 화면 효과 ----------
+type Particle = { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; size: number; rot: number; vr: number; g: number; round: boolean };
+type Floater = { x: number; y: number; text: string; color: string; size: number; life: number; max: number };
+type Ring = { x: number; y: number; r: number; color: string; life: number; max: number; grow: number; w: number };
+type Boom = { x: number; y: number; r: number; word: string; color: string; life: number; max: number; rot: number };
+type Laser = { x: number; y: number; ang: number; len: number; color: string; life: number; w: number };
+type Banner = { title: string; sub: string; job: string; color: string; life: number };
+type BigText = { text: string; sub: string; color: string; life: number; max: number };
+type Callout = { text: string; life: number };
+type Trail = { x: number; y: number; job: string; color: string; flip: boolean; life: number };
 type Ghost = { v: number; last: number; hold: number };
 
 const W = 800;
 const H = 600;
 const PLAYER_R = 10;
-const BOSS_R = 40;
 const ZOOM = 1.7;
-const BANNER_LIFE = 1.4;
-const RANK_COLORS: Record<string, string> = {
-  E: '#ef5350',
-  D: '#ffa726',
-  C: '#ffee58',
-  B: '#9ccc65',
-  A: '#66bb6a',
-};
-const POSTIT = ['#fff176', '#f48fb1', '#80deea', '#c5e1a5'];
+const BANNER_LIFE = 1.5;
+const RED = '#e8475f';
+const RANK_COLORS: Record<string, string> = { E: '#e8475f', D: '#ff9f1c', C: '#e0b400', B: '#3dbf6e', A: '#4c9bff' };
+const PHASE_COLORS = ['#4c9bff', '#f59f2a', '#e8475f'];
+const POSTIT = ['#fff07a', '#ff9ec0', '#8fe3f0', '#c5eb9a'];
+const CONFETTI = ['#ff6b9a', '#ffd84d', '#4c9bff', '#3dbf6e', '#9b6bff', '#ff9f1c'];
 
 const clampN = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const cssVar = (c: string) => ({ '--c': c }) as CSSProperties;
+const easeBack = (x: number) => 1 + 2.7 * Math.pow(x - 1, 3) + 1.7 * Math.pow(x - 1, 2);
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 export default function PartyPage() {
   const { PartyId } = useParams<{ PartyId: string }>();
@@ -97,16 +168,20 @@ export default function PartyPage() {
   const teacherRef = useRef<Teacher | null>(null);
   const jobsRef = useRef<Job[]>([]);
   const configRef = useRef<Config | null>(null);
+  const diffRef = useRef<Diff | null>(null);
   const specIdRef = useRef<string>('');
 
   const [status, setStatus] = useState<PartyState['status']>('waiting');
   const [hostId, setHostId] = useState('');
   const [myId, setMyId] = useState('');
   const [teacher, setTeacher] = useState<Teacher | null>(null);
+  const [diff, setDiff] = useState<Diff | null>(null);
+  const [config, setConfig] = useState<Config | null>(null);
   const [players, setPlayers] = useState<{ id: string; name: string; color: string; job: string }[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [result, setResult] = useState<Result | null>(null);
   const [copied, setCopied] = useState(false);
+  const [startErr, setStartErr] = useState('');
 
   useEffect(() => {
     const name = localStorage.getItem('playerName') || '익명';
@@ -125,8 +200,11 @@ export default function PartyPage() {
         teacherRef.current = res.teacher || null;
         jobsRef.current = res.jobs || [];
         configRef.current = res.config || null;
+        diffRef.current = res.diff || null;
         setJobs(res.jobs || []);
         setTeacher(res.teacher || null);
+        setDiff(res.diff || null);
+        setConfig(res.config || null);
       });
     });
 
@@ -142,19 +220,25 @@ export default function PartyPage() {
     let rtt = 0;
     let newSnap = false;
     const rp = new Map<string, { x: number; y: number }>();
-    const rboss = { x: W / 2, y: 90, init: false };
+    const anim = new Map<string, { moving: number; lx: number; ly: number }>();
+    const rboss = { x: W / 2, y: 110, init: false };
+    const rmin = new Map<number, { x: number; y: number }>();
+    const ringV = new Map<number, { r: number; at: number; v: number }>();
     const ghosts = new Map<string, Ghost>();
     const fx = {
       particles: [] as Particle[],
       floaters: [] as Floater[],
-      trails: [] as Trail[],
-      lasers: [] as Laser[],
       rings: [] as Ring[],
+      booms: [] as Boom[],
+      lasers: [] as Laser[],
       banners: [] as Banner[],
+      big: [] as BigText[],
+      callout: null as Callout | null,
+      trails: [] as Trail[],
       shake: 0,
       hurt: 0,
       flash: 0,
-      flashColor: '150,220,255',
+      flashColor: '255,255,255',
       bossHit: 0,
     };
     let stateAt = performance.now();
@@ -162,22 +246,29 @@ export default function PartyPage() {
     let rankPop = 0;
     let resultShown = false;
     let lastHitSfx = 0;
+    let lastBlk = 0;
     let rosterKey = '';
 
     // ---------- 사운드 (WebAudio) ----------
     let actx: AudioContext | null = null;
     const SFX: Record<string, [OscillatorType, number, number, number, number]> = {
-      shot: ['square', 900, 600, 0.04, 0.012],
-      hit: ['square', 620, 300, 0.06, 0.035],
+      shot: ['triangle', 900, 600, 0.04, 0.02],
+      hit: ['square', 620, 300, 0.05, 0.03],
       big: ['sawtooth', 320, 90, 0.18, 0.08],
-      hurt: ['sawtooth', 240, 60, 0.28, 0.13],
-      die: ['sawtooth', 300, 40, 0.55, 0.15],
+      hurt: ['sawtooth', 240, 60, 0.28, 0.12],
+      die: ['sawtooth', 300, 40, 0.55, 0.14],
       dash: ['triangle', 300, 1100, 0.08, 0.07],
       skill: ['square', 400, 850, 0.12, 0.05],
-      heal: ['sine', 500, 1000, 0.25, 0.07],
-      laser: ['sawtooth', 1200, 200, 0.3, 0.07],
+      heal: ['sine', 500, 1000, 0.25, 0.08],
+      laser: ['sawtooth', 1200, 200, 0.3, 0.06],
       ult: ['sawtooth', 120, 700, 0.45, 0.09],
-      freeze: ['sine', 900, 80, 0.7, 0.13],
+      freeze: ['sine', 900, 80, 0.7, 0.12],
+      boom: ['sawtooth', 150, 35, 0.32, 0.12],
+      warn: ['triangle', 700, 700, 0.1, 0.05],
+      phase: ['sawtooth', 80, 420, 0.7, 0.12],
+      brk: ['square', 900, 120, 0.4, 0.09],
+      pop: ['triangle', 700, 220, 0.08, 0.05],
+      win: ['triangle', 520, 1040, 0.5, 0.1],
     };
     // 직업마다 기본 공격 소리 높이가 다름
     const SHOT_PITCH: Record<string, number> = { model: 1, cram: 1.5, notes: 1.25, honor: 0.55, leader: 1.15 };
@@ -209,19 +300,39 @@ export default function PartyPage() {
     };
 
     // ---------- 이펙트 도우미 ----------
-    const burst = (x: number, y: number, n: number, color: string, speed: number, size: number, life: number) => {
-      for (let i = 0; i < n && fx.particles.length < 600; i++) {
+    const burst = (x: number, y: number, n: number, color: string | string[], speed: number, size: number, life: number, g = 0) => {
+      for (let i = 0; i < n && fx.particles.length < 700; i++) {
         const a = Math.random() * Math.PI * 2;
         const v = speed * (0.3 + Math.random() * 0.7);
         const l = life * (0.6 + Math.random() * 0.4);
-        fx.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: l, max: l, color, size });
+        const col = Array.isArray(color) ? color[Math.floor(Math.random() * color.length)] : color;
+        fx.particles.push({
+          x,
+          y,
+          vx: Math.cos(a) * v,
+          vy: Math.sin(a) * v - (g ? speed * 0.4 : 0),
+          life: l,
+          max: l,
+          color: col,
+          size,
+          rot: Math.random() * 6,
+          vr: (Math.random() - 0.5) * 14,
+          g,
+          round: Math.random() < 0.4,
+        });
       }
     };
-    const floater = (x: number, y: number, s: string, color: string, size: number) => {
-      if (fx.floaters.length < 60) fx.floaters.push({ x, y, text: s, color, size, life: 0.8 });
+    const floater = (x: number, y: number, s: string, color: string, size: number, life = 0.85) => {
+      if (fx.floaters.length < 70) fx.floaters.push({ x, y, text: s, color, size, life, max: life });
     };
-    const ring = (x: number, y: number, r: number, color: string, life: number, grow = 0.2) => {
-      if (fx.rings.length < 40) fx.rings.push({ x, y, r, color, life, max: life, grow });
+    const ring = (x: number, y: number, r: number, color: string, life: number, grow = 0.3, w = 4) => {
+      if (fx.rings.length < 50) fx.rings.push({ x, y, r, color, life, max: life, grow, w });
+    };
+    const boom = (x: number, y: number, r: number, word: string, color = '#ffd84d', life = 0.45) => {
+      if (fx.booms.length < 24) fx.booms.push({ x, y, r, word, color, life, max: life, rot: Math.random() * 0.6 - 0.3 });
+    };
+    const bigText = (text: string, sub: string, color: string, life = 1.6) => {
+      fx.big = [{ text, sub, color, life, max: life }];
     };
     const playerOf = (id: string) => stateRef.current?.players.find((p) => p.id === id);
     const colorOf = (id: string) => playerOf(id)?.color || '#ffffff';
@@ -246,317 +357,263 @@ export default function PartyPage() {
       return g.v;
     };
 
-    const drawBar = (
-      ctx: CanvasRenderingContext2D,
-      x: number,
-      y: number,
-      w: number,
-      h: number,
-      hp: number,
-      max: number,
-      ghostV: number,
-      color: string
-    ) => {
-      const r = Math.min(h / 2, 4);
-      roundRect(ctx, x, y, w, h, r);
-      ctx.fillStyle = 'rgba(0,0,0,0.55)';
-      ctx.fill();
-      ctx.save();
-      roundRect(ctx, x, y, w, h, r);
-      ctx.clip();
-      ctx.fillStyle = 'rgba(255,255,255,0.92)';
-      ctx.fillRect(x, y, w * clampN(ghostV / max, 0, 1), h);
-      ctx.fillStyle = color;
-      ctx.fillRect(x, y, w * clampN(hp / max, 0, 1), h);
-      ctx.fillStyle = 'rgba(255,255,255,0.18)';
-      ctx.fillRect(x, y, w, h * 0.4);
-      ctx.restore();
-    };
-
-    // ---------- 직업별 탄 모양 ----------
-    const drawShot = (
-      ctx: CanvasRenderingContext2D,
-      x: number,
-      y: number,
-      r: number,
-      kind: number,
-      vx: number,
-      vy: number,
-      ji: number,
-      t: number
-    ) => {
-      const job = jobsRef.current[ji];
-      const id = job?.id || 'model';
-      const col = job?.color || '#80deea';
-      const ang = Math.atan2(vy, vx);
-      const sp = Math.hypot(vx, vy) || 1;
-
-      // 꼬리 (모든 탄 공통, 직업 색)
-      const tl = kind === 3 ? 0.06 : 0.035;
-      const grad = ctx.createLinearGradient(x - vx * tl, y - vy * tl, x, y);
-      grad.addColorStop(0, 'rgba(255,255,255,0)');
-      grad.addColorStop(1, col);
-      ctx.strokeStyle = grad;
-      ctx.lineCap = 'round';
-      ctx.globalAlpha = 0.55;
-      ctx.lineWidth = Math.max(2, r * 1.2);
-      ctx.beginPath();
-      ctx.moveTo(x - vx * tl, y - vy * tl);
-      ctx.lineTo(x, y);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-      ctx.lineCap = 'butt';
-
-      ctx.save();
-      ctx.translate(x, y);
-
-      if (kind === 1) {
-        // 형광펜: 반투명한 굵은 형광 획
-        ctx.rotate(ang);
-        ctx.shadowColor = '#ff80ab';
-        ctx.shadowBlur = 14;
-        roundRect(ctx, -26, -r * 0.8, 40, r * 1.6, r * 0.8);
-        ctx.fillStyle = 'rgba(255,128,171,0.55)';
-        ctx.fill();
-        ctx.shadowBlur = 0;
-        roundRect(ctx, -6, -r * 0.45, 18, r * 0.9, r * 0.45);
-        ctx.fillStyle = '#ffd1e3';
-        ctx.fill();
-      } else if (kind === 2) {
-        // 백과사전: 큰 책이 빙글빙글
-        ctx.rotate(t * 7 + x * 0.01);
-        ctx.fillStyle = '#2e7d32';
-        roundRect(ctx, -r, -r * 0.75, r * 2, r * 1.5, 3);
-        ctx.fill();
-        ctx.fillStyle = '#f1f8e9';
-        ctx.fillRect(-r + 3, r * 0.75 - 5, r * 2 - 6, 3);
-        ctx.fillStyle = '#ffd54f';
-        ctx.fillRect(-r * 0.5, -r * 0.3, r, 3);
-        ctx.fillRect(-r * 0.35, r * 0.05, r * 0.7, 2);
-        ctx.strokeStyle = '#1b5e20';
-        ctx.lineWidth = 2;
-        roundRect(ctx, -r, -r * 0.75, r * 2, r * 1.5, 3);
-        ctx.stroke();
-      } else if (kind === 3) {
-        // 유도탄 (요약 정리): 반짝이는 보라 별
-        ctx.rotate(t * 10);
-        ctx.fillStyle = '#e1bee7';
-        ctx.beginPath();
-        for (let i = 0; i < 8; i++) {
-          const rr = i % 2 === 0 ? r * 1.6 : r * 0.6;
-          const a = (i / 8) * Math.PI * 2;
-          ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-        }
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#fff';
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 0.45, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        const big = kind === 4 ? 1.3 : 1;
-        if (id === 'model') {
-          // 연필
-          ctx.rotate(ang);
-          ctx.scale(big, big);
-          ctx.fillStyle = '#ffca28';
-          ctx.fillRect(-9, -2.5, 14, 5);
-          ctx.fillStyle = '#e0a800';
-          ctx.fillRect(-9, -0.6, 14, 1.2);
-          ctx.fillStyle = '#f48fb1';
-          ctx.fillRect(-13, -2.5, 3, 5);
-          ctx.fillStyle = '#cfd8dc';
-          ctx.fillRect(-10, -2.5, 1.5, 5);
-          ctx.fillStyle = '#ffe0b2';
-          ctx.beginPath();
-          ctx.moveTo(5, -2.5);
-          ctx.lineTo(11, 0);
-          ctx.lineTo(5, 2.5);
-          ctx.fill();
-          ctx.fillStyle = '#37474f';
-          ctx.beginPath();
-          ctx.moveTo(9, -0.9);
-          ctx.lineTo(11, 0);
-          ctx.lineTo(9, 0.9);
-          ctx.fill();
-        } else if (id === 'cram') {
-          // 샤프심: 가늘고 빠른 빛줄기
-          ctx.rotate(ang);
-          const len = Math.min(26, sp * 0.03);
-          ctx.strokeStyle = 'rgba(255,183,77,0.55)';
-          ctx.lineWidth = 5 * big;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(-len, 0);
-          ctx.lineTo(4, 0);
-          ctx.stroke();
-          ctx.strokeStyle = '#fff3e0';
-          ctx.lineWidth = 1.8 * big;
-          ctx.beginPath();
-          ctx.moveTo(-len * 0.8, 0);
-          ctx.lineTo(5, 0);
-          ctx.stroke();
-          ctx.lineCap = 'butt';
-        } else if (id === 'notes') {
-          // 포스트잇: 알록달록 네모가 팔랑팔랑
-          ctx.rotate(t * 9 + (x + y) * 0.05);
-          const s = 9 * big;
-          ctx.fillStyle = POSTIT[Math.abs(Math.round(x * 0.13 + y * 0.07)) % POSTIT.length];
-          ctx.fillRect(-s / 2, -s / 2, s, s);
-          ctx.fillStyle = 'rgba(0,0,0,0.15)';
-          ctx.fillRect(-s / 2, -s / 2, s, s * 0.25);
-        } else if (id === 'honor') {
-          // 두꺼운 교과서
-          ctx.rotate(t * 5 + x * 0.02);
-          const w = 15 * big;
-          const h = 11 * big;
-          ctx.fillStyle = '#43a047';
-          roundRect(ctx, -w / 2, -h / 2, w, h, 2);
-          ctx.fill();
-          ctx.fillStyle = '#f1f8e9';
-          ctx.fillRect(-w / 2 + 2, h / 2 - 3, w - 4, 2);
-          ctx.fillStyle = '#ffd54f';
-          ctx.fillRect(-w / 4, -h / 4, w / 2, 2);
-        } else {
-          // 힌트 쪽지: 종이비행기
-          ctx.rotate(ang);
-          ctx.scale(big, big);
-          ctx.fillStyle = '#fff';
-          ctx.beginPath();
-          ctx.moveTo(9, 0);
-          ctx.lineTo(-7, -6);
-          ctx.lineTo(-3, 0);
-          ctx.lineTo(-7, 6);
-          ctx.closePath();
-          ctx.fill();
-          ctx.strokeStyle = '#f06292';
-          ctx.lineWidth = 1.2;
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(9, 0);
-          ctx.lineTo(-3, 0);
-          ctx.stroke();
-        }
-      }
-      ctx.restore();
-    };
-
+    // ---------- 이벤트 ----------
     const handleEvent = (e: GameEvent) => {
       const kind = String(e[0]);
-      if (kind === 'bh') {
-        const x = Number(e[1]);
-        const y = Number(e[2]);
-        const dmg = Number(e[3]);
-        const job = jobsRef.current[Number(e[4]) || 0];
-        const col = job?.color || '#80deea';
-        const big = dmg >= 40;
-        burst(x, y, big ? 16 : 5, col, big ? 280 : 150, big ? 4 : 2.5, 0.45);
-        if (job?.id === 'notes') burst(x, y, 2, POSTIT[Math.floor(Math.random() * 4)], 120, 4, 0.5);
-        floater(x + (Math.random() - 0.5) * 24, y - 12, String(dmg), big ? '#ffeb3b' : '#ffffff', big ? 24 : 15);
-        fx.bossHit = 1;
-        fx.shake = Math.max(fx.shake, big ? 7 : 1.4);
-        const nowT = performance.now();
-        if (big) sfx('big');
-        else if (nowT - lastHitSfx > 45) {
-          lastHitSfx = nowT;
-          sfx('hit');
+      const n = (i: number) => Number(e[i]);
+      switch (kind) {
+        case 'bh': {
+          const x = n(1);
+          const y = n(2);
+          const dmg = n(3);
+          const job = jobsRef.current[n(4) || 0];
+          const col = job?.color || '#4cc9f0';
+          const big = dmg >= 40;
+          burst(x, y, big ? 16 : 4, [col, '#ffffff'], big ? 280 : 150, big ? 5 : 3, 0.45);
+          if (job?.id === 'notes') burst(x, y, 2, POSTIT, 120, 5, 0.5, 300);
+          floater(x + (Math.random() - 0.5) * 24, y - 14, String(dmg), big ? '#ffd84d' : '#ffffff', big ? 28 : 17);
+          if (big) boom(x, y, 34, '퍽!', '#ffd84d', 0.35);
+          fx.bossHit = 1;
+          fx.shake = Math.max(fx.shake, big ? 7 : 1.2);
+          const nowT = performance.now();
+          if (big) sfx('big');
+          else if (nowT - lastHitSfx > 45) {
+            lastHitSfx = nowT;
+            sfx('hit');
+          }
+          break;
         }
-      } else if (kind === 'ph') {
-        const id = String(e[1]);
-        const x = Number(e[2]);
-        const y = Number(e[3]);
-        const dmg = Number(e[4]);
-        burst(x, y, 12, '#ff5252', 210, 3, 0.5);
-        floater(x, y - 18, `-${dmg}`, '#ff5252', 22);
-        if (id === socket.id) {
-          fx.shake = Math.max(fx.shake, 14);
-          fx.hurt = 1;
-          sfx('hurt');
-        } else {
-          fx.shake = Math.max(fx.shake, 3);
+        case 'blk': {
+          const nowT = performance.now();
+          burst(n(1), n(2), 3, '#b8c4d6', 140, 3, 0.25);
+          if (nowT - lastBlk > 500) {
+            lastBlk = nowT;
+            floater(n(1), n(2) - 16, '무적!', '#8a9ab0', 15, 0.6);
+          }
+          break;
         }
-      } else if (kind === 'pd') {
-        const id = String(e[1]);
-        burst(Number(e[2]), Number(e[3]), 30, colorOf(id), 280, 3.5, 0.8);
-        ring(Number(e[2]), Number(e[3]), 20, colorOf(id), 0.6, 2.5);
-        if (id === socket.id) {
+        case 'ph': {
+          const id = String(e[1]);
+          const x = n(2);
+          const y = n(3);
+          burst(x, y, 12, [RED, '#ffffff'], 210, 4, 0.5);
+          floater(x, y - 20, `-${n(4)}`, RED, 24);
+          if (id === socket.id) {
+            fx.shake = Math.max(fx.shake, 13);
+            fx.hurt = 1;
+            sfx('hurt');
+          } else fx.shake = Math.max(fx.shake, 3);
+          break;
+        }
+        case 'pdn': {
+          const id = String(e[1]);
+          burst(n(2), n(3), 20, [colorOf(id), INK], 220, 4, 0.7, 400);
+          floater(n(2), n(3) - 30, '쓰러짐!', RED, 20, 1.1);
+          if (id === socket.id) {
+            fx.shake = Math.max(fx.shake, 20);
+            sfx('die');
+          }
+          break;
+        }
+        case 'rv': {
+          const id = String(e[1]);
+          ring(n(2), n(3), 20, '#3dbf6e', 0.7, 2.5, 5);
+          burst(n(2), n(3), 18, ['#3dbf6e', '#ffffff', '#ffd84d'], 200, 4, 0.7);
+          floater(n(2), n(3) - 32, '부활!', '#3dbf6e', 24, 1.1);
+          sfx('heal', id === socket.id ? 1 : 0.8);
+          break;
+        }
+        case 'pd': {
+          const id = String(e[1]);
+          burst(n(2), n(3), 30, [colorOf(id), INK, '#ffffff'], 280, 4, 0.8, 300);
+          ring(n(2), n(3), 20, colorOf(id), 0.6, 2.5);
+          floater(n(2), n(3) - 30, '목숨 -1', INK, 18, 1);
+          if (id === socket.id) {
+            fx.shake = Math.max(fx.shake, 22);
+            sfx('die');
+          }
+          break;
+        }
+        case 'fz':
+          burst(n(1), n(2), 40, ['#bde6ff', '#ffffff'], 320, 4, 0.9);
+          fx.flash = 1;
+          fx.flashColor = '170,220,255';
+          fx.shake = Math.max(fx.shake, 10);
+          sfx('freeze');
+          break;
+        case 'dash':
+          if (String(e[1]) !== socket.id) {
+            burst(n(2), n(3), 6, '#ffffff', 120, 4, 0.3);
+            ring(n(2), n(3), 10, 'rgba(43,34,51,0.5)', 0.25, 1.5, 2);
+          }
+          break;
+        case 'sk':
+          if (String(e[1]) !== socket.id) burst(n(2), n(3), 8, colorOf(String(e[1])), 160, 4, 0.35);
+          break;
+        case 'lz': {
+          const id = String(e[1]);
+          fx.lasers.push({ x: n(2), y: n(3), ang: n(4), len: n(5), color: colorOf(id), life: 0.32, w: 22 });
+          fx.shake = Math.max(fx.shake, 5);
+          if (id !== socket.id) sfx('laser');
+          break;
+        }
+        case 'br':
+          ring(n(2), n(3), n(4), '#b388ff', 0.45, 0.25, 5);
+          burst(n(2), n(3), 22, ['#b388ff', '#ffffff'], 230, 4, 0.4);
+          break;
+        case 'gd':
+          ring(n(2), n(3), 24, '#ffd84d', 0.5, 0.4, 5);
+          break;
+        case 'hl':
+          floater(n(2), n(3) - 20, `+${e[4]}`, '#3dbf6e', 24);
+          burst(n(2), n(3), 12, ['#3dbf6e', '#ffffff'], 120, 4, 0.6);
+          if (String(e[1]) === socket.id) sfx('heal');
+          break;
+        case 'cv':
+          ring(n(2), n(3), 40, '#c69cff', 0.7, 12, 6);
+          fx.flash = 0.7;
+          fx.flashColor = '210,170,255';
+          floater(n(2), n(3) - 34, `요약! ${e[4]}개`, '#9b6bff', 24, 1.1);
+          break;
+        case 'ult': {
+          const id = String(e[1]);
+          const x = n(2);
+          const y = n(3);
+          const type = String(e[4]);
+          const p = playerOf(id);
+          const job = jobOf(p?.job);
+          fx.banners = [{ title: `${job?.ult.name || '궁극기'}!`, sub: p?.name || '', job: p?.job || 'model', color: job?.color || '#ffd84d', life: BANNER_LIFE }];
+          sfx('ult');
+          fx.shake = Math.max(fx.shake, 8);
+          burst(x, y, 30, [job?.color || '#fff', '#ffffff', '#ffd84d'], 300, 5, 0.6);
+          if (type === 'timeStop') sfx('freeze', 2);
+          if (type === 'beam') sfx('laser', 0.6);
+          if (type === 'fortress') {
+            ring(x, y, 30, '#ffd84d', 0.8, 10, 6);
+            fx.flash = 0.6;
+            fx.flashColor = '255,216,77';
+          }
+          if (type === 'rally') {
+            ring(x, y, 30, '#3dbf6e', 0.8, 12, 6);
+            fx.flash = 0.6;
+            fx.flashColor = '120,230,160';
+          }
+          break;
+        }
+        case 'cast':
+          if (e[2]) {
+            fx.callout = { text: `${e[2]}!`, life: 1.6 };
+            sfx('warn', 0.8);
+          }
+          break;
+        case 'phase':
+          bigText(`${n(1) + 1}페이즈`, String(e[2] || ''), PHASE_COLORS[Math.min(2, n(1))] || RED, 2.2);
+          fx.shake = Math.max(fx.shake, 18);
+          fx.flash = 0.9;
+          fx.flashColor = '255,255,255';
+          sfx('phase');
+          break;
+        case 'seal':
+          setTimeout(() => bigText('봉인 해제!', `발판 ${e[1]}개를 동시에 밟아!`, '#4c9bff', 2.2), 1400);
+          break;
+        case 'brk':
+          boom(n(1), n(2), 90, '쨍그랑!', '#bde0ff', 0.7);
+          burst(n(1), n(2), 40, ['#bde0ff', '#4c9bff', '#ffffff'], 380, 5, 0.9, 300);
+          bigText('방패 파괴!', '지금이야! 기절한 동안 추가 피해', '#4c9bff', 1.8);
+          fx.shake = Math.max(fx.shake, 16);
+          sfx('brk');
+          break;
+        case 'sfail':
+          boom(n(1), n(2), 120, '콰광!', RED, 0.8);
+          bigText('봉인 실패…', '모두 피해를 입었다', RED, 1.6);
           fx.shake = Math.max(fx.shake, 22);
-          sfx('die');
+          fx.flash = 0.8;
+          fx.flashColor = '255,120,120';
+          sfx('boom', 0.7);
+          break;
+        case 'mech':
+          if (e[1] === 'share') bigText('모여!', '노란 원 안에 표시된 인원만큼', '#f59f2a', 1.1);
+          else bigText('흩어져!', '보라 원끼리 겹치지 않게', '#9b6bff', 1.1);
+          sfx('warn', 1.3);
+          break;
+        case 'boom': {
+          const land = n(4) === 1;
+          boom(n(1), n(2), n(3) * 1.05, land ? '쿵!' : '쾅!', land ? '#ffb84d' : '#ffd84d', 0.5);
+          burst(n(1), n(2), 14, [INK, '#ffd84d', '#ff9f1c', '#ffffff'], n(3) * 4, 5, 0.5, 300);
+          fx.shake = Math.max(fx.shake, land ? 12 : 6);
+          sfx('boom');
+          break;
         }
-      } else if (kind === 'fz') {
-        burst(Number(e[1]), Number(e[2]), 40, '#b3e5fc', 320, 3.5, 0.9);
-        fx.flash = 1;
-        fx.flashColor = '150,220,255';
-        fx.shake = Math.max(fx.shake, 10);
-        sfx('freeze');
-      } else if (kind === 'dash') {
-        if (String(e[1]) !== socket.id) {
-          burst(Number(e[2]), Number(e[3]), 6, '#ffffff', 120, 2.5, 0.3);
-          ring(Number(e[2]), Number(e[3]), 10, 'rgba(255,255,255,0.8)', 0.25, 1.5);
-        }
-      } else if (kind === 'lz') {
-        const id = String(e[1]);
-        fx.lasers.push({ x: Number(e[2]), y: Number(e[3]), ang: Number(e[4]), len: Number(e[5]), color: colorOf(id), life: 0.3 });
-        fx.shake = Math.max(fx.shake, 5);
-        if (id !== socket.id) sfx('laser');
-      } else if (kind === 'br') {
-        const x = Number(e[2]);
-        const y = Number(e[3]);
-        ring(x, y, Number(e[4]), '#e1bee7', 0.45, 0.25);
-        burst(x, y, 24, '#e1bee7', 230, 3, 0.4);
-      } else if (kind === 'gd') {
-        ring(Number(e[2]), Number(e[3]), 24, '#fff59d', 0.5, 0.4);
-      } else if (kind === 'hl') {
-        const x = Number(e[2]);
-        const y = Number(e[3]);
-        floater(x, y - 18, `+${e[4]}`, '#69f0ae', 22);
-        burst(x, y, 12, '#69f0ae', 120, 3, 0.6);
-        if (String(e[1]) === socket.id) sfx('heal');
-      } else if (kind === 'rv') {
-        if (String(e[1]) === socket.id) sfx('heal');
-      } else if (kind === 'cv') {
-        const x = Number(e[2]);
-        const y = Number(e[3]);
-        ring(x, y, 40, '#ce93d8', 0.7, 12);
-        fx.flash = 0.8;
-        fx.flashColor = '206,147,216';
-        floater(x, y - 30, `요약! ${e[4]}개`, '#e1bee7', 22);
-      } else if (kind === 'ult') {
-        const id = String(e[1]);
-        const x = Number(e[2]);
-        const y = Number(e[3]);
-        const type = String(e[4]);
-        const p = playerOf(id);
-        const job = jobOf(p?.job);
-        fx.banners.push({
-          title: `${job?.ult.name || '궁극기'}!`,
-          sub: p?.name || '',
-          icon: job?.icon || '★',
-          color: job?.color || '#ffd54f',
-          life: BANNER_LIFE,
-        });
-        if (fx.banners.length > 2) fx.banners.shift();
-        sfx('ult');
-        fx.shake = Math.max(fx.shake, 8);
-        burst(x, y, 30, job?.color || '#fff', 300, 3.5, 0.6);
-        if (type === 'timeStop') sfx('freeze', 2);
-        if (type === 'beam') sfx('laser', 0.6);
-        if (type === 'fortress') {
-          ring(x, y, 30, '#ffd54f', 0.8, 10);
-          fx.flash = 0.6;
-          fx.flashColor = '255,213,79';
-        }
-        if (type === 'rally') {
-          ring(x, y, 30, '#69f0ae', 0.8, 12);
-          fx.flash = 0.6;
-          fx.flashColor = '105,240,174';
-        }
+        case 'lzr':
+          fx.shake = Math.max(fx.shake, 4);
+          sfx('laser', 0.7);
+          break;
+        case 'rush':
+          burst(n(1), n(2), 10, ['#e8dcc4', '#c9b99a'], 160, 6, 0.5);
+          sfx('dash', 0.5);
+          break;
+        case 'thud':
+          boom(n(1), n(2), 50, '쿵', '#ffb84d', 0.4);
+          fx.shake = Math.max(fx.shake, 10);
+          sfx('boom', 1.3);
+          break;
+        case 'land':
+          boom(n(1), n(2), n(3), '쿠웅!', '#ffb84d', 0.6);
+          burst(n(1), n(2), 26, ['#e8dcc4', '#c9b99a', INK], 300, 6, 0.6, 400);
+          fx.shake = Math.max(fx.shake, 16);
+          sfx('boom', 0.8);
+          break;
+        case 'quiz':
+          bigText('깜짝 퀴즈!', '초록 정답 구역으로 들어가!', '#3dbf6e', 1.1);
+          sfx('warn', 1.6);
+          break;
+        case 'share':
+          if (n(5)) {
+            ring(n(1), n(2), n(3), '#f59f2a', 0.6, 0.5, 6);
+            burst(n(1), n(2), 18, ['#ffd84d', '#ffffff'], 200, 4, 0.6);
+            floater(n(1), n(2) - n(3) - 8, '성공!', '#f59f2a', 26, 1.1);
+          } else {
+            boom(n(1), n(2), n(3) * 1.1, '쾅!', RED, 0.55);
+            floater(n(1), n(2) - n(3) - 8, '인원 부족!', RED, 22, 1.1);
+            fx.shake = Math.max(fx.shake, 12);
+          }
+          sfx(n(5) ? 'heal' : 'boom');
+          break;
+        case 'spread':
+          ring(n(1), n(2), n(3), '#9b6bff', 0.5, 0.4, 5);
+          burst(n(1), n(2), 10, ['#9b6bff', '#ffffff'], 200, 4, 0.5);
+          break;
+        case 'win':
+          burst(n(1), n(2), 120, CONFETTI, 520, 7, 1.8, 500);
+          bigText('합격!', '선생님을 쓰러뜨렸다', '#3dbf6e', 2.4);
+          sfx('win');
+          break;
+        case 'mh':
+          burst(n(1), n(2), 3, jobsRef.current[n(3)]?.color || '#fff', 120, 3, 0.25);
+          break;
+        case 'mk':
+          burst(n(1), n(2), 14, ['#ffffff', '#d8cfc0', INK], 200, 5, 0.45);
+          boom(n(1), n(2), 22, '펑', '#ffffff', 0.3);
+          sfx('pop');
+          break;
+        case 'mpop':
+          burst(n(1), n(2), 10, ['#ffffff', '#d8cfc0'], 160, 4, 0.4);
+          break;
       }
     };
 
     socket.on('partyState', (s: PartyState) => {
+      const nowT = performance.now();
+      // 충격파 고리 속도 추정 (화면에서 부드럽게 퍼지도록)
+      for (const h of s.hazards) {
+        if (h.k !== 'ring' || h.rem > 0) continue;
+        const prev = ringV.get(h.i);
+        if (prev && nowT > prev.at) prev.v = ((h.r ?? 0) - prev.r) / ((nowT - prev.at) / 1000);
+        ringV.set(h.i, { r: h.r ?? 0, at: nowT, v: prev?.v ?? 0 });
+      }
+      if (ringV.size > 30) for (const k of [...ringV.keys()]) if (!s.hazards.some((h) => h.i === k)) ringV.delete(k);
       stateRef.current = s;
-      stateAt = performance.now();
+      stateAt = nowT;
       newSnap = true;
       setStatus(s.status);
       setHostId(s.hostId);
@@ -577,7 +634,7 @@ export default function PartyPage() {
             rank: s.rank,
             time: s.time,
             bossLeft: s.boss ? Math.max(0, Math.round((s.boss.hp / s.boss.maxHp) * 100)) : 0,
-            players: s.players.map((p) => ({ name: p.name, color: p.color, job: p.job, dealt: p.dealt })),
+            players: s.players.map((p) => ({ name: p.name, color: p.color, job: p.job, dealt: p.dealt, revives: p.revives || 0 })),
           });
         }
       } else if (resultShown) {
@@ -628,8 +685,8 @@ export default function PartyPage() {
       const fromY = local.y;
       if (!Movement.startDash(local, keys)) return;
       local.dashCdAt = now + dashCd();
-      burst(fromX, fromY, 8, '#ffffff', 140, 2.5, 0.3);
-      ring(fromX, fromY, 10, 'rgba(255,255,255,0.8)', 0.25, 1.5);
+      burst(fromX, fromY, 8, '#ffffff', 140, 4, 0.3);
+      ring(fromX, fromY, 10, 'rgba(43,34,51,0.5)', 0.25, 1.5, 2);
       sfx('dash');
       socket.emit('dash');
     };
@@ -675,7 +732,7 @@ export default function PartyPage() {
           const type = sk === 'q' ? job?.q.type : job?.e.type;
           sfx(type === 'laser' ? 'laser' : 'skill');
           fx.shake = Math.max(fx.shake, 2);
-          burst(local.x + Math.cos(ang) * 14, local.y + Math.sin(ang) * 14, 10, job?.color || '#80deea', 180, 3, 0.35);
+          burst(local.x + Math.cos(ang) * 14, local.y + Math.sin(ang) * 14, 10, [job?.color || '#4cc9f0', '#ffffff'], 180, 4, 0.35);
         }
         return;
       }
@@ -711,16 +768,16 @@ export default function PartyPage() {
       if (me && me.state === 'out') cycleSpec(1);
     };
     const mm = (e: MouseEvent) => toCanvas(e);
-    const me_ = () => {
+    const mEnter = () => {
       mouse.inside = true;
     };
-    const ml_ = () => {
+    const mLeave = () => {
       mouse.inside = false;
     };
     const canvas = canvasRef.current;
     canvas?.addEventListener('mousedown', md);
-    canvas?.addEventListener('mouseenter', me_);
-    canvas?.addEventListener('mouseleave', ml_);
+    canvas?.addEventListener('mouseenter', mEnter);
+    canvas?.addEventListener('mouseleave', mLeave);
     window.addEventListener('mousemove', mm);
 
     // 왕복 지연(RTT) 측정: 1초마다
@@ -759,95 +816,779 @@ export default function PartyPage() {
       }
       // 발사음/총구 이펙트는 직업 연사 속도에 맞춰 화면에서만
       const job = jobOf(me.job);
-      const cd = (job?.basic.cd ?? 250) / (me.rapid > 0 ? 1.7 : 1);
+      const cd = (job?.basic.cd ?? 250) / (me.rapid > 0 ? 1.6 : 1);
       if (now - lastShotFx >= cd) {
         lastShotFx = now;
         sfx('shot', SHOT_PITCH[me.job] ?? 1);
-        burst(local.x + Math.cos(ang) * 14, local.y + Math.sin(ang) * 14, 2, job?.color || '#80deea', 110, 2, 0.18);
+        burst(local.x + Math.cos(ang) * 16, local.y + Math.sin(ang) * 16, 1, job?.color || '#4cc9f0', 110, 3, 0.16);
       }
     }, 30);
 
-    // ---------- 렌더 ----------
-    let raf = 0;
-    let lastT = performance.now();
-    let cursorStyle = '';
+    // ======================= 그리기 도우미 =======================
+    type Ctx = CanvasRenderingContext2D;
 
-    // 스킬 칸: 쿨타임은 시계 방향으로 걷히는 어두운 부채꼴
-    const drawSlot = (
-      ctx: CanvasRenderingContext2D,
-      x: number,
-      y: number,
-      size: number,
-      key: string,
-      icon: string,
-      label: string,
-      left: number,
-      max: number,
-      color: string,
-      active = false
-    ) => {
-      const ready = left <= 0;
-      roundRect(ctx, x, y, size, size, 12);
-      ctx.fillStyle = 'rgba(8,16,13,0.78)';
+    const dashed = (ctx: Ctx, on: boolean, t = 0, seg = 8) => {
+      ctx.setLineDash(on ? [seg, seg * 0.7] : []);
+      ctx.lineDashOffset = on ? -t * 24 : 0;
+    };
+    const circlePath = (ctx: Ctx, x: number, y: number, r: number) => {
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(0, r), 0, Math.PI * 2);
+    };
+    // (x1,y1) → (x2,y2) 폭 w 띠
+    const bandPath = (ctx: Ctx, x1: number, y1: number, x2: number, y2: number, w: number) => {
+      const a = Math.atan2(y2 - y1, x2 - x1);
+      const nx = Math.cos(a + Math.PI / 2) * (w / 2);
+      const ny = Math.sin(a + Math.PI / 2) * (w / 2);
+      ctx.beginPath();
+      ctx.moveTo(x1 + nx, y1 + ny);
+      ctx.lineTo(x2 + nx, y2 + ny);
+      ctx.lineTo(x2 - nx, y2 - ny);
+      ctx.lineTo(x1 - nx, y1 - ny);
+      ctx.closePath();
+    };
+    // 만화 레이저 (잉크 테두리 + 색 + 하얀 심)
+    const beam = (ctx: Ctx, x1: number, y1: number, x2: number, y2: number, w: number, color: string, t: number) => {
+      const wob = 1 + Math.sin(t * 50) * 0.08;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = w * wob + 6;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = w * wob;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+      ctx.lineWidth = Math.max(2, w * 0.38 * wob);
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+    };
+    const exclaim = (ctx: Ctx, x: number, y: number, s: number, t: number) => {
+      const pulse = 1 + Math.sin(t * 14) * 0.08;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(pulse, pulse);
+      ctx.beginPath();
+      ctx.moveTo(0, -s);
+      ctx.lineTo(s * 0.9, s * 0.65);
+      ctx.lineTo(-s * 0.9, s * 0.65);
+      ctx.closePath();
+      ctx.fillStyle = '#ffd84d';
       ctx.fill();
-      if (ready || active) {
+      ctx.lineWidth = 2.5;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+      txt(ctx, '!', 0, s * 0.5, s * 1.1, INK, 'center');
+      ctx.restore();
+    };
+    // 남은 시간 고리
+    const timerArc = (ctx: Ctx, x: number, y: number, r: number, f: number, color: string) => {
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f);
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+    };
+    const heart = (ctx: Ctx, x: number, y: number, s: number, fill: string) => {
+      ctx.beginPath();
+      ctx.moveTo(x, y + s * 0.85);
+      ctx.bezierCurveTo(x - s * 1.2, y + s * 0.1, x - s * 0.7, y - s * 0.9, x, y - s * 0.3);
+      ctx.bezierCurveTo(x + s * 0.7, y - s * 0.9, x + s * 1.2, y + s * 0.1, x, y + s * 0.85);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+    };
+
+    // ---------- 바닥 경고 / 광역기 ----------
+    const drawGroundHazards = (ctx: Ctx, s: PartyState, t: number, eb: number, posOf: (p: PPlayer) => { x: number; y: number }) => {
+      for (const h of s.hazards) {
+        const x = h.x ?? 0;
+        const y = h.y ?? 0;
+        const r = h.r ?? 0;
+        const prog = h.tot > 0 ? clampN(1 - h.rem / h.tot, 0, 1) : 1;
+        switch (h.k) {
+          case 'circle':
+          case 'land': {
+            if (h.rem <= 0) break;
+            circlePath(ctx, x, y, r);
+            ctx.fillStyle = 'rgba(232,71,95,0.10)';
+            ctx.fill();
+            circlePath(ctx, x, y, r * prog);
+            ctx.fillStyle = `rgba(232,71,95,${0.18 + prog * 0.2})`;
+            ctx.fill();
+            circlePath(ctx, x, y, r);
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = RED;
+            dashed(ctx, true, t);
+            ctx.stroke();
+            dashed(ctx, false);
+            if (h.k === 'land') exclaim(ctx, x, y - 4, 14, t);
+            break;
+          }
+          case 'pool': {
+            if (h.rem > 0) {
+              circlePath(ctx, x, y, r * prog);
+              ctx.fillStyle = 'rgba(214,51,108,0.16)';
+              ctx.fill();
+              circlePath(ctx, x, y, r);
+              ctx.lineWidth = 2.5;
+              ctx.strokeStyle = '#d6336c';
+              dashed(ctx, true, t, 6);
+              ctx.stroke();
+              dashed(ctx, false);
+              break;
+            }
+            const fade = clampN((h.end ?? 1) / 0.6, 0, 1);
+            const grow = clampN(-h.rem / 0.2, 0, 1);
+            ctx.globalAlpha = fade;
+            ctx.beginPath();
+            for (let i = 0; i <= 28; i++) {
+              const a = (i / 28) * Math.PI * 2;
+              const rr = r * grow * (1 + 0.07 * Math.sin(a * 5 + h.i) + 0.03 * Math.sin(t * 3 + a * 3));
+              ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr * 0.82);
+            }
+            ctx.closePath();
+            ctx.fillStyle = 'rgba(214,51,108,0.55)';
+            ctx.fill();
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = INK;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.ellipse(x - r * 0.3, y - r * 0.25, r * 0.25, r * 0.1, -0.4, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255,255,255,0.45)';
+            ctx.fill();
+            ctx.globalAlpha = 1;
+            break;
+          }
+          case 'line': {
+            if (h.rem <= 0) break;
+            const w = h.w ?? 20;
+            bandPath(ctx, x, y, h.x2 ?? x, h.y2 ?? y, w);
+            ctx.fillStyle = `rgba(232,71,95,${0.08 + prog * 0.18})`;
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = RED;
+            dashed(ctx, true, t, 10);
+            ctx.stroke();
+            dashed(ctx, false);
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(h.x2 ?? x, h.y2 ?? y);
+            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = `rgba(232,71,95,${0.4 + prog * 0.5})`;
+            ctx.stroke();
+            break;
+          }
+          case 'dash': {
+            const w = h.w ?? 60;
+            const x2 = h.x2 ?? x;
+            const y2 = h.y2 ?? y;
+            const a = Math.atan2(y2 - y, x2 - x);
+            const len = Math.hypot(x2 - x, y2 - y);
+            bandPath(ctx, x, y, x2, y2, w);
+            ctx.fillStyle = 'rgba(232,71,95,0.10)';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = 'rgba(232,71,95,0.6)';
+            ctx.stroke();
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(a);
+            ctx.beginPath();
+            ctx.rect(0, -w / 2, len, w);
+            ctx.clip();
+            const off = (t * 160) % 46;
+            ctx.lineWidth = 6;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            for (let d = off - 46; d < len; d += 46) {
+              ctx.strokeStyle = `rgba(232,71,95,${0.45 + 0.4 * prog})`;
+              ctx.beginPath();
+              ctx.moveTo(d, -w * 0.3);
+              ctx.lineTo(d + 16, 0);
+              ctx.lineTo(d, w * 0.3);
+              ctx.stroke();
+            }
+            ctx.restore();
+            break;
+          }
+          case 'sweep': {
+            if (h.rem <= 0) break;
+            const n = h.n ?? 2;
+            const w = h.w ?? 20;
+            for (let k = 0; k < n; k++) {
+              const ang = (h.a ?? 0) + (k / n) * Math.PI * 2;
+              bandPath(ctx, x, y, x + Math.cos(ang) * 1000, y + Math.sin(ang) * 1000, w);
+              ctx.fillStyle = `rgba(155,107,255,${0.08 + prog * 0.16})`;
+              ctx.fill();
+              ctx.lineWidth = 2;
+              ctx.strokeStyle = '#9b6bff';
+              dashed(ctx, true, t, 10);
+              ctx.stroke();
+              dashed(ctx, false);
+            }
+            // 회전 방향 화살표
+            const dir = (h.rot ?? 1) > 0 ? 1 : -1;
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = '#9b6bff';
+            ctx.beginPath();
+            ctx.arc(x, y, 70, -Math.PI / 2, -Math.PI / 2 + dir * 1.6, dir < 0);
+            ctx.stroke();
+            const ea = -Math.PI / 2 + dir * 1.6;
+            const ex = x + Math.cos(ea) * 70;
+            const ey = y + Math.sin(ea) * 70;
+            ctx.beginPath();
+            ctx.moveTo(ex + Math.cos(ea) * 9, ey + Math.sin(ea) * 9);
+            ctx.lineTo(ex - Math.cos(ea) * 9, ey - Math.sin(ea) * 9);
+            ctx.lineTo(ex + Math.cos(ea + dir * Math.PI / 2) * 12, ey + Math.sin(ea + dir * Math.PI / 2) * 12);
+            ctx.closePath();
+            ctx.fillStyle = '#9b6bff';
+            ctx.fill();
+            break;
+          }
+          case 'ring':
+            if (h.rem > 0) {
+              const pr = 46 + prog * 20;
+              circlePath(ctx, x, y, pr);
+              ctx.fillStyle = 'rgba(255,159,28,0.12)';
+              ctx.fill();
+              ctx.lineWidth = 3;
+              ctx.strokeStyle = '#ff9f1c';
+              dashed(ctx, true, t, 7);
+              ctx.stroke();
+              dashed(ctx, false);
+            }
+            break;
+          case 'share':
+          case 'spread': {
+            const tp = h.t ? s.players.find((p) => p.id === h.t) : undefined;
+            const c = tp && tp.state === 'alive' ? posOf(tp) : { x, y };
+            const share = h.k === 'share';
+            const col = share ? '#f59f2a' : '#9b6bff';
+            circlePath(ctx, c.x, c.y, r);
+            ctx.fillStyle = share ? 'rgba(255,216,77,0.22)' : 'rgba(155,107,255,0.14)';
+            ctx.fill();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = col;
+            dashed(ctx, !share, t, 9);
+            ctx.stroke();
+            dashed(ctx, false);
+            timerArc(ctx, c.x, c.y, r + 7, 1 - prog, col);
+            if (share) {
+              // 안쪽으로 모이는 화살표
+              for (let k = 0; k < 4; k++) {
+                const a = (k / 4) * Math.PI * 2 + t * 0.8;
+                const d = r - 14 - ((t * 30) % 14);
+                ctx.save();
+                ctx.translate(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d);
+                ctx.rotate(a + Math.PI);
+                ctx.beginPath();
+                ctx.moveTo(6, 0);
+                ctx.lineTo(-4, -6);
+                ctx.lineTo(-4, 6);
+                ctx.closePath();
+                ctx.fillStyle = col;
+                ctx.fill();
+                ctx.restore();
+              }
+              let inside = 0;
+              for (const p of s.players) if (p.state === 'alive' && Math.hypot(posOf(p).x - c.x, posOf(p).y - c.y) < r) inside++;
+              const need = h.n ?? 2;
+              txt(ctx, `모여! ${Math.min(inside, need)}/${need}`, c.x, c.y - r - 14, 17, inside >= need ? '#3dbf6e' : col, 'center', '#fff', 'title', 5);
+            } else {
+              txt(ctx, '흩어져!', c.x, c.y - r - 14, 15, col, 'center', '#fff', 'title', 5);
+            }
+            break;
+          }
+        }
+      }
+    };
+
+    // ---------- 위에 덮는 광역기 (실제로 아픈 것들) ----------
+    const drawActiveHazards = (ctx: Ctx, s: PartyState, t: number, eb: number) => {
+      for (const h of s.hazards) {
+        const x = h.x ?? 0;
+        const y = h.y ?? 0;
+        switch (h.k) {
+          case 'line':
+            if (h.rem <= 0 && (h.end ?? 0) > 0) beam(ctx, x, y, h.x2 ?? x, h.y2 ?? y, h.w ?? 20, '#ff5a6e', t);
+            break;
+          case 'sweep':
+            if (h.rem <= 0) {
+              const n = h.n ?? 2;
+              const base = (h.a ?? 0) + (h.rot ?? 0) * eb;
+              for (let k = 0; k < n; k++) {
+                const ang = base + (k / n) * Math.PI * 2;
+                beam(ctx, x, y, x + Math.cos(ang) * 1000, y + Math.sin(ang) * 1000, h.w ?? 20, '#b388ff', t);
+              }
+            }
+            break;
+          case 'ring':
+            if (h.rem <= 0) {
+              const v = ringV.get(h.i)?.v ?? 0;
+              const rr = (h.r ?? 0) + v * eb;
+              const th = h.th ?? 14;
+              const gw = h.gw ?? 0.7;
+              const gaps = [...(h.g ?? [])].map((g) => ((g % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)).sort((a, b) => a - b);
+              const segs: [number, number][] = [];
+              if (!gaps.length) segs.push([0, Math.PI * 2]);
+              else
+                for (let i = 0; i < gaps.length; i++) {
+                  const a0 = gaps[i] + gw / 2;
+                  let a1 = (gaps[(i + 1) % gaps.length] ?? gaps[0]) - gw / 2;
+                  if (i === gaps.length - 1) a1 += Math.PI * 2;
+                  if (a1 > a0) segs.push([a0, a1]);
+                }
+              ctx.lineCap = 'round';
+              for (const [lw, col] of [
+                [th + 6, INK],
+                [th, '#ff9f1c'],
+                [Math.max(2, th * 0.35), '#fff3c4'],
+              ] as const) {
+                ctx.lineWidth = lw;
+                ctx.strokeStyle = col;
+                for (const [a0, a1] of segs) {
+                  ctx.beginPath();
+                  ctx.arc(x, y, Math.max(1, rr), a0, a1);
+                  ctx.stroke();
+                }
+              }
+              ctx.lineCap = 'butt';
+            }
+            break;
+          case 'circle':
+            // 하늘에서 떨어지는 물건
+            if (h.obj && h.rem > 0) {
+              const f = clampN(h.rem / Math.max(0.2, h.tot * 0.75), 0, 1);
+              if (f < 1) {
+                const r = h.r ?? 40;
+                drawDrop(ctx, h.obj, x, y - f * f * 520, Math.max(12, r * 0.42), t * 4 + h.i);
+              }
+            }
+            break;
+        }
+      }
+    };
+
+    // 퀴즈: 정답 구역만 빼고 화면 전체가 빨갛게
+    const drawQuiz = (ctx: Ctx, s: PartyState, t: number) => {
+      const q = s.hazards.find((h) => h.k === 'quiz' && h.rem > 0);
+      if (!q || !q.s) return;
+      const prog = clampN(1 - q.rem / q.tot, 0, 1);
+      ctx.beginPath();
+      ctx.rect(0, 0, W, H);
+      for (const [x, y, r] of q.s) {
+        ctx.moveTo(x + r, y);
+        ctx.arc(x, y, r, 0, Math.PI * 2, true);
+      }
+      ctx.fillStyle = `rgba(232,71,95,${0.1 + prog * 0.2 + Math.sin(t * 12) * 0.03})`;
+      ctx.fill('evenodd');
+      for (const [x, y, r] of q.s) {
+        circlePath(ctx, x, y, r);
+        ctx.fillStyle = 'rgba(61,191,110,0.16)';
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#3dbf6e';
+        dashed(ctx, true, t, 10);
+        ctx.stroke();
+        dashed(ctx, false);
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = 'rgba(61,191,110,0.55)';
+        circlePath(ctx, x, y, r * 0.42);
+        ctx.stroke();
+        txt(ctx, '정답', x, y + 6, 17, '#2b8a4f', 'center', '#fff', 'title', 4);
+      }
+      txt(ctx, String(Math.ceil(q.rem)), W / 2, 150, 60, RED, 'center', '#fff', 'title', 10);
+    };
+
+    // 봉인 발판
+    const drawSeal = (ctx: Ctx, s: PartyState, t: number) => {
+      if (!s.seal) return;
+      const R = configRef.current?.PAD_R ?? 40;
+      s.seal.pads.forEach(([x, y, on], i) => {
+        ctx.beginPath();
+        ctx.ellipse(x, y + 4, R, R * 0.8, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(43,34,51,0.18)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(x, y, R, R * 0.8, 0, 0, Math.PI * 2);
+        ctx.fillStyle = on ? '#8cc4ff' : '#eef4ff';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(x, y, R * 0.68, R * 0.52, 0, 0, Math.PI * 2);
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = on ? '#ffffff' : '#4c9bff';
+        dashed(ctx, !on, t, 6);
+        ctx.stroke();
+        dashed(ctx, false);
+        if (on) {
+          const pulse = (t * 1.6 + i * 0.3) % 1;
+          ctx.globalAlpha = 1 - pulse;
+          ctx.beginPath();
+          ctx.ellipse(x, y, R * (1 + pulse * 0.5), R * 0.8 * (1 + pulse * 0.5), 0, 0, Math.PI * 2);
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = '#4c9bff';
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+          txt(ctx, '✓', x, y + 9, 26, '#fff', 'center', INK, 'title', 5);
+        } else {
+          txt(ctx, String(i + 1), x, y + 8, 22, '#4c9bff', 'center', '#fff', 'title', 5);
+        }
+      });
+    };
+
+    // ---------- 선생님 ----------
+    const drawBoss = (ctx: Ctx, s: PartyState, t: number, frozen: boolean) => {
+      const b = s.boss;
+      const tc = teacherRef.current;
+      if (!b || !tc) return;
+      const mood = b.stun > 0 ? 3 : b.trans > 0 ? 2 : Math.min(2, b.phase);
+      const lift = b.air * 150;
+      const [actType, stage] = b.act.split(':');
+      const running = actType === 'charge' && stage === 'run';
+      const aiming = actType === 'charge' && stage === 'aim';
+      const crouch = actType === 'jump' && stage === 'up' && b.air < 0.3;
+      const x = rboss.x + (aiming ? Math.sin(t * 60) * 2.5 : 0) + (b.trans > 0 ? Math.sin(t * 70) * 2 : 0);
+      const feet = rboss.y + 46;
+
+      // 그림자
+      const sh = 1 - b.air * 0.55;
+      ctx.beginPath();
+      ctx.ellipse(rboss.x, feet, 46 * sh, 12 * sh, 0, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(43,34,51,${0.2 - b.air * 0.08})`;
+      ctx.fill();
+
+      // 변신(페이즈 전환): 뒤에서 뻗는 집중선
+      if (b.trans > 0) {
         ctx.save();
-        roundRect(ctx, x, y, size, size, 12);
-        ctx.clip();
-        const g = ctx.createLinearGradient(x, y, x, y + size);
-        g.addColorStop(0, color + '55');
-        g.addColorStop(1, color + '11');
-        ctx.fillStyle = g;
-        ctx.fillRect(x, y, size, size);
+        ctx.translate(rboss.x, rboss.y);
+        ctx.rotate(t * 0.6);
+        for (let i = 0; i < 18; i++) {
+          ctx.rotate((Math.PI * 2) / 18);
+          ctx.beginPath();
+          ctx.moveTo(60, -5);
+          ctx.lineTo(160 + Math.sin(t * 20 + i) * 20, 0);
+          ctx.lineTo(60, 5);
+          ctx.closePath();
+          ctx.fillStyle = i % 2 ? 'rgba(232,71,95,0.35)' : 'rgba(255,216,77,0.4)';
+          ctx.fill();
+        }
         ctx.restore();
       }
-      ctx.font = `${Math.round(size * 0.42)}px sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.globalAlpha = ready || active ? 1 : 0.5;
-      ctx.fillText(icon, x + size / 2, y + size / 2 + 1);
-      ctx.globalAlpha = 1;
-      ctx.textBaseline = 'alphabetic';
+
+      const bob = running || b.air > 0 ? 0 : Math.sin(t * 3) * 3;
+      const rot = running ? clampN(b.vx / 500, -0.28, 0.28) : Math.sin(t * 1.4) * 0.03;
+      const roar = b.trans > 0 ? 1.06 + Math.sin(t * 30) * 0.03 : 1;
+      const squash = crouch ? 1.15 : 1 + fx.bossHit * 0.06;
+      drawArt(ctx, bossArt(tc.id, tc.color, mood), x, feet - lift + bob, BOSS_BOX.cx, BOSS_BOX.h, {
+        scale: 0.92 * roar,
+        sx: squash,
+        sy: 1 / squash,
+        rot,
+        flash: frozen ? 0 : fx.bossHit * 0.4,
+        shadow: true,
+      });
+      if (running && Math.random() < 0.5) burst(rboss.x, feet, 1, ['#e8dcc4', '#c9b99a'], 80, 7, 0.4);
+
+      const headY = rboss.y - 50 - lift;
+      // 기절: 머리 위로 빙빙 도는 별
+      if (b.stun > 0) {
+        for (let i = 0; i < 3; i++) {
+          const a = t * 5 + (i * Math.PI * 2) / 3;
+          ctx.save();
+          ctx.translate(rboss.x + Math.cos(a) * 36, headY - 4 + Math.sin(a) * 9);
+          ctx.rotate(t * 4);
+          drawArt(ctx, iconArt('star'), 0, 0, 12, 12, { scale: 0.7 });
+          ctx.restore();
+        }
+      }
+      if (aiming) exclaim(ctx, rboss.x, headY - 18, 15, t);
+
+      // 방패 (봉인)
+      if (b.shield) {
+        const pr = 66 + Math.sin(t * 4) * 2;
+        circlePath(ctx, rboss.x, rboss.y - lift, pr);
+        ctx.fillStyle = 'rgba(140,196,255,0.22)';
+        ctx.fill();
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = '#4c9bff';
+        ctx.stroke();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+        ctx.beginPath();
+        ctx.arc(rboss.x, rboss.y - lift, pr - 8, Math.PI * 1.1, Math.PI * 1.45);
+        ctx.stroke();
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(rboss.x, rboss.y - lift, pr, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(76,155,255,0.25)';
+        ctx.lineWidth = 1.5;
+        for (let i = -6; i <= 6; i++) {
+          ctx.beginPath();
+          ctx.moveTo(rboss.x + i * 14 - 80, rboss.y - 80);
+          ctx.lineTo(rboss.x + i * 14 + 80, rboss.y + 80);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      // 시간 정지: 얼음 막
+      if (frozen) {
+        circlePath(ctx, rboss.x, rboss.y - lift, 60);
+        ctx.fillStyle = 'rgba(189,230,255,0.4)';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#56c2f5';
+        ctx.stroke();
+        drawArt(ctx, iconArt('timeStop'), rboss.x + 44, headY, 12, 12, { scale: 1 });
+      }
+
+      // 말풍선: 기술 이름
+      const co = fx.callout;
+      if (co && co.life > 0) {
+        const a = Math.min(1, co.life / 0.25);
+        const pop = co.life > 1.45 ? easeBack(clampN((1.6 - co.life) / 0.15, 0, 1)) : 1;
+        ctx.save();
+        ctx.globalAlpha = a;
+        const bx = clampN(rboss.x + 70, 90, W - 90);
+        const by = clampN(headY - 14, 40, H - 40);
+        ctx.translate(bx, by);
+        ctx.scale(pop, pop);
+        ctx.font = `20px ${getComputedStyle(document.documentElement).getPropertyValue('--font-title')}`;
+        const tw = Math.max(70, ctx.measureText(co.text).width + 26);
+        ctx.beginPath();
+        ctx.roundRect(-tw / 2, -20, tw, 38, 14);
+        ctx.moveTo(-tw / 2 + 18, 16);
+        ctx.lineTo(-tw / 2 + 4, 30);
+        ctx.lineTo(-tw / 2 + 32, 17);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-tw / 2 + 16, 13, 18, 5);
+        txt(ctx, co.text, 0, 7, 20, mood >= 2 ? RED : INK, 'center');
+        ctx.restore();
+      }
+    };
+
+    // ---------- 플레이어 탄 (직업별) ----------
+    const drawShot = (ctx: Ctx, x: number, y: number, r: number, kind: number, vx: number, vy: number, ji: number, t: number) => {
+      const job = jobsRef.current[ji];
+      const id = job?.id || 'model';
+      const col = job?.color || '#4cc9f0';
+      const ang = Math.atan2(vy, vx);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = INK;
+      // 속도 꼬리
+      ctx.save();
+      ctx.rotate(ang);
+      ctx.globalAlpha = 0.3;
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.roundRect(-r * 4.5, -r * 0.55, r * 4.5, r * 1.1, r * 0.55);
+      ctx.fill();
+      ctx.restore();
+      if (kind === 1) {
+        // 형광펜 획
+        ctx.rotate(ang);
+        ctx.beginPath();
+        ctx.roundRect(-26, -r * 0.85, 40, r * 1.7, r * 0.85);
+        ctx.fillStyle = 'rgba(255,111,168,0.6)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.roundRect(4, -r * 0.5, 14, r, r * 0.5);
+        ctx.fillStyle = '#ffd1e3';
+        ctx.fill();
+        ctx.stroke();
+      } else if (kind === 2) {
+        // 백과사전
+        ctx.rotate(t * 7 + x * 0.01);
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.roundRect(-r, -r * 0.75, r * 2, r * 1.5, 4);
+        ctx.fillStyle = '#e5484d';
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fffdf7';
+        ctx.fillRect(-r + 3, r * 0.75 - 6, r * 2 - 6, 3.5);
+        ctx.fillStyle = '#ffd84d';
+        ctx.fillRect(-r * 0.4, -r * 0.35, r, 4);
+      } else if (kind === 3) {
+        // 유도 별
+        ctx.rotate(t * 10);
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const rr = i % 2 === 0 ? r * 1.7 : r * 0.65;
+          const a = (i / 8) * Math.PI * 2;
+          ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+        }
+        ctx.closePath();
+        ctx.fillStyle = '#c69cff';
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        const big = kind === 4 ? 1.35 : 1;
+        ctx.scale(big, big);
+        if (id === 'model') {
+          ctx.rotate(ang);
+          ctx.beginPath();
+          ctx.rect(-8, -2.8, 13, 5.6);
+          ctx.fillStyle = '#ffd84d';
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.rect(-12, -2.8, 4, 5.6);
+          ctx.fillStyle = '#ff8fa3';
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(5, -2.8);
+          ctx.lineTo(11, 0);
+          ctx.lineTo(5, 2.8);
+          ctx.closePath();
+          ctx.fillStyle = '#ffe2bd';
+          ctx.fill();
+          ctx.stroke();
+        } else if (id === 'cram') {
+          ctx.rotate(ang);
+          ctx.lineCap = 'round';
+          for (const [lw, c] of [
+            [5, INK],
+            [3, '#ffb03a'],
+            [1.2, '#ffffff'],
+          ] as const) {
+            ctx.lineWidth = lw;
+            ctx.strokeStyle = c;
+            ctx.beginPath();
+            ctx.moveTo(-14, 0);
+            ctx.lineTo(5, 0);
+            ctx.stroke();
+          }
+        } else if (id === 'notes') {
+          ctx.rotate(t * 9 + (x + y) * 0.05);
+          const s9 = 9;
+          ctx.beginPath();
+          ctx.rect(-s9 / 2, -s9 / 2, s9, s9);
+          ctx.fillStyle = POSTIT[Math.abs(Math.round(x * 0.13 + y * 0.07)) % POSTIT.length];
+          ctx.fill();
+          ctx.stroke();
+        } else if (id === 'honor') {
+          ctx.rotate(t * 5 + x * 0.02);
+          ctx.beginPath();
+          ctx.roundRect(-7.5, -5.5, 15, 11, 2);
+          ctx.fillStyle = '#4caf62';
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#fffdf7';
+          ctx.fillRect(-5.5, 2.5, 11, 1.8);
+        } else {
+          ctx.rotate(ang);
+          ctx.scale(1.35, 1.35);
+          ctx.beginPath();
+          ctx.moveTo(9, 0);
+          ctx.lineTo(-7, -6);
+          ctx.lineTo(-3, 0);
+          ctx.lineTo(-7, 6);
+          ctx.closePath();
+          ctx.fillStyle = '#ffffff';
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    };
+
+    // ---------- 스킬 칸 ----------
+    const drawSlot = (ctx: Ctx, x: number, y: number, size: number, key: string, icon: string, label: string, left: number, max: number, color: string, active = false) => {
+      const ready = left <= 0;
+      ctx.beginPath();
+      ctx.roundRect(x + 2, y + 3, size, size, 12);
+      ctx.fillStyle = INK;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.roundRect(x, y, size, size, 12);
+      ctx.fillStyle = active ? '#fff3b0' : ready ? '#ffffff' : '#ece5d6';
+      ctx.fill();
+      drawArt(ctx, iconArt(icon), x + size / 2, y + size / 2, 12, 12, { scale: size / 30, alpha: ready || active ? 1 : 0.55 });
       if (!ready && max > 0) {
         const f = clampN(left / max, 0, 1);
         ctx.save();
-        roundRect(ctx, x, y, size, size, 12);
+        ctx.beginPath();
+        ctx.roundRect(x, y, size, size, 12);
         ctx.clip();
-        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        ctx.fillStyle = 'rgba(43,34,51,0.5)';
         ctx.beginPath();
         ctx.moveTo(x + size / 2, y + size / 2);
         ctx.arc(x + size / 2, y + size / 2, size, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f);
         ctx.closePath();
         ctx.fill();
         ctx.restore();
-        text(ctx, (left / 1000).toFixed(1), x + size / 2, y + size / 2 + 6, 17, '#fff');
+        txt(ctx, (left / 1000).toFixed(1), x + size / 2, y + size / 2 + 7, 19, '#fff', 'center', INK, 'title', 4);
       }
-      roundRect(ctx, x, y, size, size, 12);
-      ctx.lineWidth = ready || active ? 2 : 1.5;
-      ctx.strokeStyle = ready || active ? color : 'rgba(255,255,255,0.15)';
+      ctx.beginPath();
+      ctx.roundRect(x, y, size, size, 12);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = active ? color : INK;
       ctx.stroke();
-      // 키 표시
-      roundRect(ctx, x - 4, y - 6, Math.max(18, key.length * 8 + 8), 16, 5);
-      ctx.fillStyle = '#0b1012';
+      // 키캡
+      const kw = Math.max(20, key.length * 8 + 10);
+      ctx.beginPath();
+      ctx.roundRect(x - 6, y - 8, kw, 19, 5);
+      ctx.fillStyle = INK;
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(x - 6, y - 10, kw, 18, 5);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = INK;
       ctx.stroke();
-      text(ctx, key, x - 4 + Math.max(18, key.length * 8 + 8) / 2, y + 6, 11, '#f6f2e4', 'center', 0);
-      text(ctx, label, x + size / 2, y + size + 13, 11, ready || active ? '#f6f2e4' : 'rgba(246,242,228,0.55)', 'center', 2);
+      txt(ctx, key, x - 6 + kw / 2, y + 4, 12, INK, 'center');
+      txt(ctx, label, x + size / 2, y + size + 16, 12, ready || active ? INK : 'rgba(43,34,51,0.5)', 'center', '#fff', 'title', 4);
     };
 
-    const draw = (t: number) => {
-      const dt = Math.min(0.05, (t - lastT) / 1000);
-      lastT = t;
-      const tSec = t / 1000;
+    // ======================= 렌더 루프 =======================
+    let raf = 0;
+    let lastT = performance.now();
+    let cursorStyle = '';
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+
+    const draw = (tNow: number) => {
+      const dt = Math.min(0.05, (tNow - lastT) / 1000);
+      lastT = tNow;
+      const t = tNow / 1000;
       const c = canvasRef.current;
       const ctx = c?.getContext('2d');
       const s = stateRef.current;
 
       if (c && ctx) {
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        chalkboard(ctx, W, H);
+        if (c.width !== W * dpr) {
+          c.width = W * dpr;
+          c.height = H * dpr;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.lineJoin = 'round';
+        const tint = s?.boss ? Math.min(2, s.boss.phase) : 0;
+        ctx.drawImage(paper(W, H, tint), 0, 0);
 
         if (s) {
           const nowMs = Date.now();
@@ -855,6 +1596,7 @@ export default function PartyPage() {
           const myS = s.players.find((p) => p.id === socket.id);
           const myJob = jobOf(myS?.job);
           const frozen = s.freeze > 0;
+          const playing = s.status === 'playing';
 
           // 다른 플레이어 보간
           for (const p of s.players) {
@@ -875,7 +1617,7 @@ export default function PartyPage() {
           // 내 캐릭터 예측 이동 (서버와 같은 shared/movement.js)
           if (myS) {
             const pt = performance.now();
-            if (!local.init || myS.state !== 'alive' || s.status !== 'playing') {
+            if (!local.init || myS.state !== 'alive' || !playing) {
               local.x = myS.x;
               local.y = myS.y;
               local.moveT = 0;
@@ -934,7 +1676,7 @@ export default function PartyPage() {
 
           // 보스 보간
           if (s.boss) {
-            if (!rboss.init || Math.hypot(s.boss.x - rboss.x, s.boss.y - rboss.y) > 150) {
+            if (!rboss.init || Math.hypot(s.boss.x - rboss.x, s.boss.y - rboss.y) > 160) {
               rboss.x = s.boss.x;
               rboss.y = s.boss.y;
               rboss.init = true;
@@ -943,50 +1685,85 @@ export default function PartyPage() {
               rboss.y += (s.boss.y - rboss.y) * k;
             }
           }
+          // 부하 보간
+          const seen = new Set<number>();
+          for (const m of s.minions || []) {
+            seen.add(m[5]);
+            const r = rmin.get(m[5]);
+            if (!r || Math.hypot(m[0] - r.x, m[1] - r.y) > 100) rmin.set(m[5], { x: m[0], y: m[1] });
+            else {
+              r.x += (m[0] - r.x) * k;
+              r.y += (m[1] - r.y) * k;
+            }
+          }
+          for (const id of [...rmin.keys()]) if (!seen.has(id)) rmin.delete(id);
 
-          const posOf = (p: PPlayer): { x: number; y: number } =>
-            p.id === socket.id && p.state === 'alive' ? local : rp.get(p.id) ?? p;
+          const posOf = (p: PPlayer): { x: number; y: number } => (p.id === socket.id && p.state === 'alive' ? local : (rp.get(p.id) ?? p));
           const aimOf = (p: PPlayer) => (p.id === socket.id ? aimAngle() : p.aim);
+
+          // 걷기 애니메이션 상태
+          for (const p of s.players) {
+            const pos = posOf(p);
+            let an = anim.get(p.id);
+            if (!an) {
+              an = { moving: 0, lx: pos.x, ly: pos.y };
+              anim.set(p.id, an);
+            }
+            const sp = Math.hypot(pos.x - an.lx, pos.y - an.ly) / Math.max(0.001, dt);
+            an.moving = sp > 25 ? 0.12 : Math.max(0, an.moving - dt);
+            an.lx = pos.x;
+            an.ly = pos.y;
+          }
 
           // 이펙트 업데이트
           fx.shake *= Math.exp(-dt * 9);
           if (fx.shake < 0.1) fx.shake = 0;
           fx.hurt = Math.max(0, fx.hurt - dt * 2.2);
           fx.flash = Math.max(0, fx.flash - dt * 1.8);
-          fx.bossHit = Math.max(0, fx.bossHit - dt * 9);
+          fx.bossHit = Math.max(0, fx.bossHit - dt * 14);
           rankPop = Math.max(0, rankPop - dt * 3);
           for (const p of fx.particles) {
             p.x += p.vx * dt;
             p.y += p.vy * dt;
-            const damp = Math.exp(-dt * 3);
+            p.vy += p.g * dt;
+            const damp = Math.exp(-dt * (p.g ? 1.2 : 3));
             p.vx *= damp;
-            p.vy *= damp;
+            p.vy *= p.g ? 1 : damp;
+            p.rot += p.vr * dt;
             p.life -= dt;
           }
           fx.particles = fx.particles.filter((p) => p.life > 0);
           for (const f of fx.floaters) {
-            f.y -= 45 * dt;
+            f.y -= 40 * dt;
             f.life -= dt;
           }
           fx.floaters = fx.floaters.filter((f) => f.life > 0);
-          for (const tr of fx.trails) tr.life -= dt;
-          fx.trails = fx.trails.filter((tr) => tr.life > 0);
           for (const l of fx.lasers) l.life -= dt;
           fx.lasers = fx.lasers.filter((l) => l.life > 0);
           for (const r of fx.rings) r.life -= dt;
           fx.rings = fx.rings.filter((r) => r.life > 0);
+          for (const b of fx.booms) b.life -= dt;
+          fx.booms = fx.booms.filter((b) => b.life > 0);
           for (const b of fx.banners) b.life -= dt;
           fx.banners = fx.banners.filter((b) => b.life > 0);
+          for (const b of fx.big) b.life -= dt;
+          fx.big = fx.big.filter((b) => b.life > 0);
+          if (fx.callout) {
+            fx.callout.life -= dt;
+            if (fx.callout.life <= 0) fx.callout = null;
+          }
+          for (const tr of fx.trails) tr.life -= dt;
+          fx.trails = fx.trails.filter((tr) => tr.life > 0);
           for (const p of s.players) {
             const dashing = p.id === socket.id ? local.dashLeft > 0 : p.dashing;
-            if (p.state === 'alive' && dashing && fx.trails.length < 80) {
+            if (p.state === 'alive' && dashing && fx.trails.length < 60) {
               const pos = posOf(p);
-              fx.trails.push({ x: pos.x, y: pos.y, color: p.color, life: 0.3 });
+              fx.trails.push({ x: pos.x, y: pos.y, job: p.job, color: p.color, flip: Math.cos(aimOf(p)) < 0, life: 0.25 });
             }
           }
 
           // 관전 대상 + 카메라
-          const spectating = !!myS && myS.state === 'out' && s.status === 'playing';
+          const spectating = !!myS && myS.state === 'out' && playing;
           let target: PPlayer | undefined;
           if (spectating) {
             const tl = s.players.filter((p) => p.state !== 'out');
@@ -994,7 +1771,7 @@ export default function PartyPage() {
             if (target) specIdRef.current = target.id;
           }
 
-          // ---------- 월드 ----------
+          // ================= 월드 =================
           ctx.save();
           if (fx.shake > 0) ctx.translate((Math.random() - 0.5) * 2 * fx.shake, (Math.random() - 0.5) * 2 * fx.shake);
           if (spectating && target) {
@@ -1004,455 +1781,533 @@ export default function PartyPage() {
             ctx.translate(W / 2, H / 2);
             ctx.scale(ZOOM, ZOOM);
             ctx.translate(-tx, -ty);
-            chalkboard(ctx, W, H);
           }
-          if (frozen) {
-            ctx.fillStyle = 'rgba(120,190,255,0.12)';
-            ctx.fillRect(0, 0, W, H);
-          }
+
+          const sinceState = Math.min(0.06, (performance.now() - stateAt) / 1000);
+          const eb = frozen ? 0 : sinceState;
+
+          drawSeal(ctx, s, t);
+          drawGroundHazards(ctx, s, t, eb, posOf);
 
           // 시간정지 파동
           if (s.wave) {
             const [wx, wy, wr] = s.wave;
-            ctx.fillStyle = 'rgba(120,200,255,0.07)';
-            ctx.beginPath();
-            ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+            circlePath(ctx, wx, wy, wr);
+            ctx.fillStyle = 'rgba(120,200,255,0.10)';
             ctx.fill();
-            ctx.strokeStyle = '#b3e5fc';
-            ctx.lineWidth = 6;
-            ctx.beginPath();
-            ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+            ctx.lineWidth = 5;
+            ctx.strokeStyle = '#56c2f5';
             ctx.stroke();
-            ctx.strokeStyle = 'rgba(255,255,255,0.6)';
             ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.arc(wx, wy, Math.max(0, wr - 14), 0, Math.PI * 2);
+            ctx.strokeStyle = INK;
+            circlePath(ctx, wx, wy, wr + 3);
             ctx.stroke();
           }
 
-          // 보스
-          if (s.boss) {
-            const bossR = BOSS_R + fx.bossHit * 4;
-            const tc = teacherRef.current;
-            const phase2 = s.boss.hp < s.boss.maxHp / 2;
-            ctx.fillStyle = 'rgba(0,0,0,0.3)';
-            ctx.beginPath();
-            ctx.ellipse(rboss.x, rboss.y + bossR * 0.95, bossR * 0.9, bossR * 0.3, 0, 0, Math.PI * 2);
+          // 부하
+          for (const m of s.minions || []) {
+            const r = rmin.get(m[5]) ?? { x: m[0], y: m[1] };
+            drawMinion(ctx, m[6] || (m[3] ? 'ball' : 'note'), r.x, r.y, m[2], t, m[5], m[4] / 100);
+          }
+
+          // 쓰러진 플레이어 (바닥)
+          const R_REV = configRef.current?.REVIVE_R ?? 44;
+          const DOWN_MS = configRef.current?.DOWN_MS ?? 7000;
+          for (const p of s.players) {
+            if (p.state !== 'down') continue;
+            const pos = posOf(p);
+            circlePath(ctx, pos.x, pos.y, R_REV);
+            ctx.fillStyle = 'rgba(61,191,110,0.10)';
             ctx.fill();
-            if (phase2 && !frozen) {
-              const g = ctx.createRadialGradient(rboss.x, rboss.y, bossR * 0.8, rboss.x, rboss.y, bossR * 1.7);
-              g.addColorStop(0, 'rgba(255,60,60,0.35)');
-              g.addColorStop(1, 'rgba(255,60,60,0)');
-              ctx.fillStyle = g;
-              ctx.beginPath();
-              ctx.arc(rboss.x, rboss.y, bossR * 1.7, 0, Math.PI * 2);
-              ctx.fill();
-            }
-            ctx.fillStyle = frozen ? '#90caf9' : tc?.color || '#f55';
-            ctx.beginPath();
-            ctx.arc(rboss.x, rboss.y, bossR, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = 'rgba(255,255,255,0.22)';
-            ctx.beginPath();
-            ctx.arc(rboss.x - bossR * 0.3, rboss.y - bossR * 0.35, bossR * 0.42, 0, Math.PI * 2);
-            ctx.fill();
-            // 안경
-            ctx.strokeStyle = '#1b1b1b';
-            ctx.lineWidth = 3;
-            ctx.beginPath();
-            ctx.arc(rboss.x - 13, rboss.y - 6, 9, 0, Math.PI * 2);
-            ctx.moveTo(rboss.x + 22, rboss.y - 6);
-            ctx.arc(rboss.x + 13, rboss.y - 6, 9, 0, Math.PI * 2);
-            ctx.moveTo(rboss.x - 4, rboss.y - 6);
-            ctx.lineTo(rboss.x + 4, rboss.y - 6);
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = '#3dbf6e';
+            dashed(ctx, true, t, 7);
             ctx.stroke();
-            if (fx.bossHit > 0) {
-              ctx.globalAlpha = fx.bossHit * 0.6;
-              ctx.fillStyle = '#fff';
-              ctx.beginPath();
-              ctx.arc(rboss.x, rboss.y, bossR, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.globalAlpha = 1;
+            dashed(ctx, false);
+            if (p.rev > 0) timerArc(ctx, pos.x, pos.y, R_REV, p.rev, '#3dbf6e');
+            drawArt(ctx, playerArt(p.job, p.color, 0), pos.x, pos.y + 6, PLAYER_BOX.cx, 20, { scale: 1.15, rot: -Math.PI / 2, alpha: 0.85 });
+            const left = p.down / DOWN_MS;
+            txt(ctx, `도와줘! ${Math.ceil(p.down / 1000)}`, pos.x, pos.y - 26, 14, left < 0.35 ? RED : '#2b8a4f', 'center', '#fff', 'title', 5);
+          }
+
+          // 선생님
+          drawBoss(ctx, s, t, frozen);
+
+          // 플레이어 탄
+          for (const [x, y, r, kind, vx, vy, ji] of s.shots) drawShot(ctx, x + vx * sinceState, y + vy * sinceState, r, kind, vx, vy, ji, t);
+
+          // 대시 잔상
+          for (const tr of fx.trails) {
+            drawArt(ctx, playerArt(tr.job, tr.color, 1), tr.x, tr.y, PLAYER_BOX.cx, 20, { scale: 1.25, flip: tr.flip, alpha: (tr.life / 0.25) * 0.35 });
+          }
+
+          // 플레이어
+          const alive = s.players.filter((p) => p.state === 'alive').sort((a, b) => posOf(a).y - posOf(b).y);
+          for (const p of alive) {
+            const pos = posOf(p);
+            const isMe = p.id === socket.id;
+            const ang = aimOf(p);
+            const an = anim.get(p.id);
+            const walking = (an?.moving ?? 0) > 0;
+            const dashing = isMe ? local.dashLeft > 0 : p.dashing;
+            // 그림자
+            ctx.beginPath();
+            ctx.ellipse(pos.x, pos.y + 14, 12, 4, 0, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(43,34,51,0.16)';
+            ctx.fill();
+            // 오라
+            if (p.rapid > 0) {
+              ctx.save();
+              ctx.translate(pos.x, pos.y);
+              ctx.rotate(-t * 4);
+              ctx.lineWidth = 3;
+              ctx.strokeStyle = '#ff9f1c';
+              dashed(ctx, true, 0, 6);
+              circlePath(ctx, 0, 0, 22);
+              ctx.stroke();
+              dashed(ctx, false);
+              ctx.restore();
             }
-            if (frozen) {
-              ctx.strokeStyle = '#e1f5fe';
-              ctx.lineWidth = 4;
-              ctx.beginPath();
-              ctx.arc(rboss.x, rboss.y, bossR + 4, 0, Math.PI * 2);
+            if (p.buff > 0) {
+              ctx.save();
+              ctx.translate(pos.x, pos.y);
+              ctx.rotate(t * 3);
+              ctx.lineWidth = 3.5;
+              ctx.strokeStyle = '#ffd84d';
+              dashed(ctx, true, 0, 7);
+              circlePath(ctx, 0, 0, 25);
+              ctx.stroke();
+              dashed(ctx, false);
+              ctx.restore();
+            }
+            if (p.dinv && !p.inv) {
+              circlePath(ctx, pos.x, pos.y, 22);
+              ctx.fillStyle = 'rgba(255,255,255,0.45)';
+              ctx.fill();
+              ctx.lineWidth = 2;
+              ctx.strokeStyle = 'rgba(43,34,51,0.35)';
               ctx.stroke();
             }
-            text(ctx, tc?.subject || '', rboss.x, rboss.y + 22, 14, '#fff');
+            const blink = p.inv && Math.floor(nowMs / 90) % 2 === 0;
+            if (!blink) {
+              const frame = walking ? 1 + (Math.floor(t * 8) % 2) : 0;
+              const bob = walking ? -Math.abs(Math.sin(t * 12.5)) * 3 : Math.sin(t * 3 + pos.x) * 0.7;
+              const st = dashing ? 1.25 : 1;
+              drawArt(ctx, playerArt(p.job, p.color, frame), pos.x, pos.y + bob, PLAYER_BOX.cx, 20, {
+                scale: 1.25,
+                flip: Math.cos(ang) < 0,
+                sx: st,
+                sy: 1 / st,
+                rot: walking ? Math.sin(t * 12.5) * 0.07 : 0,
+              });
+              // 조준 화살표
+              const ax = pos.x + Math.cos(ang) * 27;
+              const ay = pos.y + Math.sin(ang) * 27;
+              ctx.save();
+              ctx.translate(ax, ay);
+              ctx.rotate(ang);
+              ctx.beginPath();
+              ctx.moveTo(6, 0);
+              ctx.lineTo(-4, -5);
+              ctx.lineTo(-4, 5);
+              ctx.closePath();
+              ctx.fillStyle = isMe ? p.color : 'rgba(255,255,255,0.8)';
+              ctx.fill();
+              ctx.lineWidth = 1.8;
+              ctx.strokeStyle = INK;
+              ctx.stroke();
+              ctx.restore();
+              // 실제 피격 판정 점
+              circlePath(ctx, pos.x, pos.y, 3.2);
+              ctx.fillStyle = '#ffffff';
+              ctx.fill();
+              ctx.lineWidth = 1.8;
+              ctx.strokeStyle = RED;
+              ctx.stroke();
+            }
+            // 머리 위 체력바 + 이름
+            const gv = ghostOf('h:' + p.id, p.hp, p.maxHp, dt);
+            gauge(ctx, pos.x - 17, pos.y - 34, 34, 7, p.hp / p.maxHp, gv / p.maxHp, p.hp <= 3 ? RED : '#3dbf6e');
+            txt(ctx, p.name, pos.x, pos.y - 39, 13, isMe ? RED : INK, 'center', '#fff', 'title', 4);
           }
 
-          // 보스 탄 (속도로 외삽해서 부드럽게). 피해 2짜리는 주황색
-          const sinceState = Math.min(0.06, (performance.now() - stateAt) / 1000);
-          const eb = frozen ? 0 : sinceState;
-          for (const [x, y, r, vx, vy, dmg] of s.bullets) {
-            const bx = x + vx * eb;
-            const by = y + vy * eb;
-            ctx.fillStyle = frozen ? '#b3e5fc' : dmg >= 2 ? '#ff7043' : '#ffee58';
-            ctx.beginPath();
-            ctx.arc(bx, by, r + 1.5, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = '#fffde7';
-            ctx.beginPath();
-            ctx.arc(bx, by, r * 0.5, 0, Math.PI * 2);
-            ctx.fill();
+          // 보스 탄 (속도로 외삽해서 부드럽게)
+          ctx.globalAlpha = frozen ? 0.6 : 1;
+          for (const [x, y, r, vx, vy, , sh, co] of s.bullets) {
+            const art = bulletArt(sh || 0, co || 0, r);
+            const cxy = (art.w - art.ox * 2) / 2;
+            const rot = sh === 1 || sh === 4 ? Math.atan2(vy, vx) : sh === 2 ? t * 4 + x * 0.05 : 0;
+            drawArt(ctx, art, x + vx * eb, y + vy * eb, cxy, cxy, { rot });
           }
+          ctx.globalAlpha = 1;
 
-          // 플레이어 공격 (직업별 모양)
-          for (const [x, y, r, kind, vx, vy, ji] of s.shots) {
-            drawShot(ctx, x + vx * sinceState, y + vy * sinceState, r, kind, vx, vy, ji, tSec);
-          }
+          drawActiveHazards(ctx, s, t, eb);
 
-          // 올나이트 레이저 (지속형)
+          // 벼락치기 궁극기 빔 (지속형)
           for (const p of s.players) {
             if (p.state !== 'alive' || p.beam <= 0) continue;
             const pos = posOf(p);
             const ang = aimOf(p);
-            const len = 1100;
-            const ex = pos.x + Math.cos(ang) * len;
-            const ey = pos.y + Math.sin(ang) * len;
-            const wob = 1 + Math.sin(tSec * 40) * 0.15;
-            ctx.lineCap = 'round';
-            ctx.strokeStyle = 'rgba(255,152,0,0.35)';
-            ctx.lineWidth = 44 * wob;
-            ctx.beginPath();
-            ctx.moveTo(pos.x, pos.y);
-            ctx.lineTo(ex, ey);
-            ctx.stroke();
-            ctx.strokeStyle = 'rgba(255,213,79,0.85)';
-            ctx.lineWidth = 22 * wob;
-            ctx.stroke();
-            ctx.strokeStyle = '#fff';
-            ctx.lineWidth = 8 * wob;
-            ctx.stroke();
-            ctx.lineCap = 'butt';
-            if (Math.random() < 0.6) burst(pos.x + Math.cos(ang) * 16, pos.y + Math.sin(ang) * 16, 1, '#ffcc80', 200, 3, 0.25);
+            beam(ctx, pos.x, pos.y, pos.x + Math.cos(ang) * 1100, pos.y + Math.sin(ang) * 1100, 26, '#ff9f1c', t);
+            if (Math.random() < 0.6) burst(pos.x + Math.cos(ang) * 16, pos.y + Math.sin(ang) * 16, 1, ['#ffd84d', '#ffffff'], 200, 4, 0.25);
           }
-
-          // 레이저 (마감 임박)
+          // 플레이어 레이저 스킬
           for (const l of fx.lasers) {
-            const a = l.life / 0.3;
-            ctx.globalAlpha = a;
-            ctx.lineCap = 'round';
-            ctx.strokeStyle = l.color;
-            ctx.lineWidth = 18 * a + 4;
-            ctx.beginPath();
-            ctx.moveTo(l.x, l.y);
-            ctx.lineTo(l.x + Math.cos(l.ang) * l.len, l.y + Math.sin(l.ang) * l.len);
-            ctx.stroke();
-            ctx.strokeStyle = '#fff';
-            ctx.lineWidth = 4 * a + 1;
-            ctx.stroke();
-            ctx.lineCap = 'butt';
+            const a = l.life / 0.32;
+            ctx.globalAlpha = Math.min(1, a * 1.5);
+            beam(ctx, l.x, l.y, l.x + Math.cos(l.ang) * l.len, l.y + Math.sin(l.ang) * l.len, l.w * a + 4, l.color, t);
           }
           ctx.globalAlpha = 1;
+
+          drawQuiz(ctx, s, t);
 
           // 원형 이펙트
           for (const r of fx.rings) {
             const a = r.life / r.max;
             ctx.globalAlpha = a;
             ctx.strokeStyle = r.color;
-            ctx.lineWidth = 3 + (1 - a) * 2;
-            ctx.beginPath();
-            ctx.arc(r.x, r.y, r.r * (1 + (1 - a) * r.grow), 0, Math.PI * 2);
+            ctx.lineWidth = r.w;
+            circlePath(ctx, r.x, r.y, r.r * (1 + (1 - a) * r.grow));
             ctx.stroke();
           }
           ctx.globalAlpha = 1;
 
-          // 대시 잔상
-          for (const tr of fx.trails) {
-            ctx.globalAlpha = (tr.life / 0.3) * 0.45;
-            ctx.fillStyle = tr.color;
-            ctx.beginPath();
-            ctx.arc(tr.x, tr.y, PLAYER_R + 1, 0, Math.PI * 2);
-            ctx.fill();
+          // 만화 폭발 "쾅!"
+          for (const b of fx.booms) {
+            const age = b.max - b.life;
+            const g = clampN(age / 0.12, 0, 1);
+            const sc = 0.5 + 0.6 * easeBack(g);
+            ctx.globalAlpha = clampN(b.life / (b.max * 0.5), 0, 1);
+            spiky(ctx, b.x, b.y, b.r * sc, 12, b.color, b.rot, 3);
+            spiky(ctx, b.x, b.y, b.r * sc * 0.6, 10, '#ffffff', -b.rot, 2.2);
+            if (b.word) txt(ctx, b.word, b.x, b.y + b.r * 0.16, Math.max(14, b.r * 0.42), RED, 'center', INK, 'title', 5);
           }
           ctx.globalAlpha = 1;
 
-          // 플레이어
-          for (const p of s.players) {
-            if (p.state !== 'alive') continue;
-            const pos = posOf(p);
-            const pj = jobOf(p.job);
-            const isMe = p.id === socket.id;
-            // 직업 오라
-            if (p.rapid > 0) {
-              ctx.strokeStyle = `rgba(255,183,77,${0.5 + 0.4 * Math.sin(nowMs / 60)})`;
-              ctx.lineWidth = 3;
-              ctx.beginPath();
-              ctx.arc(pos.x, pos.y, PLAYER_R + 6, 0, Math.PI * 2);
-              ctx.stroke();
-            }
-            if (p.buff > 0) {
+          // 파티클 (종이 조각)
+          for (const p of fx.particles) {
+            ctx.globalAlpha = Math.max(0, Math.min(1, (p.life / p.max) * 1.6));
+            ctx.fillStyle = p.color;
+            if (p.round) {
+              circlePath(ctx, p.x, p.y, p.size / 2);
+              ctx.fill();
+            } else {
               ctx.save();
-              ctx.translate(pos.x, pos.y);
-              ctx.rotate(tSec * 3);
-              ctx.strokeStyle = '#ffd54f';
-              ctx.lineWidth = 3;
-              ctx.setLineDash([6, 5]);
-              ctx.beginPath();
-              ctx.arc(0, 0, PLAYER_R + 8, 0, Math.PI * 2);
-              ctx.stroke();
-              ctx.setLineDash([]);
+              ctx.translate(p.x, p.y);
+              ctx.rotate(p.rot);
+              ctx.fillRect(-p.size / 2, -p.size / 3, p.size, p.size * 0.66);
               ctx.restore();
             }
-            if (p.dinv && !p.inv) {
-              // 대시 무적: 반투명 흰 막 (깜빡이지 않음)
-              ctx.fillStyle = 'rgba(255,255,255,0.18)';
-              ctx.beginPath();
-              ctx.arc(pos.x, pos.y, PLAYER_R + 5, 0, Math.PI * 2);
-              ctx.fill();
-            }
-            const blink = p.inv && Math.floor(nowMs / 90) % 2 === 0; // 피격/스킬 무적만 깜빡임
-            if (!blink) {
-              avatar(ctx, pos.x, pos.y, PLAYER_R + 2, p.color, pj?.icon || '', isMe);
-              if (isMe) {
-                const ang = aimAngle();
-                ctx.strokeStyle = 'rgba(255,255,255,0.8)';
-                ctx.lineWidth = 3;
-                ctx.lineCap = 'round';
-                ctx.beginPath();
-                ctx.moveTo(pos.x + Math.cos(ang) * 15, pos.y + Math.sin(ang) * 15);
-                ctx.lineTo(pos.x + Math.cos(ang) * 22, pos.y + Math.sin(ang) * 22);
-                ctx.stroke();
-                ctx.lineCap = 'butt';
-              }
-              // 실제 피격 판정 점
-              ctx.fillStyle = '#fff';
-              ctx.strokeStyle = '#000';
-              ctx.lineWidth = 1;
-              ctx.beginPath();
-              ctx.arc(pos.x, pos.y + 4, 2.5, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.stroke();
-            }
-            // 머리 위 체력바 (잔상 포함)
-            const gv = ghostOf('h:' + p.id, p.hp, p.maxHp, dt);
-            drawBar(ctx, pos.x - 18, pos.y - 24, 36, 5, p.hp, p.maxHp, gv, p.hp <= 3 ? '#ef5350' : '#66bb6a');
-            nameTag(ctx, p.name, pos.x, pos.y - 29, isMe ? '#ffd54f' : '#fff');
-          }
-
-          // 파티클
-          for (const p of fx.particles) {
-            ctx.globalAlpha = Math.max(0, p.life / p.max);
-            ctx.fillStyle = p.color;
-            ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
           }
           ctx.globalAlpha = 1;
 
           // 데미지 숫자
           for (const f of fx.floaters) {
-            ctx.globalAlpha = Math.min(1, f.life / 0.4);
-            text(ctx, f.text, f.x, f.y, f.size, f.color, 'center', 4);
+            const age = f.max - f.life;
+            const sc = age < 0.12 ? 0.6 + easeBack(age / 0.12) * 0.4 : 1;
+            ctx.globalAlpha = Math.min(1, f.life / 0.35);
+            ctx.save();
+            ctx.translate(f.x, f.y);
+            ctx.scale(sc, sc);
+            txt(ctx, f.text, 0, 0, f.size, f.color, 'center', INK, 'title', Math.max(4, f.size / 4.5));
+            ctx.restore();
           }
           ctx.globalAlpha = 1;
 
+          if (frozen) {
+            ctx.fillStyle = 'rgba(150,210,255,0.12)';
+            ctx.fillRect(0, 0, W, H);
+          }
           ctx.restore();
 
-          // ---------- 화면 전체 효과 ----------
+          // ================= 화면 전체 효과 =================
           if (fx.flash > 0) {
             ctx.fillStyle = `rgba(${fx.flashColor},${fx.flash * 0.4})`;
             ctx.fillRect(0, 0, W, H);
           }
-          const lowPulse =
-            myS && myS.state === 'alive' && myS.hp <= 3 && s.status === 'playing' ? 0.18 + 0.1 * Math.sin(nowMs / 150) : 0;
-          const vig = Math.max(fx.hurt * 0.6, lowPulse);
+          const lowPulse = myS && myS.state === 'alive' && myS.hp <= 3 && playing ? 0.1 + 0.05 * Math.sin(nowMs / 150) : 0;
+          const vig = Math.max(fx.hurt * 0.32, lowPulse);
           if (vig > 0) {
-            const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.85);
-            g.addColorStop(0, 'rgba(255,0,0,0)');
-            g.addColorStop(1, `rgba(255,0,0,${vig})`);
+            const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.45, W / 2, H / 2, H * 0.9);
+            g.addColorStop(0, 'rgba(232,71,95,0)');
+            g.addColorStop(1, `rgba(232,71,95,${vig})`);
             ctx.fillStyle = g;
             ctx.fillRect(0, 0, W, H);
           }
 
-          // 궁극기 컷인 배너
+          // 궁극기 컷인
           for (const b of fx.banners) {
             const age = BANNER_LIFE - b.life;
-            const inT = clampN(age / 0.22, 0, 1);
-            const ease = 1 - Math.pow(1 - inT, 3);
-            const alpha = Math.min(1, b.life / 0.3);
-            const y = H * 0.4;
-            const off = (1 - ease) * -W;
-            ctx.globalAlpha = alpha;
-            ctx.fillStyle = 'rgba(0,0,0,0.55)';
+            const ease = 1 - Math.pow(1 - clampN(age / 0.22, 0, 1), 3);
+            const out = clampN(b.life / 0.3, 0, 1);
+            const y = H * 0.52;
+            const off = (1 - ease) * -W + (1 - out) * W * 0.3;
+            ctx.globalAlpha = out;
+            ctx.save();
+            ctx.translate(off, 0);
             ctx.beginPath();
-            ctx.moveTo(off - 20, y - 40);
-            ctx.lineTo(off + W + 40, y - 52);
-            ctx.lineTo(off + W + 40, y + 34);
-            ctx.lineTo(off - 20, y + 46);
+            ctx.moveTo(-20, y - 36);
+            ctx.lineTo(W + 20, y - 52);
+            ctx.lineTo(W + 20, y + 30);
+            ctx.lineTo(-20, y + 46);
+            ctx.closePath();
+            ctx.fillStyle = INK;
             ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(-20, y - 30);
+            ctx.lineTo(W + 20, y - 46);
+            ctx.lineTo(W + 20, y + 24);
+            ctx.lineTo(-20, y + 40);
+            ctx.closePath();
             ctx.fillStyle = b.color;
-            ctx.beginPath();
-            ctx.moveTo(off - 20, y - 32);
-            ctx.lineTo(off + W + 40, y - 44);
-            ctx.lineTo(off + W + 40, y + 26);
-            ctx.lineTo(off - 20, y + 38);
             ctx.fill();
-            ctx.fillStyle = 'rgba(255,255,255,0.25)';
-            ctx.fillRect(off, y - 30, W, 4);
-            ctx.font = '40px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(b.icon, off + W / 2 - 150 + (1 - ease) * 60, y + 2);
-            ctx.textBaseline = 'alphabetic';
-            text(ctx, b.title, off + W / 2 + 20, y + 14, 40, '#fff', 'center', 6);
-            text(ctx, b.sub, off + W / 2 + 20, y + 34, 14, 'rgba(255,255,255,0.85)', 'center', 3);
+            ctx.fillStyle = 'rgba(255,255,255,0.3)';
+            for (let i = 0; i < 12; i++) ctx.fillRect(((i * 97 + age * 900) % (W + 100)) - 50, y - 26 + (i % 5) * 12, 60, 3);
+            drawArt(ctx, playerArt(b.job, b.color, 1), W / 2 - 190 + (1 - ease) * 60, y + 40, PLAYER_BOX.cx, 31, { scale: 2.7 });
+            txt(ctx, b.title, W / 2 + 40, y + 10, 42, '#ffffff', 'center', INK, 'title', 8);
+            txt(ctx, b.sub, W / 2 + 40, y + 34, 15, '#ffffff', 'center', INK, 'title', 4);
+            ctx.restore();
             ctx.globalAlpha = 1;
           }
 
-          // ---------- HUD ----------
-          // 등급 + 점수 (왼쪽 위)
-          panel(ctx, 8, 8, 164, 54, 12);
-          const rc = RANK_COLORS[s.rank] || '#fff';
-          if (s.rank !== rankShown) {
-            rankShown = s.rank;
-            rankPop = 1;
+          // 큰 글씨 (페이즈 / 기믹)
+          for (const b of fx.big) {
+            const age = b.max - b.life;
+            const sc = age < 0.25 ? 0.3 + 0.7 * easeBack(age / 0.25) : 1 + (age - 0.25) * 0.03;
+            // 처음엔 또렷하게, 조금 지나면 반투명해져서 화면을 가리지 않음
+            ctx.globalAlpha = clampN(b.life / 0.35, 0, 1) * (age < 0.7 ? 1 : 0.55);
+            ctx.save();
+            ctx.translate(W / 2, H * 0.3);
+            ctx.rotate(-0.04);
+            ctx.scale(sc, sc);
+            txt(ctx, b.text, 0, 0, 54, b.color, 'center', INK, 'title', 11);
+            txt(ctx, b.text, 0, -2, 54, b.color, 'center', '#ffffff', 'title', 3.5);
+            if (b.sub) txt(ctx, b.sub, 0, 30, 17, INK, 'center', '#ffffff', 'title', 5);
+            ctx.restore();
+            ctx.globalAlpha = 1;
           }
-          ctx.save();
-          ctx.translate(37, 35);
-          const sc = 1 + rankPop * 0.5;
-          ctx.scale(sc, sc);
-          roundRect(ctx, -19, -19, 38, 38, 9);
-          ctx.fillStyle = rc + '33';
-          ctx.fill();
-          ctx.strokeStyle = rc;
-          ctx.lineWidth = 2.5;
-          ctx.stroke();
-          ctx.font = font(28);
-          ctx.fillStyle = rc;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(s.rank, 0, 2);
-          ctx.textBaseline = 'alphabetic';
-          ctx.restore();
-          text(ctx, 'SCORE', 66, 27, 11, 'rgba(246,242,228,0.6)', 'left', 0);
-          text(ctx, s.score.toLocaleString(), 66, 50, 22, '#fff', 'left', 0);
 
-          // 보스 (가운데 위)
-          if (s.boss) {
+          // ================= HUD =================
+          if (s.status !== 'waiting') {
+            // 등급 도장 + 점수
+            const rc = RANK_COLORS[s.rank] || INK;
+            if (s.rank !== rankShown) {
+              rankShown = s.rank;
+              rankPop = 1;
+            }
+            card(ctx, 8, 8, 170, 56, '#fffdf7', 12);
+            ctx.save();
+            ctx.translate(38, 36);
+            ctx.rotate(-0.18);
+            const sc = 1 + rankPop * 0.5;
+            ctx.scale(sc, sc);
+            circlePath(ctx, 0, 0, 21);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = rc;
+            ctx.stroke();
+            circlePath(ctx, 0, 0, 16.5);
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            txt(ctx, s.rank, 0, 9, 26, rc, 'center');
+            ctx.restore();
+            txt(ctx, 'SCORE', 68, 28, 12, 'rgba(43,34,51,0.55)', 'left');
+            txt(ctx, s.score.toLocaleString(), 68, 52, 23, INK, 'left');
+
+            // 선생님 체력
+            const b = s.boss;
             const tc = teacherRef.current;
-            const phase2 = s.boss.hp < s.boss.maxHp / 2;
-            panel(ctx, 190, 8, 420, 52, 12);
-            text(ctx, tc?.name || '', 204, 28, 16, tc?.color || '#fff', 'left', 2);
-            if (phase2) {
-              roundRect(ctx, 536, 15, 64, 18, 9);
-              ctx.fillStyle = 'rgba(239,83,80,0.85)';
+            if (b && tc) {
+              card(ctx, 192, 8, 416, 58, '#fffdf7', 12);
+              ctx.save();
+              circlePath(ctx, 220, 37, 20);
+              ctx.fillStyle = tc.color;
+              ctx.globalAlpha = 0.25;
               ctx.fill();
-              text(ctx, '2페이즈', 568, 28, 11, '#fff', 'center', 0);
-            }
-            const pct = Math.max(0, Math.ceil((s.boss.hp / s.boss.maxHp) * 100));
-            text(ctx, `${pct}%`, phase2 ? 526 : 596, 28, 13, 'rgba(246,242,228,0.8)', 'right', 0);
-            const gv = ghostOf('boss', s.boss.hp, s.boss.maxHp, dt);
-            drawBar(ctx, 204, 36, 392, 14, s.boss.hp, s.boss.maxHp, gv, frozen ? '#81d4fa' : '#e53935');
-          }
-          if (frozen) {
-            panel(ctx, 320, 66, 160, 26, 13, 0.5);
-            text(ctx, `⏸ 시간 정지 ${(s.freeze / 1000).toFixed(1)}`, 400, 84, 15, '#b3e5fc', 'center', 0);
-          }
-
-          // 파티원 (왼쪽)
-          s.players.forEach((p, i) => {
-            const y = 70 + i * 46;
-            const pj = jobOf(p.job);
-            panel(ctx, 8, y, 164, 40, 10, 0.55);
-            ctx.globalAlpha = p.state === 'out' ? 0.4 : 1;
-            avatar(ctx, 28, y + 20, 11, p.color, pj?.icon || '', p.id === socket.id);
-            text(ctx, p.name, 46, y + 15, 12, p.id === socket.id ? '#ffd54f' : '#fff', 'left', 0);
-            const hearts = p.state === 'out' ? '탈락' : '♥'.repeat(Math.max(0, p.lives));
-            text(ctx, hearts, 164, y + 15, 11, '#f48fb1', 'right', 0);
-            const gv = ghostOf('p:' + p.id, p.hp, p.maxHp, dt);
-            drawBar(ctx, 46, y + 21, 116, 7, p.state === 'alive' ? p.hp : 0, p.maxHp, gv, p.hp <= 3 ? '#ef5350' : '#66bb6a');
-            // 궁극기 게이지
-            const uf = clampN(p.ult / (p.ultMax || 200), 0, 1);
-            roundRect(ctx, 46, y + 31, 116, 3, 1.5);
-            ctx.fillStyle = 'rgba(0,0,0,0.5)';
-            ctx.fill();
-            ctx.fillStyle = uf >= 1 ? '#ffd54f' : 'rgba(255,213,79,0.6)';
-            ctx.fillRect(46, y + 31, 116 * uf, 3);
-            if (p.state === 'respawning') text(ctx, `${Math.ceil(p.respawn / 1000)}`, 28, y + 25, 14, '#fff');
-            ctx.globalAlpha = 1;
-          });
-
-          // 내 스킬바 (아래 가운데)
-          if (myS && myS.state !== 'out' && s.status === 'playing' && myJob) {
-            // 내 캐릭터가 스킬바 근처로 내려오면 스킬바를 흐리게
-            const near = myS.state === 'alive' && local.y > H - 115 && Math.abs(local.x - W / 2) < 200;
-            ctx.globalAlpha = near ? 0.3 : 1;
-            const S = 52;
-            const R = 62;
-            const gap = 10;
-            const total = S * 4 + R + gap * 4;
-            let x = W / 2 - total / 2;
-            const yS = H - 76;
-            drawSlot(ctx, x, yS + (R - S), S, '자동', myJob.icon, myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
-            x += S + gap;
-            drawSlot(ctx, x, yS + (R - S), S, 'Q', myJob.q.type === 'heal' ? '💚' : myJob.q.type === 'guard' ? '🛡️' : myJob.q.type === 'barrier' ? '📓' : myJob.q.type === 'rapid' ? '🌙' : '✨', myJob.q.name, myS.cdQ, myJob.q.cd, myJob.color);
-            x += S + gap;
-            drawSlot(ctx, x, yS + (R - S), S, 'E', myJob.e.type === 'laser' ? '🔥' : myJob.e.type === 'shield' ? '🤝' : myJob.e.type === 'big' ? '📕' : myJob.e.type === 'breaker' ? '🖍️' : '💥', myJob.e.name, myS.cdE, myJob.e.cd, '#ff80ab');
-            x += S + gap;
-            // R: 게이지가 원형으로 차오름
-            const uf = clampN(myS.ult / (myS.ultMax || 200), 0, 1);
-            const ready = uf >= 1 && myS.beam <= 0;
-            if (ready) {
-              const pulse = 0.5 + 0.5 * Math.sin(nowMs / 160);
-              ctx.shadowColor = '#ffd54f';
-              ctx.shadowBlur = 12 + pulse * 14;
-            }
-            drawSlot(ctx, x, yS, R, 'R', myJob.icon, myJob.ult.name, ready ? 0 : 1, 0, '#ffd54f', myS.beam > 0);
-            ctx.shadowBlur = 0;
-            if (!ready) {
-              ctx.strokeStyle = '#ffd54f';
-              ctx.lineWidth = 4;
-              ctx.lineCap = 'round';
-              ctx.beginPath();
-              ctx.arc(x + R / 2, yS + R / 2, R / 2 - 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * uf);
+              ctx.globalAlpha = 1;
+              ctx.clip();
+              drawArt(ctx, bossArt(tc.id, tc.color, b.stun > 0 ? 3 : Math.min(2, b.phase)), 220, 37, BOSS_BOX.cx, 44, { scale: 0.44 });
+              ctx.restore();
+              circlePath(ctx, 220, 37, 20);
+              ctx.lineWidth = 2.5;
+              ctx.strokeStyle = INK;
               ctx.stroke();
-              ctx.lineCap = 'butt';
-              text(ctx, `${Math.floor(uf * 100)}%`, x + R / 2, yS + R / 2 + 6, 16, '#fff');
-            } else {
-              text(ctx, 'READY', x + R / 2, yS + R - 6, 11, '#ffd54f', 'center', 3);
+              txt(ctx, tc.name, 248, 30, 17, INK, 'left');
+              const phName = tc.phases[b.phase] || '';
+              const pc = PHASE_COLORS[Math.min(2, b.phase)];
+              // 페이즈 동그라미
+              for (let i = 0; i < b.phases; i++) {
+                circlePath(ctx, 590 - (b.phases - 1 - i) * 16, 24, 6);
+                ctx.fillStyle = i <= b.phase ? PHASE_COLORS[Math.min(2, i)] : '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = INK;
+                ctx.stroke();
+              }
+              const pct = Math.max(0, Math.ceil((b.hp / b.maxHp) * 100));
+              txt(ctx, `${phName} · ${pct}%`, 590 - b.phases * 16, 30, 13, pc, 'right');
+              const gv = ghostOf('boss', b.hp, b.maxHp, dt);
+              const barCol = b.shield ? '#9cc3ff' : frozen ? '#8fd3ff' : b.stun > 0 ? '#ffd84d' : RED;
+              gauge(ctx, 248, 38, 346, 16, b.hp / b.maxHp, gv / b.maxHp, barCol);
+              for (const th of b.th || []) {
+                const tx = 248 + 346 * th;
+                ctx.beginPath();
+                ctx.moveTo(tx, 36);
+                ctx.lineTo(tx, 56);
+                ctx.lineWidth = 2.5;
+                ctx.strokeStyle = INK;
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(tx - 5, 33);
+                ctx.lineTo(tx + 5, 33);
+                ctx.lineTo(tx, 39);
+                ctx.closePath();
+                ctx.fillStyle = INK;
+                ctx.fill();
+              }
+              if (b.shield) txt(ctx, '방패 — 발판을 밟아 깨뜨려!', 421, 51, 12, '#1d5fb8', 'center', '#fff', 'title', 3);
+              else if (b.stun > 0) txt(ctx, `기절! 추가 피해 ${b.stun.toFixed(1)}`, 421, 51, 12, INK, 'center', '#fff', 'title', 3);
             }
-            x += R + gap;
-            drawSlot(ctx, x, yS + (R - S), S, 'SPACE', '💨', '대시', myS.dash, dashCd(), '#fff59d');
-            ctx.globalAlpha = 1;
-          }
 
-          // 부활 대기
-          if (myS && myS.state === 'respawning' && s.status === 'playing') {
-            panel(ctx, W / 2 - 150, H / 2 - 40, 300, 80, 16, 0.7);
-            text(ctx, `부활까지 ${Math.ceil(myS.respawn / 1000)}초`, W / 2, H / 2 + 10, 30, '#fff');
-          }
+            // 난이도 + 시간
+            const d = diffRef.current;
+            if (d) {
+              const dc = DIFF_COLOR[d.id] || INK;
+              card(ctx, 622, 8, 170, 34, '#fffdf7', 10);
+              ctx.beginPath();
+              ctx.roundRect(630, 15, 74, 20, 10);
+              ctx.fillStyle = dc;
+              ctx.fill();
+              ctx.lineWidth = 2;
+              ctx.strokeStyle = INK;
+              ctx.stroke();
+              txt(ctx, d.name, 667, 30, 13, '#ffffff', 'center', INK, 'title', 3);
+              txt(ctx, mmss(s.time), 782, 32, 17, INK, 'right');
+            }
 
-          // 관전 안내
-          if (spectating) {
-            panel(ctx, W / 2 - 210, H - 52, 420, 36, 18, 0.7);
-            text(ctx, `👀 관전 중: ${target ? target.name : '-'}   (클릭 / ← → 로 전환)`, W / 2, H - 28, 15, '#fff', 'center', 0);
+            // 봉인 진행
+            if (s.seal) {
+              const on = s.seal.pads.filter((p) => p[2]).length;
+              // 선생님이 위쪽 가운데에 서 있으므로 오른쪽에 표시
+              card(ctx, 622, 50, 170, 62, '#eef5ff', 12);
+              txt(ctx, '봉인 해제', 632, 72, 16, '#1d5fb8', 'left');
+              txt(ctx, `${s.seal.left.toFixed(0)}초`, 782, 72, 16, s.seal.left < 6 ? RED : INK, 'right');
+              gauge(ctx, 632, 79, 150, 11, s.seal.prog, s.seal.prog, '#4c9bff');
+              txt(ctx, `발판 ${on}/${s.seal.pads.length} 동시에 밟기`, 632, 104, 12, INK, 'left');
+            } else if (frozen) {
+              card(ctx, 622, 50, 170, 32, '#eaf7ff', 12);
+              txt(ctx, `시간 정지 ${(s.freeze / 1000).toFixed(1)}`, 707, 72, 15, '#1d7fb8', 'center');
+            }
+
+            // 파티원
+            s.players.forEach((p, i) => {
+              const y = 74 + i * 46;
+              const isMe = p.id === socket.id;
+              ctx.globalAlpha = p.state === 'out' ? 0.45 : 1;
+              card(ctx, 8, y, 170, 40, isMe ? '#fff7d6' : '#fffdf7', 10, 2);
+              ctx.save();
+              ctx.beginPath();
+              ctx.roundRect(8, y, 40, 40, 10);
+              ctx.clip();
+              drawArt(ctx, playerArt(p.job, p.color, 0), 28, y + 27, PLAYER_BOX.cx, 14, { scale: 1.05 });
+              ctx.restore();
+              txt(ctx, p.name, 50, y + 16, 13, isMe ? RED : INK, 'left');
+              if (p.state === 'out') txt(ctx, '탈락', 170, y + 16, 12, INK, 'right');
+              else for (let h = 0; h < p.lives; h++) heart(ctx, 166 - h * 12, y + 11, 4.5, '#ff6b81');
+              const gv = ghostOf('p:' + p.id, p.hp, p.maxHp, dt);
+              gauge(ctx, 50, y + 21, 118, 8, p.state === 'alive' ? p.hp / p.maxHp : 0, gv / p.maxHp, p.hp <= 3 ? RED : '#3dbf6e');
+              const uf = clampN(p.ult / (p.ultMax || 200), 0, 1);
+              ctx.fillStyle = '#e8e0d0';
+              ctx.fillRect(50, y + 32, 118, 3);
+              ctx.fillStyle = uf >= 1 ? '#ffb800' : '#ffd84d';
+              ctx.fillRect(50, y + 32, 118 * uf, 3);
+              if (p.state === 'down') txt(ctx, `쓰러짐 ${Math.ceil(p.down / 1000)}`, 109, y + 30, 12, RED, 'center', '#fff', 'title', 4);
+              if (p.state === 'respawning') txt(ctx, `${Math.ceil(p.respawn / 1000)}초 뒤 복귀`, 109, y + 30, 12, INK, 'center', '#fff', 'title', 4);
+              ctx.globalAlpha = 1;
+            });
+
+            // 내 스킬바
+            if (myS && myS.state !== 'out' && playing && myJob) {
+              const near = myS.state === 'alive' && local.y > H - 120 && Math.abs(local.x - W / 2) < 210;
+              ctx.globalAlpha = near ? 0.28 : 1;
+              const S = 50;
+              const R = 60;
+              const gap = 14;
+              const total = S * 4 + R + gap * 4;
+              let x = W / 2 - total / 2;
+              const yS = H - 84;
+              drawSlot(ctx, x, yS + (R - S), S, '자동', BASIC_ICON[myJob.id] || 'star', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
+              x += S + gap;
+              drawSlot(ctx, x, yS + (R - S), S, 'Q', myJob.q.type || 'star', myJob.q.name, myS.cdQ, myJob.q.cd, myJob.color);
+              x += S + gap;
+              drawSlot(ctx, x, yS + (R - S), S, 'E', myJob.e.type || 'star', myJob.e.name, myS.cdE, myJob.e.cd, myJob.color);
+              x += S + gap;
+              const uf = clampN(myS.ult / (myS.ultMax || 200), 0, 1);
+              const ready = uf >= 1 && myS.beam <= 0;
+              if (ready) {
+                const pulse = 1 + Math.sin(nowMs / 140) * 0.05;
+                ctx.save();
+                ctx.translate(x + R / 2, yS + R / 2);
+                ctx.scale(pulse, pulse);
+                spiky(ctx, 0, 0, R * 0.78, 14, '#ffd84d', t, 2.5);
+                ctx.restore();
+              }
+              drawSlot(ctx, x, yS, R, 'R', myJob.ult.type, myJob.ult.name, ready ? 0 : 1, 0, '#ffb800', myS.beam > 0);
+              if (!ready) {
+                ctx.fillStyle = 'rgba(255,253,247,0.6)';
+                ctx.beginPath();
+                ctx.roundRect(x, yS, R, R, 12);
+                ctx.fill();
+                timerArc(ctx, x + R / 2, yS + R / 2, R / 2 - 8, uf, '#ffd84d');
+                txt(ctx, `${Math.floor(uf * 100)}%`, x + R / 2, yS + R / 2 + 7, 17, INK, 'center', '#fff', 'title', 4);
+              } else txt(ctx, 'READY!', x + R / 2, yS - 14, 14, '#e09a00', 'center', INK, 'title', 4);
+              x += R + gap;
+              drawSlot(ctx, x, yS + (R - S), S, 'SPACE', 'dash', '대시', myS.dash, dashCd(), '#4c9bff');
+              ctx.globalAlpha = 1;
+            }
+
+            // 내 상태 안내
+            if (myS && playing) {
+              if (myS.state === 'respawning') {
+                card(ctx, W / 2 - 150, H / 2 - 36, 300, 72, '#fffdf7', 16);
+                txt(ctx, `${Math.ceil(myS.respawn / 1000)}초 뒤 다시 등장`, W / 2, H / 2 + 10, 28, INK);
+              } else if (myS.state === 'down') {
+                card(ctx, W / 2 - 200, H - 100, 400, 60, '#fff0f2', 14);
+                txt(ctx, `쓰러졌다! ${Math.ceil(myS.down / 1000)}초`, W / 2, H - 73, 22, RED);
+                txt(ctx, '동료가 옆에 서 있으면 부활해', W / 2, H - 52, 14, INK);
+              }
+            }
+            if (spectating) {
+              card(ctx, W / 2 - 200, H - 56, 400, 40, '#fffdf7', 20);
+              txt(ctx, `관전 중: ${target ? target.name : '-'}  (클릭 / ← → 로 바꾸기)`, W / 2, H - 30, 15, INK);
+            }
           }
 
           // 조준점
-          const aiming = !!myS && myS.state === 'alive' && s.status === 'playing';
+          const aiming = !!myS && myS.state === 'alive' && playing;
           if (aiming && mouse.inside) {
-            const col = myJob?.color || '#fff';
-            ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-            ctx.lineWidth = 4;
-            ctx.beginPath();
-            ctx.arc(mouse.x, mouse.y, 9, 0, Math.PI * 2);
-            ctx.stroke();
-            ctx.strokeStyle = col;
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.arc(mouse.x, mouse.y, 9, 0, Math.PI * 2);
-            ctx.moveTo(mouse.x - 16, mouse.y);
-            ctx.lineTo(mouse.x - 5, mouse.y);
-            ctx.moveTo(mouse.x + 5, mouse.y);
-            ctx.lineTo(mouse.x + 16, mouse.y);
-            ctx.moveTo(mouse.x, mouse.y - 16);
-            ctx.lineTo(mouse.x, mouse.y - 5);
-            ctx.moveTo(mouse.x, mouse.y + 5);
-            ctx.lineTo(mouse.x, mouse.y + 16);
-            ctx.stroke();
+            const col = myJob?.color || '#4cc9f0';
+            ctx.lineCap = 'round';
+            for (const [lw, cc] of [
+              [5, INK],
+              [2.5, col],
+            ] as const) {
+              ctx.lineWidth = lw;
+              ctx.strokeStyle = cc;
+              ctx.beginPath();
+              ctx.arc(mouse.x, mouse.y, 9, 0, Math.PI * 2);
+              ctx.moveTo(mouse.x - 17, mouse.y);
+              ctx.lineTo(mouse.x - 13, mouse.y);
+              ctx.moveTo(mouse.x + 13, mouse.y);
+              ctx.lineTo(mouse.x + 17, mouse.y);
+              ctx.moveTo(mouse.x, mouse.y - 17);
+              ctx.lineTo(mouse.x, mouse.y - 13);
+              ctx.moveTo(mouse.x, mouse.y + 13);
+              ctx.lineTo(mouse.x, mouse.y + 17);
+              ctx.stroke();
+            }
+            ctx.lineCap = 'butt';
           }
           const wantCursor = aiming ? 'none' : 'default';
           if (wantCursor !== cursorStyle) {
@@ -1474,8 +2329,8 @@ export default function PartyPage() {
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('mousemove', mm);
       canvas?.removeEventListener('mousedown', md);
-      canvas?.removeEventListener('mouseenter', me_);
-      canvas?.removeEventListener('mouseleave', ml_);
+      canvas?.removeEventListener('mouseenter', mEnter);
+      canvas?.removeEventListener('mouseleave', mLeave);
       socket.disconnect();
     };
   }, [PartyId, router]);
@@ -1483,17 +2338,28 @@ export default function PartyPage() {
   const isHost = myId !== '' && myId === hostId;
   const jobOf = (id: string) => jobs.find((j) => j.id === id);
   const maxDealt = Math.max(1, ...(result?.players.map((p) => p.dealt) ?? [1]));
+  const maxP = config?.MAX_PLAYERS ?? 6;
+  const dc = diff ? DIFF_COLOR[diff.id] || '#2b2233' : '#2b2233';
+  const needMore = diff ? Math.max(0, diff.minPlayers - players.length) : 0;
+
+  const start = () => {
+    setStartErr('');
+    socketRef.current?.emit('startParty', (res?: { error?: string }) => {
+      if (res?.error) setStartErr(res.error);
+    });
+  };
 
   return (
-    <main className="page battle">
-      <header className="topbar">
-        <div className="row">
-          <span className="logo" style={{ fontSize: 22 }}>
-            {teacher ? <span style={{ color: teacher.color }}>{teacher.name}</span> : '…'} 보스전
-          </span>
-          <span className="chip">
-            파티 코드 <code>{PartyId}</code>
-          </span>
+    <main className="battle">
+      <header className="battle-top">
+        <div className="ttl">
+          {teacher && <BossSprite id={teacher.id} color={teacher.color} scale={0.38} />}
+          <span>{teacher ? teacher.name : '…'}</span>
+          {diff && (
+            <span className="tag" style={cssVar(dc)}>
+              {diff.name}
+            </span>
+          )}
         </div>
         <div className="row">
           <button
@@ -1504,7 +2370,7 @@ export default function PartyPage() {
               setTimeout(() => setCopied(false), 1500);
             }}
           >
-            {copied ? '✅ 복사됨' : '🔗 초대 링크 복사'}
+            {copied ? '복사됨!' : '초대 링크 복사'}
           </button>
           <button
             className="btn btn-ghost"
@@ -1518,114 +2384,140 @@ export default function PartyPage() {
         </div>
       </header>
 
-      <div className="stage board-frame">
+      <div className="stage">
         <canvas ref={canvasRef} width={W} height={H} />
 
         {status !== 'playing' && (
           <div className="overlay">
             {status === 'waiting' && (
-              <div className="overlay-card">
+              <div className="ov-card card tape">
                 <h2>파티원 모으는 중</h2>
+                <div className="ov-sub">
+                  {teacher?.name} · <span style={{ color: dc, fontFamily: 'var(--title)' }}>{diff?.name}</span> · {diff?.desc}
+                </div>
                 <div className="slots">
-                  {[0, 1, 2].map((i) => {
+                  {Array.from({ length: maxP }, (_, i) => {
                     const p = players[i];
                     if (!p)
                       return (
-                        <div key={i} className="slot empty-slot">
+                        <div key={'e' + i} className="slot empty-slot">
                           빈 자리
-                          <small>링크로 초대해봐</small>
                         </div>
                       );
                     const j = jobOf(p.job);
                     return (
                       <div key={p.id} className="slot" style={cssVar(p.color)}>
-                        {p.id === hostId && <span className="crown">👑</span>}
-                        <span className="ic">{j?.icon}</span>
-                        <span style={{ color: p.id === myId ? '#ffd54f' : undefined }}>{p.name}</span>
-                        <small>{j?.name}</small>
+                        {p.id === hostId && (
+                          <span className="crown">
+                            <Icon name="crown" scale={0.8} />
+                          </span>
+                        )}
+                        <PlayerSprite job={p.job} color={p.color} scale={1} />
+                        <span>
+                          <span style={{ color: p.id === myId ? '#e8475f' : undefined }}>{p.name}</span>
+                          <small>
+                            {j?.name} · {j?.role}
+                          </small>
+                        </span>
                       </div>
                     );
                   })}
                 </div>
-                <div className="controls">
-                  <span>
-                    <span className="kbd">WASD</span> 이동
-                  </span>
-                  <span>
-                    <span className="kbd">마우스</span> 조준 (자동 공격)
-                  </span>
-                  <span>
-                    <span className="kbd">SPACE</span> 대시
-                  </span>
-                  <span>
-                    <span className="kbd">Q</span>
-                    <span className="kbd">E</span> 스킬
-                  </span>
-                  <span>
-                    <span className="kbd">R</span> 궁극기
-                  </span>
-                </div>
-                {isHost ? (
-                  <button className="btn btn-primary btn-lg" onClick={() => socketRef.current?.emit('startParty')}>
-                    ⚔️ 전투 시작
-                  </button>
-                ) : (
-                  <div className="muted">파티장이 시작하길 기다리는 중…</div>
+                {diff?.coop && (
+                  <div className="coop-mini">
+                    <div className="mech" style={cssVar('#f59f2a')}>
+                      <h4>모여!</h4>노란 원에 표시된 인원만큼
+                    </div>
+                    <div className="mech" style={cssVar('#9b6bff')}>
+                      <h4>흩어져!</h4>보라 원끼리 겹치지 않게
+                    </div>
+                    <div className="mech" style={cssVar('#4c9bff')}>
+                      <h4>봉인 해제</h4>발판을 전부 동시에 밟기
+                    </div>
+                    <div className="mech" style={cssVar('#3dbf6e')}>
+                      <h4>부활</h4>쓰러진 동료 옆에 2초
+                    </div>
+                  </div>
                 )}
+                <div className="controls">
+                  <span className="key sm">WASD</span> 이동 <span className="key sm">마우스</span> 조준(자동 공격) <span className="key sm">SPACE</span> 대시{' '}
+                  <span className="key sm">Q</span>
+                  <span className="key sm">E</span> 스킬 <span className="key sm">R</span> 궁극기
+                </div>
+                <div style={{ marginTop: 14, textAlign: 'center' }}>
+                  {isHost ? (
+                    <button className="btn btn-pink btn-lg" disabled={needMore > 0} onClick={start}>
+                      {needMore > 0 ? `${needMore}명 더 필요해` : '전투 시작 →'}
+                    </button>
+                  ) : (
+                    <div className="muted">파티장이 시작하길 기다리는 중…</div>
+                  )}
+                  {startErr && <div className="err">{startErr}</div>}
+                  {needMore > 0 && <div className="help-line">{diff?.name}은(는) {diff?.minPlayers}명 이상이어야 시작할 수 있어. 위의 초대 링크를 친구에게 보내줘!</div>}
+                </div>
               </div>
             )}
 
             {(status === 'won' || status === 'lost') && (
-              <div className="overlay-card">
-                <h2>{status === 'won' ? '🎉 선생님을 잡았다!' : '💀 전멸…'}</h2>
+              <div className="ov-card card tape pink">
                 {result && (
                   <>
                     <div className="result-head">
-                      <div className="rank-big" style={{ color: RANK_COLORS[result.rank] || '#fff' }}>
+                      <div>
+                        <h2>{result.won ? '합격! 선생님을 잡았다' : '불합격… 전멸했다'}</h2>
+                        <div className="muted" style={{ fontSize: 13 }}>
+                          {teacher?.name} · {diff?.name} · {result.time.toFixed(1)}초
+                        </div>
+                        <div className="score-big" style={{ marginTop: 8 }}>
+                          {result.score.toLocaleString()}
+                          <small>점</small>
+                        </div>
+                        <div className="muted" style={{ fontSize: 13 }}>
+                          {result.won ? `남은 체력 보너스 +${result.bonus}` : `선생님 남은 체력 ${result.bossLeft}%`}
+                        </div>
+                      </div>
+                      <div className="rank-stamp" style={cssVar(RANK_COLORS[result.rank] || '#e8475f')}>
                         {result.rank}
                       </div>
-                      <div style={{ textAlign: 'left' }}>
-                        <div className="muted" style={{ fontSize: 13 }}>
-                          SCORE
-                        </div>
-                        <div className="score-big">{result.score.toLocaleString()}</div>
-                        <div className="muted" style={{ fontSize: 14 }}>
-                          {result.won
-                            ? `남은 체력 보너스 +${result.bonus} · ${result.time.toFixed(1)}초`
-                            : `보스 남은 체력 ${result.bossLeft}%`}
-                        </div>
-                      </div>
                     </div>
-                    <table className="stat-table">
-                      <tbody>
-                        {result.players.map((p, i) => {
-                          const j = jobOf(p.job);
-                          return (
-                            <tr key={i}>
-                              <td style={{ width: '45%' }}>
-                                {j?.icon} <span style={{ color: p.color }}>{p.name}</span>{' '}
-                                <small className="muted">{j?.name}</small>
-                              </td>
-                              <td>
-                                <div className="bar">
-                                  <i style={{ width: `${(p.dealt / maxDealt) * 100}%`, background: p.color }} />
-                                </div>
-                              </td>
-                              <td style={{ width: 80 }}>{p.dealt.toLocaleString()}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                    <div className="stat-rows">
+                      {result.players.map((p, i) => {
+                        const j = jobOf(p.job);
+                        return (
+                          <div key={i} className="stat-line" style={{ ...cssVar(p.color), animationDelay: `${0.2 + i * 0.08}s` }}>
+                            <PlayerSprite job={p.job} color={p.color} scale={0.9} />
+                            <span className="nm">
+                              {p.name}
+                              <br />
+                              <small className="muted">{j?.name}</small>
+                            </span>
+                            <div className="bar">
+                              <i style={{ width: `${(p.dealt / maxDealt) * 100}%` }} />
+                            </div>
+                            <span className="num">
+                              {p.dealt.toLocaleString()}
+                              {p.revives > 0 && (
+                                <>
+                                  <br />
+                                  <small style={{ color: '#3dbf6e' }}>부활 {p.revives}회</small>
+                                </>
+                              )}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </>
                 )}
-                {isHost ? (
-                  <button className="btn btn-primary btn-lg" onClick={() => socketRef.current?.emit('restartParty')}>
-                    대기실로 돌아가기
-                  </button>
-                ) : (
-                  <div className="muted">파티장이 다시 시작하길 기다리는 중…</div>
-                )}
+                <div className="controls" style={{ marginTop: 16 }}>
+                  {isHost ? (
+                    <button className="btn btn-primary btn-lg" onClick={() => socketRef.current?.emit('restartParty')}>
+                      대기실로 돌아가기
+                    </button>
+                  ) : (
+                    <div className="muted">파티장이 다시 시작하길 기다리는 중…</div>
+                  )}
+                </div>
               </div>
             )}
           </div>

@@ -1,18 +1,21 @@
 // 봇 밸런스 시뮬레이터. 실제 서버와 같은 game.js 로 봇이 직접 플레이한다.
-//   node sim.js                                   솔로 요약 (직업별, 선생님 전체)
-//   node sim.js --matrix 3 --level casual --n 60  3인 파티 조합
-//   node sim.js --jobs honor,leader --teacher math --level mid --n 100
+//   node sim.js                                        난이도별 요약 (인원별, 직업은 랜덤)
+//   node sim.js --diff mid --size 3 --level mid --n 60 중간고사 3인 파티
+//   node sim.js --diff quiz --size 1                   쪽지시험 솔로, 직업별로
+//   node sim.js --jobs honor,leader --teacher math --diff final --level pro
 // 봇은 사람처럼 일부 탄만 보고, 위치를 조금 틀리게 인식하고, 가끔 실수한다.
+// 협동 기믹(모여!/흩어져!/봉인 발판/부활)도 실력에 따라 확률적으로 수행한다.
 const G = require('./game');
 const M = require('./shared/movement');
 
 const LEVELS = {
-  //        see: 탄을 볼 확률, noise: 위치 오차(px), think: 몇 틱마다 판단, mistake: 판단 실수 확률
-  casual: { see: 0.5, noise: 18, think: 5, mistake: 0.1, dashSkill: 0.45, aimNoise: 0.12, look: 0.5 },
-  mid: { see: 0.8, noise: 8, think: 3, mistake: 0.035, dashSkill: 0.8, aimNoise: 0.06, look: 0.6 },
-  pro: { see: 0.97, noise: 2, think: 1, mistake: 0.005, dashSkill: 1, aimNoise: 0.02, look: 0.7 },
+  //        see: 탄을 볼 확률, noise: 위치 오차(px), think: 몇 틱마다 판단, mistake: 판단 실수 확률, coop: 기믹 이해도
+  casual: { see: 0.5, noise: 18, think: 5, mistake: 0.1, dashSkill: 0.45, aimNoise: 0.12, look: 0.6, coop: 0.7 },
+  mid: { see: 0.8, noise: 8, think: 3, mistake: 0.035, dashSkill: 0.8, aimNoise: 0.06, look: 0.7, coop: 0.9 },
+  pro: { see: 0.97, noise: 2, think: 1, mistake: 0.005, dashSkill: 1, aimNoise: 0.02, look: 0.8, coop: 1 },
 };
 
+const C = G.C;
 const DIRS = [null];
 for (let i = 0; i < 8; i++) DIRS.push({ x: Math.cos((i / 8) * Math.PI * 2), y: Math.sin((i / 8) * Math.PI * 2) });
 const toInput = (d) =>
@@ -22,35 +25,185 @@ const toInput = (d) =>
 
 const TICK_MS = 1000 / 30;
 const DT = TICK_MS / 1000;
-const MAX_MS = 300000; // 5분 안에 못 잡으면 패배 처리
+const MAX_MS = 360000; // 6분 안에 못 잡으면 패배 처리
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-// 방향 d로 움직였을 때 앞으로 look초 동안의 위험도
-function danger(p, d, seen, look, frozen) {
+const posAt = (p, d, t) => {
   const sp = M.BASE_SPEED * p.job.move;
+  return {
+    x: clamp(p.x + (d ? d.x * sp * t : 0), 10, C.W - 10),
+    y: clamp(p.y + (d ? d.y * sp * t : 0), 10, C.H - 10),
+  };
+};
+
+// 방향 d로 움직였을 때 앞으로 look초 동안 탄에 맞을 위험도
+function bulletDanger(p, d, seen, look, frozen) {
   let score = 0;
   for (let t = 0.1; t <= look + 1e-9; t += 0.1) {
-    const px = Math.max(10, Math.min(G.C.W - 10, p.x + (d ? d.x * sp * t : 0)));
-    const py = Math.max(10, Math.min(G.C.H - 10, p.y + (d ? d.y * sp * t : 0)));
+    const { x: px, y: py } = posAt(p, d, t);
     const w = 1.6 - t; // 가까운 미래일수록 중요
     for (const b of seen) {
       const bx = b.x + (frozen ? 0 : b.vx * t);
       const by = b.y + (frozen ? 0 : b.vy * t);
-      const dd = Math.hypot(bx - px, by - py) - b.r - G.C.HIT_R;
+      const dd = Math.hypot(bx - px, by - py) - b.r - C.HIT_R;
       if (dd < 18) score += (18 - dd) * (18 - dd) * w * (b.dmg || 1);
     }
   }
   return score;
 }
 
-function prefer(p, d, boss) {
-  const sp = M.BASE_SPEED * p.job.move * 0.4;
-  const x = p.x + (d ? d.x * sp : 0);
-  const y = p.y + (d ? d.y * sp : 0);
+// 광역기 위험도: 터지는 순간 그 안에 있을지
+function hazardDanger(party, p, d, look, frozen) {
+  const bt = party.bt;
+  const b = party.boss;
+  let score = 0;
+  const end = posAt(p, d, look);
+  for (const h of party.hazards) {
+    const rem = frozen ? h.t1 - bt + 99 : h.t1 - bt;
+    switch (h.k) {
+      case 'circle':
+      case 'land': {
+        const tt = clamp(rem, 0.05, look);
+        const q = posAt(p, d, tt);
+        const inside = Math.hypot(q.x - h.x, q.y - h.y) < h.r + C.HIT_R + 8;
+        if (inside) score += rem <= look + 0.15 ? 2500 * h.dmg : 250;
+        break;
+      }
+      case 'line':
+      case 'dash': {
+        const t2 = h.k === 'dash' ? h.t1 + 0.9 : h.t2;
+        for (let t = 0.1; t <= look + 1e-9; t += 0.1) {
+          if (bt + t < h.t1 - 0.15 || bt + t > t2) continue;
+          const q = posAt(p, d, t);
+          if (G.segDist(q.x, q.y, h.x, h.y, h.x2, h.y2) < h.w / 2 + C.HIT_R + 8) score += 900;
+        }
+        if (rem > look && G.segDist(end.x, end.y, h.x, h.y, h.x2, h.y2) < h.w / 2 + C.HIT_R + 8) score += 200;
+        break;
+      }
+      case 'ring':
+        for (let t = 0.1; t <= look + 1e-9; t += 0.1) {
+          const r = (bt + t - h.t1) * h.speed;
+          if (r <= 0) continue;
+          const q = posAt(p, d, t);
+          if (Math.abs(Math.hypot(q.x - h.x, q.y - h.y) - r) < h.thick / 2 + C.HIT_R + 6 && !G.inGap(h, q.x, q.y)) score += 900;
+        }
+        break;
+      case 'sweep':
+        for (let t = 0.1; t <= look + 1e-9; t += 0.1) {
+          if (bt + t < h.t1 - 0.1 || bt + t > h.t2) continue;
+          const base = h.a0 + h.rot * Math.max(0, bt + t - h.t1);
+          const q = posAt(p, d, t);
+          for (let k = 0; k < h.arms; k++) {
+            const ang = base + (k / h.arms) * Math.PI * 2;
+            if (G.segDist(q.x, q.y, h.x, h.y, h.x + Math.cos(ang) * h.len, h.y + Math.sin(ang) * h.len) < h.w / 2 + C.HIT_R + 8) score += 900;
+          }
+        }
+        break;
+      case 'pool': {
+        const q = posAt(p, d, Math.min(look, 0.3));
+        if (Math.hypot(q.x - h.x, q.y - h.y) < h.r + 6 && bt + 0.3 >= h.t1) score += 1500;
+        else if (Math.hypot(end.x - h.x, end.y - h.y) < h.r + 6) score += 300;
+        break;
+      }
+      case 'quiz': {
+        const tt = clamp(rem, 0.05, look);
+        const q = posAt(p, d, tt);
+        const safe = h.safes.some((s) => Math.hypot(q.x - s[0], q.y - s[1]) < s[2] - 10);
+        if (!safe) score += rem <= look + 0.2 ? 3000 : 120;
+        break;
+      }
+    }
+  }
+  // 보스 몸
+  if (b && b.air <= 0) {
+    for (let t = 0.1; t <= look + 1e-9; t += 0.2) {
+      const q = posAt(p, d, t);
+      const bx = b.x + b.vx * t;
+      const by = b.y + b.vy * t;
+      const dd = Math.hypot(q.x - bx, q.y - by) - C.BOSS_R - C.HIT_R;
+      if (dd < 25) score += (25 - dd) * 30;
+    }
+  }
+  return score;
+}
+
+// 지금 어디로 가고 싶은지 (협동 기믹)
+function goalOf(party, p, bot) {
+  const lv = bot.lv;
+  const alive = G.alivePlayers(party);
+  if (Math.random() > lv.coop) return null; // 이번 판단에서는 기믹을 깜빡함
+
+  // 봉인 발판: 파티 순서대로 왼쪽 발판부터 하나씩 (미리 정해둔 약속)
+  if (party.seal) {
+    const pads = party.seal.pads.slice().sort((a, b) => a.x - b.x);
+    const order = alive.slice().sort((a, b) => (a.id < b.id ? -1 : 1));
+    const k = order.indexOf(p);
+    if (k >= 0) {
+      const pd = pads[k % pads.length];
+      return { x: pd.x, y: pd.y, w: 4, tight: C.PAD_R * 0.45 };
+    }
+  }
+
+  // 모여!
+  const shares = party.hazards.filter((h) => h.k === 'share');
+  if (shares.length) {
+    const mine = shares.find((h) => h.target === p.id);
+    if (mine) {
+      // 대상이면 동료 쪽으로
+      const others = alive.filter((t) => t !== p);
+      if (others.length) {
+        const cx = others.reduce((s, t) => s + t.x, 0) / others.length;
+        const cy = others.reduce((s, t) => s + t.y, 0) / others.length;
+        return { x: cx, y: cy, w: 1, tight: 30 };
+      }
+      return null;
+    }
+    let best = shares[0];
+    for (const h of shares) if (Math.hypot(h.x - p.x, h.y - p.y) < Math.hypot(best.x - p.x, best.y - p.y)) best = h;
+    return { x: best.x, y: best.y, w: 3, tight: best.r * 0.5 };
+  }
+
+  // 정답 구역
+  const quiz = party.hazards.find((h) => h.k === 'quiz');
+  if (quiz) {
+    let best = quiz.safes[0];
+    for (const s of quiz.safes) if (Math.hypot(s[0] - p.x, s[1] - p.y) < Math.hypot(best[0] - p.x, best[1] - p.y)) best = s;
+    return { x: best[0], y: best[1], w: 3, tight: best[2] * 0.5 };
+  }
+
+  // 흩어져!: 동료에게서 멀어지기
+  if (party.hazards.some((h) => h.k === 'spread')) return { spread: true };
+
+  // 쓰러진 동료 살리기 (가장 가까운 사람만)
+  for (const t of party.players.values()) {
+    if (t.state !== 'down') continue;
+    const nearest = alive.slice().sort((a, b) => Math.hypot(a.x - t.x, a.y - t.y) - Math.hypot(b.x - t.x, b.y - t.y))[0];
+    if (nearest === p && Math.hypot(t.x - p.x, t.y - p.y) < 420) return { x: t.x, y: t.y, w: 2, tight: C.REVIVE_R * 0.5 };
+  }
+  return null;
+}
+
+function prefer(party, p, d, goal) {
+  const b = party.boss;
+  const q = posAt(p, d, 0.4);
   let s = 0;
-  s += Math.abs(y - (G.C.H - 150)) * 0.25; // 아래쪽에 머물기
-  if (boss) s += Math.abs(x - boss.x) * 0.06; // 보스 밑에 있기
-  if (x < 40 || x > G.C.W - 40) s += 60;
-  if (y > G.C.H - 25) s += 60;
+  if (goal && goal.spread) {
+    let near = 200;
+    for (const t of G.alivePlayers(party)) if (t !== p) near = Math.min(near, Math.hypot(t.x - q.x, t.y - q.y));
+    s += (200 - near) * 4;
+  } else if (goal) {
+    const dd = Math.hypot(goal.x - q.x, goal.y - q.y);
+    s += Math.max(0, dd - goal.tight) * goal.w;
+    return s;
+  }
+  s += Math.abs(q.y - (C.H - 140)) * 0.2; // 아래쪽에 머물기
+  if (b) {
+    const db = Math.hypot(q.x - b.x, q.y - b.y);
+    s += db < 170 ? (170 - db) * 1.2 : 0; // 보스와 거리 두기
+    s += Math.abs(q.x - b.x) * 0.04;
+  }
+  if (q.x < 40 || q.x > C.W - 40) s += 60;
+  if (q.y > C.H - 25) s += 60;
   return s;
 }
 
@@ -86,13 +239,23 @@ function botAct(party, p, bot, now) {
     });
   }
 
+  for (const m of party.minions) {
+    if (Math.hypot(m.x - p.x, m.y - p.y) > 260 || Math.random() > lv.see) continue;
+    seen.push({ x: m.x, y: m.y, vx: m.vx, vy: m.vy, r: m.r, dmg: m.dmg });
+  }
+  // 가까이 붙은 부하부터 처리
+  let near = null;
+  for (const m of party.minions) if (Math.hypot(m.x - p.x, m.y - p.y) < 170 && (!near || Math.hypot(m.x - p.x, m.y - p.y) < Math.hypot(near.x - p.x, near.y - p.y))) near = m;
+  if (near) G.shoot(party, p.id, Math.atan2(near.y - p.y, near.x - p.x) + (Math.random() - 0.5) * 2 * lv.aimNoise);
+
+  const goal = goalOf(party, p, bot);
   let best = null;
   let bestScore = Infinity;
   let curDanger = 0;
   for (const d of DIRS) {
-    const dg = danger(p, d, seen, lv.look, frozen);
+    const dg = bulletDanger(p, d, seen, lv.look, frozen) + hazardDanger(party, p, d, lv.look, frozen);
     if (d === bot.dir) curDanger = dg;
-    const sc = dg + prefer(p, d, b);
+    const sc = dg + prefer(party, p, d, goal);
     if (sc < bestScore) {
       bestScore = sc;
       best = d;
@@ -110,14 +273,14 @@ function botAct(party, p, bot, now) {
   G.setInput(party, p.id, toInput(bot.dir));
 
   // 곧 맞을 것 같으면 대시
-  const nearDanger = danger(p, bot.dir, seen, 0.2, frozen);
+  const nearDanger = bulletDanger(p, bot.dir, seen, 0.2, frozen) + hazardDanger(party, p, bot.dir, 0.25, frozen) * 0.5;
   if (nearDanger > 250 && Math.random() < lv.dashSkill) {
     if (now >= p.dashCdAt && bot.dir) G.dash(party, p.id, now);
   }
 
   // 스킬
-  const party3 = [...party.players.values()];
-  const hurtAlly = party3.some((t) => t.state === 'alive' && t.hp < t.maxHp);
+  const all = [...party.players.values()];
+  const hurtAlly = all.some((t) => t.state === 'alive' && t.hp < t.maxHp);
   const scared = nearDanger > 150 || curDanger > 600;
   for (const key of ['q', 'e']) {
     const spec = p.job[key];
@@ -132,57 +295,65 @@ function botAct(party, p, bot, now) {
   if (p.ult >= u.max) {
     let use = true;
     if (u.type === 'convert') use = party.bullets.length >= 25;
-    else if (u.type === 'rally') use = party3.some((t) => t.state === 'respawning' || (t.state === 'alive' && t.hp <= t.maxHp - 3));
-    else if (u.type === 'fortress') use = scared || party.bullets.length >= 40;
+    else if (u.type === 'rally')
+      use = all.some((t) => t.state === 'respawning' || t.state === 'down' || (t.state === 'alive' && t.hp <= t.maxHp - 3));
+    else if (u.type === 'fortress') use = scared || party.bullets.length >= 40 || party.hazards.length >= 3;
+    else if (u.type === 'timeStop') use = !!party.seal || party.bullets.length >= 30 || party.hazards.length >= 3;
     if (use) G.skill(party, p.id, 'r', ang, now);
   }
 }
 
-function runGame(jobIds, teacherId, level) {
+function runGame(jobIds, teacherId, diffId, level) {
   let now = 1e9;
-  const party = G.createParty('sim', teacherId, now);
+  const party = G.createParty('sim', teacherId, diffId, now);
   jobIds.forEach((j, i) => G.addPlayer(party, 'b' + i, 'bot' + i, j));
-  G.start(party, now);
+  const res = G.start(party, now);
+  if (res.error) return { error: res.error };
   const bots = jobIds.map(() => makeBot(level));
   const startAt = now;
+  let revives = 0;
 
   while (party.status === 'playing' && now - startAt < MAX_MS) {
     now += TICK_MS;
     let i = 0;
     for (const p of party.players.values()) botAct(party, p, bots[i++], now);
     G.update(party, now, DT);
+    for (const e of party.events) if (e[0] === 'rv') revives++;
     party.events = [];
   }
 
   const ps = [...party.players.values()];
-  const livesLost = ps.reduce((s, p) => s + (G.C.MAX_LIVES - p.lives), 0);
+  const livesLost = ps.reduce((s, p) => s + (C.MAX_LIVES - p.lives), 0) / ps.length;
   return {
     won: party.status === 'won',
     time: (now - startAt) / 1000,
     livesLost,
-    score: party.score,
+    revives,
+    phase: party.boss.phase,
+    progress: 1 - party.boss.hp / party.boss.maxHp,
     rank: G.rankOf(G.rankValue(party)),
   };
 }
 
-function runMany(jobIds, teacherIds, level, n) {
+function runMany(jobPick, teacherIds, diffId, level, n) {
   let wins = 0;
   let winTime = 0;
   let lives = 0;
+  let revives = 0;
+  let progress = 0;
   for (let i = 0; i < n; i++) {
     const t = teacherIds[i % teacherIds.length];
-    const r = runGame(jobIds, t, level);
+    const r = runGame(jobPick(i), t, diffId, level);
+    if (r.error) return { error: r.error };
     if (r.won) {
       wins++;
       winTime += r.time;
     }
     lives += r.livesLost;
+    revives += r.revives;
+    progress += r.progress;
   }
-  return {
-    win: wins / n,
-    time: wins ? winTime / wins : 0,
-    lives: lives / n,
-  };
+  return { win: wins / n, time: wins ? winTime / wins : 0, lives: lives / n, revives: revives / n, progress: progress / n };
 }
 
 // ---------- CLI ----------
@@ -191,23 +362,14 @@ function arg(name, def) {
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : def;
 }
 
-function combos(arr, k, from = 0, cur = [], out = []) {
-  if (cur.length === k) {
-    out.push(cur.slice());
-    return out;
-  }
-  for (let i = from; i < arr.length; i++) {
-    cur.push(arr[i]);
-    combos(arr, k, i + 1, cur, out);
-    cur.pop();
-  }
-  return out;
-}
-
+const allJobs = G.JOBS.map((j) => j.id);
+const randomJobs = (k) => () => Array.from({ length: k }, () => allJobs[Math.floor(Math.random() * allJobs.length)]);
 const name = (id) => G.jobOf(id).name;
 const pct = (v) => `${Math.round(v * 100)}%`.padStart(4);
 const row = (label, r) =>
-  `${label.padEnd(28)} 승률 ${pct(r.win)}   클리어 ${r.time ? r.time.toFixed(0).padStart(3) + '초' : '  -  '}   잃은 목숨 ${r.lives.toFixed(1)}`;
+  r.error
+    ? `${label.padEnd(26)} ${r.error}`
+    : `${label.padEnd(26)} 승률 ${pct(r.win)}  클리어 ${r.time ? r.time.toFixed(0).padStart(3) + '초' : '  -  '}  평균 진행 ${pct(r.progress)}  1인당 잃은 목숨 ${r.lives.toFixed(1)}  부활 ${r.revives.toFixed(1)}`;
 
 if (require.main === module) {
   const level = arg('level', 'casual');
@@ -215,7 +377,7 @@ if (require.main === module) {
     console.error('level 은 casual / mid / pro');
     process.exit(1);
   }
-  const n = Number(arg('n', 100));
+  const n = Number(arg('n', 40));
   const teacherArg = arg('teacher', '');
   const teacherIds = teacherArg ? teacherArg.split(',') : G.TEACHERS.map((t) => t.id);
   for (const t of teacherIds) {
@@ -224,19 +386,27 @@ if (require.main === module) {
       process.exit(1);
     }
   }
-  const allJobs = G.JOBS.map((j) => j.id);
+  const diffArg = arg('diff', '');
+  const size = Number(arg('size', 0));
   const jobsArg = arg('jobs', '');
-  const matrix = Number(arg('matrix', 0));
-
-  console.log(`[${level}] 선생님: ${teacherIds.join(', ')} / ${n}판씩`);
 
   if (jobsArg) {
     const ids = jobsArg.split(',');
-    console.log(row(ids.map(name).join(' + '), runMany(ids, teacherIds, level, n)));
-  } else if (matrix > 1) {
-    for (const c of combos(allJobs, matrix)) console.log(row(c.map(name).join(' + '), runMany(c, teacherIds, level, n)));
+    const d = diffArg || 'quiz';
+    console.log(`[${level}] ${G.diffOf(d).name} / ${n}판`);
+    console.log(row(ids.map(name).join(' + '), runMany(() => ids, teacherIds, d, level, n)));
+  } else if (diffArg && size === 1) {
+    console.log(`[${level}] ${G.diffOf(diffArg).name} 솔로 / ${n}판씩`);
+    for (const j of allJobs) console.log(row(name(j), runMany(() => [j], teacherIds, diffArg, level, n)));
+  } else if (diffArg) {
+    const k = size || 3;
+    console.log(`[${level}] ${G.diffOf(diffArg).name} ${k}인 (직업 랜덤) / ${n}판`);
+    console.log(row(`${k}인 파티`, runMany(randomJobs(k), teacherIds, diffArg, level, n)));
   } else {
-    for (const j of allJobs) console.log(row(name(j), runMany([j], teacherIds, level, n)));
+    console.log(`[${level}] 난이도별 요약 (직업 랜덤) / ${n}판씩`);
+    const plan = { quiz: [1, 3], mid: [2, 3, 4], final: [3, 4, 6] };
+    for (const d of G.DIFFS)
+      for (const k of plan[d.id] || [3]) console.log(row(`${d.name} ${k}인`, runMany(randomJobs(k), teacherIds, d.id, level, n)));
   }
 }
 

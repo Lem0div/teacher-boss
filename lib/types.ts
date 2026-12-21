@@ -1,10 +1,20 @@
 // 서버(game.js)가 보내주는 데이터 모양
-export type Teacher = { id: string; name: string; subject: string; color: string; hp: number; desc: string };
-export type Skill = { name: string; cd: number; type?: string };
+export type Teacher = {
+  id: string;
+  name: string;
+  subject: string;
+  color: string;
+  hp: number;
+  speed: number;
+  desc: string;
+  phases: string[];
+};
+export type Skill = { name: string; cd: number; type?: string; dmg?: number; count?: number };
 export type Job = {
   id: string;
   name: string;
-  icon: string;
+  role: string;
+  level: number;
   color: string;
   hp: number;
   move: number;
@@ -13,6 +23,15 @@ export type Job = {
   q: Skill;
   e: Skill;
   ult: { name: string; desc: string; type: string; max: number };
+};
+export type Diff = {
+  id: string;
+  name: string;
+  tag: string;
+  desc: string;
+  phases: number;
+  coop: boolean;
+  minPlayers: number;
 };
 export type Config = {
   W: number;
@@ -23,7 +42,14 @@ export type Config = {
   MAX_PLAYERS: number;
   DASH_CD: number;
   BOSS_R: number;
+  REVIVE_R: number;
+  PAD_R: number;
+  DOWN_MS: number;
+  SEAL_LIMIT: number;
 };
-export type Meta = { teachers: Teacher[]; jobs: Job[]; config: Config };
+export type Meta = { teachers: Teacher[]; jobs: Job[]; diffs: Diff[]; config: Config };
 
 export const sec = (ms: number) => `${+(ms / 1000).toFixed(1)}초`;
+
+// 난이도 색
+export const DIFF_COLOR: Record<string, string> = { quiz: '#3dbf6e', mid: '#f59f2a', final: '#e8475f' };

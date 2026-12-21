@@ -1,14 +1,15 @@
 import './globals.css';
-import { Jua } from 'next/font/google';
+import { Gowun_Dodum, Jua } from 'next/font/google';
 
-// 둥글고 귀여운 한글 게임 폰트. 캔버스에서도 같은 폰트를 쓴다 (--font-game)
-const jua = Jua({ weight: '400', subsets: ['latin'], variable: '--font-game', display: 'swap', preload: false });
+// 제목·숫자·캔버스 글씨: 주아(둥글둥글 카툰체) / 본문: 고운돋움 (둘 다 SIL OFL, 빌드할 때 받아서 같이 배포됨)
+const jua = Jua({ weight: '400', subsets: ['latin'], variable: '--font-title', display: 'swap', preload: false });
+const gowun = Gowun_Dodum({ weight: '400', subsets: ['latin'], variable: '--font-body', display: 'swap', preload: false });
 
 export const metadata = { title: '선생님 보스전' };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ko" className={jua.variable}>
+    <html lang="ko" className={`${jua.variable} ${gowun.variable}`}>
       <body>{children}</body>
     </html>
   );

@@ -24,8 +24,12 @@ app.prepare().then(() => {
     [...parties.values()].map((p) => ({
       id: p.id,
       teacherName: p.teacher.name,
+      teacherId: p.teacher.id,
       color: p.teacher.color,
+      diff: p.diff.id,
+      diffName: p.diff.name,
       count: p.players.size,
+      max: G.C.MAX_PLAYERS,
       status: p.status,
     }));
 
@@ -39,6 +43,7 @@ app.prepare().then(() => {
   const meta = () => ({
     teachers: G.TEACHERS.map(G.publicTeacher),
     jobs: G.JOBS.map(G.publicJob),
+    diffs: G.DIFFS.map(G.publicDiff),
     config: G.clientConfig(),
   });
 
@@ -92,9 +97,9 @@ app.prepare().then(() => {
     });
 
     // ---------- 파티 ----------
-    socket.on('createParty', ({ teacherId } = {}, cb) => {
+    socket.on('createParty', ({ teacherId, diff } = {}, cb) => {
       const id = makePartyId();
-      const party = G.createParty(id, teacherId, Date.now());
+      const party = G.createParty(id, teacherId, diff, Date.now());
       if (!party) return cb && cb({ error: '선생님을 골라줘' });
       parties.set(id, party);
       io.to('lobby').emit('parties', partiesList());
@@ -112,7 +117,7 @@ app.prepare().then(() => {
       socket.join(partyId);
       socket.data.partyId = partyId;
 
-      cb && cb({ ok: true, teacher: G.publicTeacher(party.teacher), ...meta() });
+      cb && cb({ ok: true, teacher: G.publicTeacher(party.teacher), diff: G.publicDiff(party.diff), ...meta() });
     });
 
     socket.on('partyInput', (input) => G.setInput(partyOf(socket), socket.id, input));
@@ -127,9 +132,11 @@ app.prepare().then(() => {
       if (party && (key === 'q' || key === 'e' || key === 'r')) G.skill(party, socket.id, key, angle, Date.now());
     });
 
-    socket.on('startParty', () => {
+    socket.on('startParty', (cb) => {
       const party = partyOf(socket);
-      if (party && party.hostId === socket.id && party.status === 'waiting') G.start(party, Date.now());
+      if (!party || party.hostId !== socket.id || party.status !== 'waiting') return;
+      const res = G.start(party, Date.now());
+      if (typeof cb === 'function') cb(res);
     });
 
     socket.on('restartParty', () => {
