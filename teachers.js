@@ -13,7 +13,7 @@
 //   sweep(보스에서 뻗은 레이저 arms 줄이 rot 속도로 dur초 동안 빙글 돌며 쓸기)
 //   pool(warn초 뒤 생겨서 life초 동안 남는 웅덩이, 밟으면 아픔)
 //   summon(부하 count마리 소환. kind: chase=쫓아옴(부딪히면 터짐) / bounce=벽에 튕겨 다님. 때려서 없앨 수 있음)
-//   slam 에 obj 를 넣으면 하늘에서 그 물건이 떨어지는 모양으로 보임 (book / ball / chalk)
+//   slam 에 obj 를 넣으면 하늘에서 그 물건이 떨어지는 모양으로 보임 (book / ball / globe). summon 의 look: note / num / abc / flask / compass / ball
 // 탄 모양 shape: 0 구슬, 1 쌀알(길쭉), 2 별, 3 큰 구슬, 4 마름모
 // 탄 색 color: 0 빨강, 1 노랑, 2 하늘, 3 보라, 4 초록, 5 주황, 6 하양, 7 분홍
 // dmg: 1발 피해 (기본 1)
@@ -51,9 +51,9 @@ module.exports = [
         actions: [
           { type: 'burst', rings: 2, n: 14, interval: 0.3, rot: 0.2, speed: 150, r: 6, shape: 0, color: 0, cd: 2.4 },
           { type: 'quiz', name: '정답은 두 개', safe: 2, r: 95, warn: 2.8, dmg: 2, cd: 3.0 },
-          { type: 'slam', name: '국어사전 비', obj: 'book', r: 56, warn: 1.2, dmg: 2, extra: 3, cd: 2.6 },
+          { type: 'slam', name: '국어사전 비', obj: 'book', r: 56, warn: 1.3, dmg: 1, extra: 3, cd: 2.6 },
           { type: 'summon', name: '받아쓰기 공책', kind: 'chase', look: 'note', count: 3, hp: 35, speed: 95, life: 8, r: 12, dmg: 1, cd: 2.6 },
-          { type: 'homing', name: '잔소리 따라쟁이', count: 4, speed: 105, turn: 1.6, life: 2.4, r: 8, shape: 3, color: 0, cd: 2.2 },
+          { type: 'homing', name: '잔소리 따라쟁이', count: 3, speed: 105, turn: 1.6, life: 2.4, r: 8, shape: 3, color: 0, cd: 2.2 },
         ],
       },
     ],
@@ -117,7 +117,7 @@ module.exports = [
         actions: [
           { type: 'ring', n: 14, speed: 140, r: 6, shape: 0, color: 5, cd: 1.8 },
           { type: 'charge', name: '왕복 탐험', count: 2, warn: 1.0, speed: 680, dmg: 1, cd: 2.8 },
-          { type: 'slam', name: '지구본 굴러가요', obj: 'ball', r: 52, warn: 1.3, dmg: 1, extra: 2, cd: 2.4 },
+          { type: 'slam', name: '지구본 쿵!', obj: 'globe', r: 52, warn: 1.3, dmg: 1, extra: 2, cd: 2.4 },
           { type: 'pool', name: '바다 웅덩이', count: 2, r: 50, warn: 1.2, life: 4, dmg: 1, cd: 2.4 },
         ],
       },
@@ -126,8 +126,8 @@ module.exports = [
         actions: [
           { type: 'charge', name: '왕복 탐험', count: 3, warn: 0.95, speed: 700, dmg: 1, cd: 3.0 },
           { type: 'spiral', count: 30, arms: 3, speed: 150, r: 5, shape: 0, color: 5, interval: 0.1, step: 0.33, cd: 3.0 },
-          { type: 'slam', name: '지구본 굴러가요', obj: 'ball', r: 52, warn: 1.2, dmg: 2, extra: 3, cd: 2.4 },
-          { type: 'summon', name: '나침반 바늘', kind: 'bounce', look: 'ball', count: 2, hp: 35, speed: 150, life: 7, r: 12, dmg: 1, cd: 2.4 },
+          { type: 'slam', name: '지구본 쿵!', obj: 'globe', r: 52, warn: 1.2, dmg: 2, extra: 3, cd: 2.4 },
+          { type: 'summon', name: '빙글빙글 나침반', kind: 'bounce', look: 'compass', count: 2, hp: 35, speed: 150, life: 7, r: 12, dmg: 1, cd: 2.4 },
         ],
       },
     ],
@@ -164,7 +164,7 @@ module.exports = [
           { type: 'jump', name: '연속 점프', count: 2, r: 85, warn: 1.2, dmg: 2, n: 12, speed: 180, cd: 3.0 },
           { type: 'shockwave', name: '폭발 파동', speed: 175, thick: 18, dmg: 1, gaps: 3, warn: 1.0, count: 1, gap: 0.8, cd: 2.6 },
           { type: 'pool', name: '부글부글 용액', count: 3, r: 50, warn: 1.1, life: 4, dmg: 1, cd: 2.4 },
-          { type: 'summon', name: '플라스크 친구', kind: 'chase', look: 'note', count: 2, hp: 35, speed: 90, life: 8, r: 12, dmg: 1, cd: 2.6 },
+          { type: 'summon', name: '플라스크 친구', kind: 'chase', look: 'flask', count: 2, hp: 35, speed: 90, life: 8, r: 12, dmg: 1, cd: 2.6 },
         ],
       },
     ],
@@ -183,7 +183,7 @@ module.exports = [
         actions: [
           { type: 'ring', n: 12, speed: 135, r: 6, shape: 2, color: 3, cd: 1.8 },
           { type: 'fan', n: 7, speed: 190, spread: 0.3, r: 6, shape: 1, color: 7, cd: 1.7 },
-          { type: 'summon', name: '알파벳 친구들', kind: 'bounce', look: 'num', count: 2, hp: 30, speed: 120, life: 7, r: 11, dmg: 1, cd: 2.4 },
+          { type: 'summon', name: '알파벳 친구들', kind: 'bounce', look: 'abc', count: 2, hp: 30, speed: 120, life: 7, r: 11, dmg: 1, cd: 2.4 },
         ],
       },
       {

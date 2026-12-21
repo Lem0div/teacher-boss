@@ -1032,8 +1032,8 @@ export function drawMinion(ctx: Ctx, look: string, x: number, y: number, r: numb
     ctx.moveTo(r * 0.85, -4.5);
     ctx.lineTo(r * 0.5, -3);
     path(ctx, null, 1.6);
-  } else if (look === 'num') {
-    const d = String((id * 7) % 10);
+  } else if (look === 'num' || look === 'abc') {
+    const d = look === 'abc' ? 'ABCDEFGHKR'[(id * 7) % 10] : String((id * 7) % 10);
     const col = DIGIT_COLORS[id % DIGIT_COLORS.length];
     ctx.rotate(Math.sin(t * 5 + id) * 0.2);
     ctx.font = font(r * 2.6, 'title');
@@ -1049,6 +1049,46 @@ export function drawMinion(ctx: Ctx, look: string, x: number, y: number, r: numb
     ctx.fillText(d, 0, 2);
     circle(ctx, -3, -2, 1.6, '#ffffff', 1.2);
     circle(ctx, 3, -2, 1.6, '#ffffff', 1.2);
+  } else if (look === 'flask') {
+    // 플라스크 (출렁이는 초록 용액)
+    ctx.rotate(Math.sin(t * 7 + id) * 0.22);
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.32, -r * 1.1);
+    ctx.lineTo(-r * 0.32, -r * 0.3);
+    ctx.lineTo(-r, r * 0.8);
+    ctx.quadraticCurveTo(-r, r, -r * 0.8, r);
+    ctx.lineTo(r * 0.8, r);
+    ctx.quadraticCurveTo(r, r, r, r * 0.8);
+    ctx.lineTo(r * 0.32, -r * 0.3);
+    ctx.lineTo(r * 0.32, -r * 1.1);
+    ctx.closePath();
+    path(ctx, '#ffffff', 2.4);
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.62, r * 0.1);
+    ctx.lineTo(r * 0.62, r * 0.1);
+    ctx.lineTo(r * 0.92, r * 0.85);
+    ctx.lineTo(-r * 0.92, r * 0.85);
+    ctx.closePath();
+    path(ctx, '#6fdc8c', 0, null);
+    rrect(ctx, -r * 0.48, -r * 1.25, r * 0.96, r * 0.28, 2, '#ffffff', 2);
+    circle(ctx, -r * 0.3, r * 0.45, 1.8, INK, 0, null);
+    circle(ctx, r * 0.3, r * 0.45, 1.8, INK, 0, null);
+  } else if (look === 'compass') {
+    circle(ctx, 0, 0, r, '#ffd84d', 2.4);
+    circle(ctx, 0, 0, r * 0.72, '#fffdf7', 1.8);
+    ctx.rotate(t * 4 + id);
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.62);
+    ctx.lineTo(r * 0.22, 0);
+    ctx.lineTo(-r * 0.22, 0);
+    ctx.closePath();
+    path(ctx, '#ff5a4d', 1.4);
+    ctx.beginPath();
+    ctx.moveTo(0, r * 0.62);
+    ctx.lineTo(r * 0.22, 0);
+    ctx.lineTo(-r * 0.22, 0);
+    ctx.closePath();
+    path(ctx, '#4c9bff', 1.4);
   } else {
     // 공 (피구공)
     ctx.rotate(t * 6 + id);
@@ -1085,7 +1125,16 @@ export function drawDrop(ctx: Ctx, obj: string, x: number, y: number, s: number,
   ctx.translate(x, y);
   ctx.rotate(rot);
   ctx.lineJoin = 'round';
-  if (obj === 'ball') {
+  if (obj === 'globe') {
+    // 지구본
+    circle(ctx, 0, 0, s, '#5ab8ff', 3);
+    ellipse(ctx, -s * 0.35, -s * 0.3, s * 0.38, s * 0.28, 0.4, '#6fdc8c', 1.8);
+    ellipse(ctx, s * 0.35, s * 0.2, s * 0.34, s * 0.42, -0.3, '#6fdc8c', 1.8);
+    ellipse(ctx, -s * 0.3, s * 0.55, s * 0.24, s * 0.14, 0, '#6fdc8c', 1.6);
+    ctx.beginPath();
+    ctx.arc(0, 0, s * 1.25, -Math.PI * 0.45, Math.PI * 0.45);
+    path(ctx, null, 3, '#c9853f');
+  } else if (obj === 'ball') {
     circle(ctx, 0, 0, s, '#ff8a2a', 3);
     ctx.beginPath();
     ctx.moveTo(-s, 0);

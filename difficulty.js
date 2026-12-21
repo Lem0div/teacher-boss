@@ -13,7 +13,7 @@
 //   spreadDmg: "흩어져!" 원이 겹쳤을 때 받는 피해
 //   score    : 점수 배율
 module.exports = [
-  { id: 'quiz', name: '쪽지시험', tag: 'EASY', desc: '2페이즈 · 처음이라면 여기부터 (등급은 최대 B)', phases: 2, hp: 0.9, cd: 0.74, bullet: 1.0, dens: 0.85, warn: 1.15, coop: true, minPlayers: 1, mech: [18, 24], share: 2, spreadDmg: 1, score: 1, maxRank: 0.79 },
-  { id: 'mid', name: '중간고사', tag: 'NORMAL', desc: '2페이즈 · 친구랑 하면 협동 기믹 등장', phases: 2, hp: 1.1, cd: 0.58, bullet: 1.12, dens: 1.0, warn: 1.0, coop: true, minPlayers: 1, mech: [15, 20], share: 3, spreadDmg: 1, score: 1.6, maxRank: 1 },
-  { id: 'final', name: '기말고사', tag: 'HARD', desc: '3페이즈 · 친구랑 하면 협동 기믹이 더 자주', phases: 3, hp: 1.25, cd: 0.48, bullet: 1.2, dens: 1.1, warn: 0.9, coop: true, minPlayers: 1, mech: [12, 16], share: 4, spreadDmg: 2, score: 2.5, maxRank: 1 },
+  { id: 'quiz', name: '쪽지시험', tag: 'EASY', desc: '2페이즈 · 처음이라면 여기부터 (등급은 최대 B)', phases: 2, hp: 0.75, cd: 1.1, bullet: 0.82, dens: 0.7, warn: 1.4, coop: true, minPlayers: 1, mech: [18, 24], share: 2, spreadDmg: 1, score: 1, maxRank: 0.79 },
+  { id: 'mid', name: '중간고사', tag: 'NORMAL', desc: '2페이즈 · 친구랑 하면 협동 기믹 등장', phases: 2, hp: 0.9, cd: 0.85, bullet: 0.92, dens: 0.8, warn: 1.25, coop: true, minPlayers: 1, mech: [15, 20], share: 3, spreadDmg: 1, score: 1.6, maxRank: 1 },
+  { id: 'final', name: '기말고사', tag: 'HARD', desc: '3페이즈 · 친구랑 하면 협동 기믹이 더 자주', phases: 3, hp: 1.05, cd: 0.68, bullet: 1.0, dens: 0.9, warn: 1.1, coop: true, minPlayers: 1, mech: [12, 16], share: 4, spreadDmg: 2, score: 2.5, maxRank: 1 },
 ];

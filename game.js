@@ -13,7 +13,8 @@ const C = {
   HIT_R: 6, // 피격 판정은 몸통(10px)보다 작게
   MAX_LIVES: 3,
   RESPAWN_MS: 3000,
-  HIT_INV_MS: 700,
+  HIT_INV_MS: 1200, // 맞은 뒤 무적 (연속으로 맞지 않게)
+  PHASE_HEAL: 3, // 페이즈가 바뀌면 살아있는 사람 체력 회복
   RESPAWN_INV_MS: 2000,
   MAX_PLAYERS: 6,
 
@@ -27,8 +28,8 @@ const C = {
   // 보스
   BOSS_R: 40,
   BOSS_HP_UNIT: 10,
-  BOSS_HP_PER_EXTRA: 0.75, // 인원 1명 늘 때마다 체력 +75%
-  BOSS_RATE_PER_EXTRA: 0.15, // 인원 1명 늘 때마다 행동 빈도 +15%
+  BOSS_HP_PER_EXTRA: 0.65, // 인원 1명 늘 때마다 체력 +65%
+  BOSS_RATE_PER_EXTRA: 0.08, // 인원 1명 늘 때마다 행동 빈도 +8%
   BOSS_RATE_MAX: 1.75,
   BOSS_SPEED: 115, // 기본 이동 속도 (선생님 speed 가 곱해짐)
   CONTACT_DMG: 1, // 보스 몸에 닿으면
@@ -50,7 +51,7 @@ const C = {
   MECH_WARN: 3.2,
   RING_GAP: 1.0, // 충격파 빈틈 크기(라디안)
   MINION_MAX: 24, // 부하 최대 수
-  MINION_HP_PER_EXTRA: 0.4, // 인원 1명당 부하 체력 +50%
+  MINION_HP_PER_EXTRA: 0.4, // 인원 1명당 부하 체력 +40%
 
   EMPTY_PARTY_MS: 60000, // 아무도 안 들어온 파티는 60초 뒤 삭제
 };
@@ -593,6 +594,12 @@ function enterPhase(party) {
   b.cd = C.TRANS_S + 0.6;
   b.mechAt = Math.max(b.mechAt, party.bt + C.TRANS_S + 9);
   const ph = party.teacher.phases[Math.min(b.phase, party.teacher.phases.length - 1)];
+  for (const p of alivePlayers(party)) {
+    const amt = Math.min(C.PHASE_HEAL, p.maxHp - p.hp);
+    if (amt <= 0) continue;
+    p.hp += amt;
+    party.events.push(['hl', p.id, Math.round(p.x), Math.round(p.y), amt]);
+  }
   party.events.push(['phase', b.phase, ph ? ph.name : '']);
 }
 

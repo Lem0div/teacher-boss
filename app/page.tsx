@@ -197,7 +197,7 @@ function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs:
             <b>탄막</b>: 동글동글 잉크 방울, 쌀알, 별, 마름모. 큰 탄은 더 아파.
           </p>
           <p>
-            <b>낙하</b>: 바닥에 <span style={{ color: '#e8475f' }}>빨간 원</span>이 차오르면 하늘에서 사전·농구공이 떨어져. 원 밖으로!
+            <b>낙하</b>: 바닥에 <span style={{ color: '#e8475f' }}>빨간 원</span>이 차오르면 하늘에서 사전·지구본이 떨어져. 원 밖으로!
           </p>
           <p>
             <b>레이저</b>: 줄이 그어지면 곧 발사. 선생님한테서 뻗은 레이저가 <b>빙글 돌며</b> 쓸고 지나가기도 해.
@@ -209,7 +209,7 @@ function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs:
             <b>돌진 · 점프</b>: 화살표/그림자가 보이면 그 길과 착지 지점에서 벗어나. 선생님 몸에 닿아도 아파.
           </p>
           <p>
-            <b>웅덩이 · 부하</b>: 빨간 잉크 웅덩이는 한동안 남아 있어. 쫓아오는 공책, 튕겨 다니는 숫자·피구공은 쏴서 없앨 수 있어.
+            <b>웅덩이 · 부하</b>: 빨간 잉크 웅덩이는 한동안 남아 있어. 쫓아오는 공책, 튕겨 다니는 숫자·알파벳은 쏴서 없앨 수 있어.
           </p>
           <p>
             <b>퀴즈</b>: <span style={{ color: '#3dbf6e' }}>초록 정답 구역</span> 밖은 전부 터져. 빨리 들어가!
@@ -269,7 +269,7 @@ function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs:
             <b>점수</b> = 선생님에게 준 데미지 × 시험 배율. 이기면 <b>남은 체력 보너스</b>가 붙어.
           </p>
           <p>
-            <b>등급</b>은 <b>E에서 시작</b>해서 선생님을 깎을수록 <b>A 쪽으로</b> 올라가. 파티가 많이 맞을수록 올라갈 수 있는 최대 등급이 낮아져.
+            <b>등급</b>은 <b>E에서 시작</b>해서 선생님을 깎을수록 올라가. <b>이기면 최소 B</b>, 체력을 많이 남기고 이기면 <b>A</b>! (쪽지시험은 최대 B, 지면 최대 C)
           </p>
           <div style={{ textAlign: 'center', fontFamily: 'var(--title)', fontSize: 30 }}>
             <span style={{ color: '#e8475f' }}>E</span> → <span style={{ color: '#ff9f1c' }}>D</span> → <span style={{ color: '#e0b400' }}>C</span> →{' '}
@@ -423,7 +423,7 @@ export default function LobbyPage() {
         for (let i = 0; i < 60; i++) ctx.fillRect((i * 137) % W, (i * 53) % 128, 3, 3);
         ctx.fillStyle = INK;
         ctx.fillRect(0, 126, W, 3);
-        txt(ctx, '이번 학기 보스', 80, 30, 16, INK, 'left', '', 'title');
+        txt(ctx, '이번 학기 보스', 60, 30, 16, INK, 'left', '', 'title');
         const ts = teachersRef.current;
         ts.forEach((tc, i) => {
           const x = W / 2 + 60 + (i - (ts.length - 1) / 2) * Math.min(170, (W - 200) / ts.length);
