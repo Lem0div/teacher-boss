@@ -48,7 +48,7 @@ const C = {
   SHARE_R: 72, // 모여!
   SPREAD_R: 70, // 흩어져!
   MECH_WARN: 3.2,
-  RING_GAP: 0.7, // 충격파 빈틈 크기(라디안)
+  RING_GAP: 1.0, // 충격파 빈틈 크기(라디안)
   MINION_MAX: 24, // 부하 최대 수
   MINION_HP_PER_EXTRA: 0.4, // 인원 1명당 부하 체력 +50%
 
@@ -141,8 +141,9 @@ function healthRatio(party) {
 function rankValue(party) {
   const b = party.boss;
   if (!b) return 0;
-  const progress = party.status === 'won' ? 1 : clamp(1 - b.hp / b.maxHp, 0, 1);
-  return progress * healthRatio(party);
+  // 이기면 B 이상(남은 체력 많으면 A), 지면 진행도에 따라 최대 C
+  const v = party.status === 'won' ? 0.6 + 0.27 * healthRatio(party) : clamp(1 - b.hp / b.maxHp, 0, 1) * 0.58;
+  return Math.min(v, party.diff.maxRank ?? 1);
 }
 
 const rankOf = (r) => (r >= 0.8 ? 'A' : r >= 0.6 ? 'B' : r >= 0.4 ? 'C' : r >= 0.2 ? 'D' : 'E');
@@ -271,6 +272,7 @@ function shouldDelete(party, now) {
 
 function start(party, now) {
   const n = party.players.size;
+  party.coop = party.diff.coop && n >= 2; // 협동 기믹은 2명 이상일 때만
   if (n < party.diff.minPlayers) return { error: `${party.diff.name}은(는) ${party.diff.minPlayers}명 이상부터 시작할 수 있어` };
   resetToWaiting(party);
   const maxHp = bossMaxHp(party.teacher, n, party.diff);
@@ -298,7 +300,7 @@ function start(party, now) {
     stun: 0,
     shield: false,
     air: 0,
-    mechAt: party.diff.coop ? rand(party.diff.mech[0], party.diff.mech[1]) * 0.6 : Infinity,
+    mechAt: party.coop ? rand(party.diff.mech[0], party.diff.mech[1]) * 0.6 : Infinity,
     mechIdx: 0,
   };
   return { ok: true };
@@ -586,7 +588,7 @@ function enterPhase(party) {
   b.air = 0;
   b.stun = 0;
   b.trans = party.bt + C.TRANS_S;
-  b.sealPending = party.diff.coop;
+  b.sealPending = party.coop;
   b.bag = [];
   b.cd = C.TRANS_S + 0.6;
   b.mechAt = Math.max(b.mechAt, party.bt + C.TRANS_S + 9);
@@ -1313,7 +1315,7 @@ function killCheck(party, p, now) {
   p.dashLeft = 0;
   p.beamUntil = 0;
   // 협동 난이도: 살아있는 동료가 있으면 바로 죽지 않고 쓰러짐 → 동료가 옆에 서서 살려줄 수 있음
-  if (party.diff.coop && alivePlayers(party).some((t) => t !== p)) {
+  if (party.coop && alivePlayers(party).some((t) => t !== p)) {
     p.state = 'down';
     p.downUntil = now + C.DOWN_MS;
     p.revive = 0;
@@ -1439,7 +1441,7 @@ function update(party, now, dt) {
           b.cd = (a.cd * party.diff.cd * (b.shield ? 1.7 : 1)) / fireRate(party.players.size);
         } else b.cd = 0.3;
       }
-      if (party.diff.coop && bt >= b.mechAt && !b.shield && !hasHazard(party, ['quiz', 'share', 'spread'])) {
+      if (party.coop && bt >= b.mechAt && !b.shield && !hasHazard(party, ['quiz', 'share', 'spread'])) {
         startMech(party);
         b.mechAt = bt + rand(party.diff.mech[0], party.diff.mech[1]);
       }
@@ -1576,7 +1578,12 @@ function nextAction(party) {
     if (mech && AOE.has(a.type)) continue;
     if (b.shield && AOE.has(a.type)) continue;
     b.last = i;
-    return a;
+    // 난이도별 탄 개수 줄이기
+    const k = party.diff.dens ?? 1;
+    if (k === 1) return a;
+    const t = { ...a };
+    for (const f of ['n', 'count', 'rings']) if (typeof t[f] === 'number' && !AOE.has(a.type) && a.type !== 'homing') t[f] = Math.max(f === 'rings' ? 1 : 3, Math.round(t[f] * k));
+    return t;
   }
   return null;
 }
@@ -1670,6 +1677,7 @@ function snapshot(party, now) {
     status: party.status,
     hostId: party.hostId,
     diff: party.diff.id,
+    coop: !!party.coop,
     score: party.score,
     bonus: party.bonus,
     rank: rankOf(rankValue(party)),

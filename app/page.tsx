@@ -229,12 +229,12 @@ function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs:
               <p>{d.desc}</p>
             </div>
           ))}
-          <p className="muted">중간고사부터는 혼자서 못 깨. 친구랑 협동 기믹을 맞춰야 해.</p>
+          <p className="muted">혼자서도 다 할 수 있어! 친구랑 같이 하면 협동 기믹이 나와.</p>
         </>
       ),
     },
     {
-      title: '협동 기믹',
+      title: '협동 기믹 (2명 이상)',
       content: (
         <div className="mech-grid">
           <div className="mech" style={cssVar('#f59f2a')}>
@@ -426,7 +426,7 @@ export default function LobbyPage() {
         txt(ctx, '이번 학기 보스', 80, 30, 16, INK, 'left', '', 'title');
         const ts = teachersRef.current;
         ts.forEach((tc, i) => {
-          const x = W / 2 + 40 + (i - (ts.length - 1) / 2) * 170;
+          const x = W / 2 + 60 + (i - (ts.length - 1) / 2) * Math.min(170, (W - 200) / ts.length);
           const rot = (i % 2 ? 1 : -1) * 0.05;
           ctx.save();
           ctx.translate(x, 62);
@@ -564,9 +564,11 @@ export default function LobbyPage() {
         <div className="title-screen">
           <div className="title-box">
             <div className="title-bosses">
+              <BossSprite id="social" color="#f59f2a" scale={0.8} />
               <BossSprite id="korean" color="#ff6b8a" scale={0.95} />
               <BossSprite id="math" color="#4c9bff" scale={1.2} mood={1} />
-              <BossSprite id="pe" color="#3dbf6e" scale={0.95} />
+              <BossSprite id="science" color="#3dbf6e" scale={0.95} />
+              <BossSprite id="english" color="#9b6bff" scale={0.8} />
             </div>
             <h1 className="logo-big">
               {[...title].map((ch, i) => (
@@ -659,7 +661,7 @@ export default function LobbyPage() {
               <div className="teacher-grid">
                 {teachers.map((t) => (
                   <div key={t.id} className={`teacher-card${selected === t.id ? ' on' : ''}`} style={cssVar(t.color)} onClick={() => pickTeacher(t.id)}>
-                    <BossSprite id={t.id} color={t.color} scale={0.72} mood={selected === t.id ? 1 : 0} />
+                    <BossSprite id={t.id} color={t.color} scale={0.6} mood={selected === t.id ? 1 : 0} />
                     <span className="nm">{t.name}</span>
                   </div>
                 ))}

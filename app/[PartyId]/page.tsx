@@ -2423,7 +2423,7 @@ export default function PartyPage() {
                     );
                   })}
                 </div>
-                {diff?.coop && (
+                {diff?.coop && players.length >= 2 && (
                   <div className="coop-mini">
                     <div className="mech" style={cssVar('#f59f2a')}>
                       <h4>모여!</h4>노란 원에 표시된 인원만큼

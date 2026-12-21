@@ -341,6 +341,7 @@ function runMany(jobPick, teacherIds, diffId, level, n) {
   let lives = 0;
   let revives = 0;
   let progress = 0;
+  const ranks = { A: 0, B: 0, C: 0, D: 0, E: 0 };
   for (let i = 0; i < n; i++) {
     const t = teacherIds[i % teacherIds.length];
     const r = runGame(jobPick(i), t, diffId, level);
@@ -352,8 +353,9 @@ function runMany(jobPick, teacherIds, diffId, level, n) {
     lives += r.livesLost;
     revives += r.revives;
     progress += r.progress;
+    ranks[r.rank] = (ranks[r.rank] || 0) + 1;
   }
-  return { win: wins / n, time: wins ? winTime / wins : 0, lives: lives / n, revives: revives / n, progress: progress / n };
+  return { ranks, win: wins / n, time: wins ? winTime / wins : 0, lives: lives / n, revives: revives / n, progress: progress / n };
 }
 
 // ---------- CLI ----------
@@ -369,7 +371,7 @@ const pct = (v) => `${Math.round(v * 100)}%`.padStart(4);
 const row = (label, r) =>
   r.error
     ? `${label.padEnd(26)} ${r.error}`
-    : `${label.padEnd(26)} 승률 ${pct(r.win)}  클리어 ${r.time ? r.time.toFixed(0).padStart(3) + '초' : '  -  '}  평균 진행 ${pct(r.progress)}  1인당 잃은 목숨 ${r.lives.toFixed(1)}  부활 ${r.revives.toFixed(1)}`;
+    : `${label.padEnd(26)} 승률 ${pct(r.win)}  클리어 ${r.time ? r.time.toFixed(0).padStart(3) + '초' : '  -  '}  평균 진행 ${pct(r.progress)}  1인당 잃은 목숨 ${r.lives.toFixed(1)}  부활 ${r.revives.toFixed(1)}  등급 ${Object.entries(r.ranks).filter(([, v]) => v).map(([k, v]) => k + v).join(' ')}`;
 
 if (require.main === module) {
   const level = arg('level', 'casual');
@@ -404,7 +406,7 @@ if (require.main === module) {
     console.log(row(`${k}인 파티`, runMany(randomJobs(k), teacherIds, diffArg, level, n)));
   } else {
     console.log(`[${level}] 난이도별 요약 (직업 랜덤) / ${n}판씩`);
-    const plan = { quiz: [1, 3], mid: [2, 3, 4], final: [3, 4, 6] };
+    const plan = { quiz: [1, 3], mid: [1, 2, 4], final: [1, 3, 6] };
     for (const d of G.DIFFS)
       for (const k of plan[d.id] || [3]) console.log(row(`${d.name} ${k}인`, runMany(randomJobs(k), teacherIds, d.id, level, n)));
   }
