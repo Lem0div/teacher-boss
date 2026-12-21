@@ -1,0 +1,93 @@
+// 이동 / 대시 계산. 서버(game.js)와 클라이언트(전투 화면 예측 이동)가 같은 파일을 사용한다.
+// 시간은 dt(초) 기준으로만 계산해서 서버 틱(30Hz)과 화면 프레임(60Hz)에서 같은 결과가 나온다.
+
+const W = 800;
+const H = 600;
+const PLAYER_R = 10;
+
+const BASE_SPEED = 220; // 최고 속도 (직업 이동 배율이 곱해짐)
+const ACCEL_TIME = 0.35; // 최고 속도까지 걸리는 시간(초)
+// 1차원 3차 베지어 (시작 0.3 → 0.3 → 1 → 1): 처음 느리게, 중간에 빨라지고, 끝에서 최고속도에 붙는다
+const BEZ = [0.3, 0.3, 1, 1];
+
+const DASH_DIST = 260;
+const DASH_TIME = 0.24;
+const DASH_SPEED = DASH_DIST / DASH_TIME;
+const DASH_CD = 2000; // ms
+const DASH_INV = 520; // ms (대시 무적, 피격 무적과 별도)
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+function bezier(t) {
+  const u = 1 - t;
+  return u * u * u * BEZ[0] + 3 * u * u * t * BEZ[1] + 3 * u * t * t * BEZ[2] + t * t * t * BEZ[3];
+}
+
+function speedFactor(moveT) {
+  if (moveT >= ACCEL_TIME) return 1;
+  return bezier(Math.max(0, moveT) / ACCEL_TIME);
+}
+
+function inputDir(input) {
+  const dx = (input && input.right ? 1 : 0) - (input && input.left ? 1 : 0);
+  const dy = (input && input.down ? 1 : 0) - (input && input.up ? 1 : 0);
+  if (!dx && !dy) return null;
+  const len = Math.hypot(dx, dy);
+  return { x: dx / len, y: dy / len };
+}
+
+// m: { x, y, moveT, dashLeft, dashDx, dashDy } 를 직접 바꾼다
+function step(m, input, dt, mul) {
+  const k = mul == null ? 1 : mul;
+
+  if (m.dashLeft > 0) {
+    const t = Math.min(dt, m.dashLeft);
+    m.x = clamp(m.x + m.dashDx * DASH_SPEED * t, PLAYER_R, W - PLAYER_R);
+    m.y = clamp(m.y + m.dashDy * DASH_SPEED * t, PLAYER_R, H - PLAYER_R);
+    m.dashLeft -= t;
+    if (m.dashLeft <= 0) {
+      m.dashLeft = 0;
+      m.moveT = ACCEL_TIME; // 대시 직후에는 최고 속도로 이어서 이동
+    }
+    return;
+  }
+
+  const d = inputDir(input);
+  if (!d) {
+    m.moveT = 0; // 관성 없이 즉시 정지
+    return;
+  }
+
+  // dt 구간의 중간 시점 속도로 적분 (프레임 속도가 달라도 거의 같은 거리)
+  const sp = BASE_SPEED * k * speedFactor((m.moveT || 0) + dt / 2);
+  m.moveT = (m.moveT || 0) + dt;
+  m.x = clamp(m.x + d.x * sp * dt, PLAYER_R, W - PLAYER_R);
+  m.y = clamp(m.y + d.y * sp * dt, PLAYER_R, H - PLAYER_R);
+}
+
+// 입력 방향으로 대시 시작. 방향키를 안 누르고 있으면 false
+function startDash(m, input) {
+  const d = inputDir(input);
+  if (!d) return false;
+  m.dashDx = d.x;
+  m.dashDy = d.y;
+  m.dashLeft = DASH_TIME;
+  return true;
+}
+
+module.exports = {
+  W,
+  H,
+  PLAYER_R,
+  BASE_SPEED,
+  ACCEL_TIME,
+  DASH_DIST,
+  DASH_TIME,
+  DASH_SPEED,
+  DASH_CD,
+  DASH_INV,
+  speedFactor,
+  inputDir,
+  step,
+  startDash,
+};

@@ -4,20 +4,26 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
+import Movement from '@/shared/movement';
 
 type PPlayer = {
   id: string;
   name: string;
   color: string;
+  job: string;
   x: number;
   y: number;
   hp: number;
+  maxHp: number;
   lives: number;
   state: 'alive' | 'respawning' | 'out';
   inv: boolean;
-  cd1: number;
-  cd2: number;
+  dinv: boolean;
+  dashing: boolean;
+  cdQ: number;
+  cdE: number;
   dash: number;
+  rapid: number;
   ult: number;
   respawn: number;
   dealt: number;
@@ -29,41 +35,46 @@ type PartyState = {
   score: number;
   bonus: number;
   rank: string;
+  time: number;
   freeze: number;
   wave: [number, number, number] | null;
   players: PPlayer[];
   boss: { x: number; y: number; hp: number; maxHp: number } | null;
-  bullets: [number, number, number, number, number][];
+  bullets: [number, number, number, number, number, number][];
   shots: [number, number, number, number, number, number][];
   ev: GameEvent[];
 };
 type Teacher = { id: string; name: string; color: string };
+type Skill = { name: string; cd: number; type?: string };
+type Job = { id: string; name: string; color: string; hp: number; move: number; basic: Skill; q: Skill; e: Skill; ult: { name: string } };
+type Config = { W: number; H: number; ULT_MAX: number; DASH_CD: number; MAX_PLAYERS: number; TIME_STOP_MS: number; BOSS_R: number };
+type JoinRes = { ok?: boolean; error?: string; teacher?: Teacher; jobs?: Job[]; config?: Config };
 type Result = {
   won: boolean;
   score: number;
   bonus: number;
   rank: string;
+  time: number;
   bossLeft: number;
-  players: { name: string; color: string; dealt: number }[];
+  players: { name: string; color: string; job: string; dealt: number }[];
 };
 type Particle = { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; size: number };
 type Floater = { x: number; y: number; text: string; color: string; big: boolean; life: number };
 type Trail = { x: number; y: number; color: string; life: number };
+type Laser = { x: number; y: number; ang: number; len: number; color: string; life: number };
+type Ring = { x: number; y: number; r: number; color: string; life: number; max: number };
+type Ghost = { v: number; last: number; hold: number };
 
 const W = 800;
 const H = 600;
-const PLAYER_SPEED = 220;
 const PLAYER_R = 10;
-const PLAYER_MAX_HP = 10;
-const CD1 = 4000;
-const CD2 = 7000;
-const ULT_MAX = 100;
-const DASH_MS = 160;
-const DASH_SPEED = 720;
-const DASH_CD = 2000;
 const ZOOM = 1.7;
 const RANK_COLORS: Record<string, string> = {
-  A: '#66bb6a', B: '#9ccc65', C: '#ffee58', D: '#ffa726', E: '#ef5350',
+  A: '#66bb6a',
+  B: '#9ccc65',
+  C: '#ffee58',
+  D: '#ffa726',
+  E: '#ef5350',
 };
 
 const clampN = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -75,21 +86,26 @@ export default function PartyPage() {
   const socketRef = useRef<Socket | null>(null);
   const stateRef = useRef<PartyState | null>(null);
   const teacherRef = useRef<Teacher | null>(null);
+  const jobsRef = useRef<Job[]>([]);
+  const configRef = useRef<Config | null>(null);
   const specIdRef = useRef<string>('');
 
   const [status, setStatus] = useState<PartyState['status']>('waiting');
   const [hostId, setHostId] = useState('');
   const [myId, setMyId] = useState('');
   const [teacherName, setTeacherName] = useState('');
+  const [players, setPlayers] = useState<{ id: string; name: string; color: string; job: string }[]>([]);
+  const [jobs, setJobs] = useState<Job[]>([]);
   const [result, setResult] = useState<Result | null>(null);
 
   useEffect(() => {
     const name = localStorage.getItem('playerName') || '익명';
+    const jobId = localStorage.getItem('playerJob') || '';
     const socket = createSocket();
     socketRef.current = socket;
 
     socket.on('connect', () => {
-      socket.emit('joinParty', { partyId: PartyId, name }, (res: { ok?: boolean; error?: string; teacher?: Teacher }) => {
+      socket.emit('joinParty', { partyId: PartyId, name, job: jobId }, (res: JoinRes) => {
         if (res.error) {
           alert(res.error);
           router.push('/');
@@ -97,19 +113,28 @@ export default function PartyPage() {
         }
         setMyId(socket.id || '');
         teacherRef.current = res.teacher || null;
+        jobsRef.current = res.jobs || [];
+        configRef.current = res.config || null;
+        setJobs(res.jobs || []);
         setTeacherName(res.teacher?.name || '');
       });
     });
 
+    const jobOf = (id: string | undefined) => jobsRef.current.find((j) => j.id === id);
+    const ultMax = () => configRef.current?.ULT_MAX ?? 200;
+    const dashCd = () => configRef.current?.DASH_CD ?? Movement.DASH_CD;
+
     // ---------- 클라이언트 상태 ----------
-    const local = { x: W / 2, y: H - 60, init: false, dashUntil: 0, dashDx: 0, dashDy: 0, dashCdAt: 0 };
+    const local = { x: W / 2, y: H - 60, moveT: 0, dashLeft: 0, dashDx: 0, dashDy: 0, init: false, dashEndAt: 0, dashCdAt: 0 };
     const rp = new Map<string, { x: number; y: number }>();
     const rboss = { x: W / 2, y: 90, init: false };
-    const dashUntilMap = new Map<string, number>();
+    const ghosts = new Map<string, Ghost>();
     const fx = {
       particles: [] as Particle[],
       floaters: [] as Floater[],
       trails: [] as Trail[],
+      lasers: [] as Laser[],
+      rings: [] as Ring[],
       shake: 0,
       hurt: 0,
       flash: 0,
@@ -119,8 +144,8 @@ export default function PartyPage() {
     let rankShown = 'A';
     let rankPop = 0;
     let resultShown = false;
-    let lastShot = 0;
     let lastHitSfx = 0;
+    let rosterKey = '';
 
     // ---------- 사운드 (WebAudio) ----------
     let actx: AudioContext | null = null;
@@ -132,6 +157,8 @@ export default function PartyPage() {
       die: ['sawtooth', 300, 40, 0.55, 0.15],
       dash: ['triangle', 220, 750, 0.12, 0.06],
       skill: ['square', 400, 850, 0.12, 0.05],
+      heal: ['sine', 500, 1000, 0.25, 0.07],
+      laser: ['sawtooth', 1200, 200, 0.3, 0.07],
       wave: ['sine', 150, 900, 0.5, 0.07],
       freeze: ['sine', 900, 80, 0.7, 0.13],
     };
@@ -174,6 +201,55 @@ export default function PartyPage() {
     const floater = (x: number, y: number, text: string, color: string, big: boolean) => {
       if (fx.floaters.length < 60) fx.floaters.push({ x, y, text, color, big, life: 0.8 });
     };
+    const ring = (x: number, y: number, r: number, color: string, life: number) => {
+      if (fx.rings.length < 30) fx.rings.push({ x, y, r, color, life, max: life });
+    };
+    const colorOf = (id: string) => stateRef.current?.players.find((p) => p.id === id)?.color || '#ffffff';
+
+    // 체력바 잔상: 맞으면 잠깐 하얗게 남았다가 주르륵 줄어듦
+    const ghostOf = (key: string, hp: number, max: number, dt: number) => {
+      let g = ghosts.get(key);
+      if (!g) {
+        g = { v: hp, last: hp, hold: 0 };
+        ghosts.set(key, g);
+      }
+      if (hp < g.last) g.hold = 0.45;
+      g.last = hp;
+      if (hp >= g.v) {
+        g.v = hp;
+        g.hold = 0;
+      } else if (g.hold > 0) {
+        g.hold -= dt;
+      } else {
+        g.v = Math.max(hp, g.v - Math.max(max * 0.9 * dt, (g.v - hp) * 5 * dt));
+      }
+      return g.v;
+    };
+
+    const drawBar = (
+      ctx: CanvasRenderingContext2D,
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      hp: number,
+      max: number,
+      ghostV: number,
+      color: string,
+      border?: string
+    ) => {
+      ctx.fillStyle = '#222';
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.fillRect(x, y, w * clampN(ghostV / max, 0, 1), h);
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, w * clampN(hp / max, 0, 1), h);
+      if (border) {
+        ctx.strokeStyle = border;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x, y, w, h);
+      }
+    };
 
     const handleEvent = (e: GameEvent) => {
       const kind = String(e[0]);
@@ -208,28 +284,44 @@ export default function PartyPage() {
         }
       } else if (kind === 'pd') {
         const id = String(e[1]);
-        const x = Number(e[2]);
-        const y = Number(e[3]);
-        const color = stateRef.current?.players.find((p) => p.id === id)?.color || '#ffffff';
-        burst(x, y, 28, color, 280, 3.5, 0.8);
+        burst(Number(e[2]), Number(e[3]), 28, colorOf(id), 280, 3.5, 0.8);
         if (id === socket.id) {
           fx.shake = Math.max(fx.shake, 22);
           sfx('die');
         }
       } else if (kind === 'fz') {
-        const x = Number(e[1]);
-        const y = Number(e[2]);
-        burst(x, y, 36, '#b3e5fc', 320, 3.5, 0.9);
+        burst(Number(e[1]), Number(e[2]), 36, '#b3e5fc', 320, 3.5, 0.9);
         fx.flash = 1;
         fx.shake = Math.max(fx.shake, 10);
         sfx('freeze');
       } else if (kind === 'wv') {
         sfx('wave');
       } else if (kind === 'dash') {
+        if (String(e[1]) !== socket.id) burst(Number(e[2]), Number(e[3]), 5, '#ffffff', 110, 2.5, 0.3);
+      } else if (kind === 'lz') {
         const id = String(e[1]);
-        if (id !== socket.id) {
-          dashUntilMap.set(id, Date.now() + DASH_MS);
-          burst(Number(e[2]), Number(e[3]), 5, '#ffffff', 110, 2.5, 0.3);
+        fx.lasers.push({ x: Number(e[2]), y: Number(e[3]), ang: Number(e[4]), len: Number(e[5]), color: colorOf(id), life: 0.3 });
+        fx.shake = Math.max(fx.shake, 5);
+        if (id !== socket.id) sfx('laser');
+      } else if (kind === 'br') {
+        const x = Number(e[2]);
+        const y = Number(e[3]);
+        ring(x, y, Number(e[4]), '#e1bee7', 0.4);
+        burst(x, y, 20, '#e1bee7', 220, 3, 0.4);
+      } else if (kind === 'gd') {
+        ring(Number(e[2]), Number(e[3]), 26, '#fff59d', 0.45);
+      } else if (kind === 'hl') {
+        const x = Number(e[2]);
+        const y = Number(e[3]);
+        floater(x, y - 18, `+${e[4]}`, '#69f0ae', true);
+        burst(x, y, 10, '#69f0ae', 120, 3, 0.6);
+        if (String(e[1]) === socket.id) sfx('heal');
+      } else if (kind === 'rv') {
+        if (String(e[1]) === socket.id) sfx('heal');
+      } else if (kind === 'sk') {
+        if (String(e[4]) === 'reset') {
+          ring(Number(e[2]), Number(e[3]), 30, '#ce93d8', 0.5);
+          if (String(e[1]) === socket.id) sfx('skill');
         }
       }
     };
@@ -239,6 +331,11 @@ export default function PartyPage() {
       stateAt = performance.now();
       setStatus(s.status);
       setHostId(s.hostId);
+      const key = s.players.map((p) => p.id + p.job + p.name).join('|');
+      if (key !== rosterKey) {
+        rosterKey = key;
+        setPlayers(s.players.map((p) => ({ id: p.id, name: p.name, color: p.color, job: p.job })));
+      }
       for (const e of s.ev || []) handleEvent(e);
 
       if (s.status === 'won' || s.status === 'lost') {
@@ -249,8 +346,9 @@ export default function PartyPage() {
             score: s.score,
             bonus: s.bonus,
             rank: s.rank,
+            time: s.time,
             bossLeft: s.boss ? Math.max(0, Math.round((s.boss.hp / s.boss.maxHp) * 100)) : 0,
-            players: s.players.map((p) => ({ name: p.name, color: p.color, dealt: p.dealt })),
+            players: s.players.map((p) => ({ name: p.name, color: p.color, job: p.job, dealt: p.dealt })),
           });
         }
       } else if (resultShown) {
@@ -262,10 +360,16 @@ export default function PartyPage() {
     // ---------- 입력 (e.code 사용 -> 한글 입력 상태에서도 동작) ----------
     const keys = { up: false, down: false, left: false, right: false };
     const moveMap: Record<string, keyof typeof keys> = {
-      KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down',
-      KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
+      KeyW: 'up',
+      ArrowUp: 'up',
+      KeyS: 'down',
+      ArrowDown: 'down',
+      KeyA: 'left',
+      ArrowLeft: 'left',
+      KeyD: 'right',
+      ArrowRight: 'right',
     };
-    const skillMap: Record<string, number> = { KeyQ: 1, KeyE: 2, KeyR: 3 };
+    const skillMap: Record<string, 'q' | 'e' | 'r'> = { KeyQ: 'q', KeyE: 'e', KeyR: 'r' };
 
     const mouse = { x: W / 2, y: 0, down: false, inside: false };
     const toCanvas = (e: MouseEvent) => {
@@ -275,6 +379,8 @@ export default function PartyPage() {
       mouse.x = ((e.clientX - r.left) / r.width) * W;
       mouse.y = ((e.clientY - r.top) / r.height) * H;
     };
+    const aimAngle = () => Math.atan2(mouse.y - local.y, mouse.x - local.x);
+    const meNow = () => stateRef.current?.players.find((p) => p.id === socket.id);
 
     const cycleSpec = (dir: number) => {
       const s = stateRef.current;
@@ -287,16 +393,10 @@ export default function PartyPage() {
 
     const tryDash = () => {
       const now = Date.now();
-      if (now < local.dashCdAt) return;
-      const dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
-      const dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
-      if (!dx && !dy) return;
-      const len = Math.hypot(dx, dy);
-      local.dashDx = dx / len;
-      local.dashDy = dy / len;
-      local.dashUntil = now + DASH_MS;
-      local.dashCdAt = now + DASH_CD;
-      dashUntilMap.set(socket.id || '', local.dashUntil);
+      if (now < local.dashCdAt || local.dashLeft > 0) return;
+      if (!Movement.startDash(local, keys)) return;
+      local.dashCdAt = now + dashCd();
+      local.dashEndAt = now + Movement.DASH_TIME * 1000;
       burst(local.x, local.y, 6, '#ffffff', 120, 2.5, 0.3);
       sfx('dash');
       socket.emit('dash');
@@ -305,11 +405,19 @@ export default function PartyPage() {
     const onKeyDown = (e: KeyboardEvent) => {
       const code = e.code;
       const s = stateRef.current;
-      const me = s?.players.find((p) => p.id === socket.id);
+      const me = meNow();
 
       if (me && me.state === 'out') {
-        if (code === 'ArrowLeft' || code === 'KeyA') { e.preventDefault(); if (!e.repeat) cycleSpec(-1); return; }
-        if (code === 'ArrowRight' || code === 'KeyD') { e.preventDefault(); if (!e.repeat) cycleSpec(1); return; }
+        if (code === 'ArrowLeft' || code === 'KeyA') {
+          e.preventDefault();
+          if (!e.repeat) cycleSpec(-1);
+          return;
+        }
+        if (code === 'ArrowRight' || code === 'KeyD') {
+          e.preventDefault();
+          if (!e.repeat) cycleSpec(1);
+          return;
+        }
       }
 
       if (code === 'Space') {
@@ -322,19 +430,21 @@ export default function PartyPage() {
       const sk = skillMap[code];
       if (sk) {
         if (!me || me.state !== 'alive' || !s || s.status !== 'playing' || e.repeat) return;
-        if (sk === 1 && me.cd1 > 0) return;
-        if (sk === 2 && me.cd2 > 0) return;
-        if (sk === 3 && (me.ult < ULT_MAX || s.wave || s.freeze > 0)) return;
-        const ang = Math.atan2(mouse.y - local.y, mouse.x - local.x);
-        socket.emit('skill', { id: sk, angle: ang });
-        sfx(sk === 3 ? 'wave' : 'skill');
-        fx.shake = Math.max(fx.shake, sk === 3 ? 6 : 2);
+        if (sk === 'q' && me.cdQ > 0) return;
+        if (sk === 'e' && me.cdE > 0) return;
+        if (sk === 'r' && (me.ult < ultMax() || s.wave || s.freeze > 0)) return;
+        const ang = aimAngle();
+        socket.emit('skill', { key: sk, angle: ang });
+        const job = jobOf(me.job);
+        const type = sk === 'q' ? job?.q.type : sk === 'e' ? job?.e.type : 'ult';
+        sfx(sk === 'r' ? 'wave' : type === 'laser' ? 'laser' : 'skill');
+        fx.shake = Math.max(fx.shake, sk === 'r' ? 6 : 2);
         burst(
           local.x + Math.cos(ang) * 14,
           local.y + Math.sin(ang) * 14,
-          sk === 3 ? 18 : 8,
-          sk === 3 ? '#b3e5fc' : sk === 2 ? '#ff80ab' : '#80deea',
-          sk === 3 ? 260 : 180,
+          sk === 'r' ? 18 : 8,
+          sk === 'r' ? '#b3e5fc' : job?.color || '#80deea',
+          sk === 'r' ? 260 : 180,
           3,
           0.35
         );
@@ -367,8 +477,9 @@ export default function PartyPage() {
     window.addEventListener('blur', onBlur);
 
     const md = (e: MouseEvent) => {
+      if (e.button !== 0) return;
       toCanvas(e);
-      const me = stateRef.current?.players.find((p) => p.id === socket.id);
+      const me = meNow();
       if (me && me.state === 'out') {
         cycleSpec(1);
         return;
@@ -376,9 +487,15 @@ export default function PartyPage() {
       mouse.down = true;
     };
     const mm = (e: MouseEvent) => toCanvas(e);
-    const mu = () => { mouse.down = false; };
-    const me_ = () => { mouse.inside = true; };
-    const ml_ = () => { mouse.inside = false; };
+    const mu = () => {
+      mouse.down = false;
+    };
+    const me_ = () => {
+      mouse.inside = true;
+    };
+    const ml_ = () => {
+      mouse.inside = false;
+    };
     const canvas = canvasRef.current;
     canvas?.addEventListener('mousedown', md);
     canvas?.addEventListener('mouseenter', me_);
@@ -386,19 +503,38 @@ export default function PartyPage() {
     window.addEventListener('mousemove', mm);
     window.addEventListener('mouseup', mu);
 
-    // 기본 공격: 쿨타임(250ms)에 정확히 맞춰 연사
+    // 기본 공격: 서버가 자동 연사. 누르는 동안 각도만 갱신하고, 떼면 반드시 stopShoot.
+    let shootingSent = false;
+    let sentAngle = 0;
+    let sentAt = 0;
+    let lastShotFx = 0;
     const shootTimer = setInterval(() => {
       const s = stateRef.current;
-      if (!mouse.down || !s || s.status !== 'playing') return;
-      const me = s.players.find((p) => p.id === socket.id);
-      if (!me || me.state !== 'alive') return;
+      const me = meNow();
+      const can = mouse.down && !!s && s.status === 'playing' && !!me && me.state === 'alive';
       const now = Date.now();
-      if (now - lastShot < 250) return;
-      lastShot = now;
-      const ang = Math.atan2(mouse.y - local.y, mouse.x - local.x);
-      socket.emit('shoot', { angle: ang });
-      sfx('shot');
-      burst(local.x + Math.cos(ang) * 14, local.y + Math.sin(ang) * 14, 2, '#80deea', 110, 2, 0.18);
+      if (!can) {
+        if (shootingSent) {
+          socket.emit('stopShoot');
+          shootingSent = false;
+        }
+        return;
+      }
+      const ang = aimAngle();
+      if (!shootingSent || Math.abs(ang - sentAngle) > 0.02 || now - sentAt > 250) {
+        socket.emit('shoot', { angle: ang });
+        shootingSent = true;
+        sentAngle = ang;
+        sentAt = now;
+      }
+      // 발사음/총구 이펙트는 직업 연사 속도에 맞춰 화면에서만
+      const job = jobOf(me.job);
+      const cd = (job?.basic.cd ?? 250) / (me.rapid > 0 ? 1.7 : 1);
+      if (now - lastShotFx >= cd) {
+        lastShotFx = now;
+        sfx('shot');
+        burst(local.x + Math.cos(ang) * 14, local.y + Math.sin(ang) * 14, 2, job?.color || '#80deea', 110, 2, 0.18);
+      }
     }, 30);
 
     // ---------- 렌더 ----------
@@ -406,17 +542,11 @@ export default function PartyPage() {
     let lastT = performance.now();
     let cursorStyle = '';
 
-    const drawSkillBox = (
-      ctx: CanvasRenderingContext2D,
-      x: number,
-      label: string,
-      sub: string,
-      fill: number,
-      color: string
-    ) => {
+    const drawSkillBox = (ctx: CanvasRenderingContext2D, x: number, label: string, sub: string, fill: number, color: string) => {
       const y = H - 56;
       const w = 64;
       const h = 44;
+      fill = clampN(fill, 0, 1);
       ctx.fillStyle = 'rgba(0,0,0,0.6)';
       ctx.fillRect(x, y, w, h);
       ctx.fillStyle = fill >= 1 ? color : 'rgba(255,255,255,0.18)';
@@ -424,11 +554,15 @@ export default function PartyPage() {
       ctx.strokeStyle = fill >= 1 ? '#fff' : '#555';
       ctx.lineWidth = 2;
       ctx.strokeRect(x, y, w, h);
-      ctx.fillStyle = '#fff';
       ctx.textAlign = 'center';
       ctx.font = 'bold 14px sans-serif';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+      ctx.strokeText(label, x + w / 2, y + 19);
+      ctx.fillStyle = '#fff';
       ctx.fillText(label, x + w / 2, y + 19);
       ctx.font = '11px sans-serif';
+      ctx.strokeText(sub, x + w / 2, y + 36);
       ctx.fillText(sub, x + w / 2, y + 36);
     };
 
@@ -448,37 +582,39 @@ export default function PartyPage() {
           const nowMs = Date.now();
           const k = 1 - Math.exp(-dt * 20);
           const myS = s.players.find((p) => p.id === socket.id);
+          const myJob = jobOf(myS?.job);
           const frozen = s.freeze > 0;
 
           // 다른 플레이어 보간
           for (const p of s.players) {
             let r = rp.get(p.id);
-            if (!r) { r = { x: p.x, y: p.y }; rp.set(p.id, r); }
-            if (Math.hypot(p.x - r.x, p.y - r.y) > 120) { r.x = p.x; r.y = p.y; }
-            else { r.x += (p.x - r.x) * k; r.y += (p.y - r.y) * k; }
+            if (!r) {
+              r = { x: p.x, y: p.y };
+              rp.set(p.id, r);
+            }
+            if (Math.hypot(p.x - r.x, p.y - r.y) > 120) {
+              r.x = p.x;
+              r.y = p.y;
+            } else {
+              r.x += (p.x - r.x) * k;
+              r.y += (p.y - r.y) * k;
+            }
           }
 
-          // 내 캐릭터 예측 이동 (입력 즉시 반응)
+          // 내 캐릭터 예측 이동 (서버와 같은 shared/movement.js)
           if (myS) {
             if (!local.init || myS.state !== 'alive' || s.status !== 'playing') {
               local.x = myS.x;
               local.y = myS.y;
+              local.moveT = 0;
+              local.dashLeft = 0;
               local.init = true;
             } else {
-              if (nowMs < local.dashUntil) {
-                local.x = clampN(local.x + local.dashDx * DASH_SPEED * dt, PLAYER_R, W - PLAYER_R);
-                local.y = clampN(local.y + local.dashDy * DASH_SPEED * dt, PLAYER_R, H - PLAYER_R);
-              } else {
-                const dx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
-                const dy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
-                const len = Math.hypot(dx, dy) || 1;
-                local.x = clampN(local.x + (dx / len) * PLAYER_SPEED * dt, PLAYER_R, W - PLAYER_R);
-                local.y = clampN(local.y + (dy / len) * PLAYER_SPEED * dt, PLAYER_R, H - PLAYER_R);
-              }
+              Movement.step(local, keys, dt, myJob?.move ?? 1);
               const ex = myS.x - local.x;
               const ey = myS.y - local.y;
               const dist = Math.hypot(ex, ey);
-              const busy = keys.up || keys.down || keys.left || keys.right || nowMs < local.dashUntil + 350;
+              const busy = keys.up || keys.down || keys.left || keys.right || nowMs < local.dashEndAt + 350;
               if (dist > 160) {
                 local.x = myS.x;
                 local.y = myS.y;
@@ -530,8 +666,13 @@ export default function PartyPage() {
           fx.floaters = fx.floaters.filter((f) => f.life > 0);
           for (const tr of fx.trails) tr.life -= dt;
           fx.trails = fx.trails.filter((tr) => tr.life > 0);
+          for (const l of fx.lasers) l.life -= dt;
+          fx.lasers = fx.lasers.filter((l) => l.life > 0);
+          for (const r of fx.rings) r.life -= dt;
+          fx.rings = fx.rings.filter((r) => r.life > 0);
           for (const p of s.players) {
-            if (p.state === 'alive' && (dashUntilMap.get(p.id) || 0) > nowMs && fx.trails.length < 80) {
+            const dashing = p.id === socket.id ? local.dashLeft > 0 : p.dashing;
+            if (p.state === 'alive' && dashing && fx.trails.length < 80) {
               const pos = posOf(p);
               fx.trails.push({ x: pos.x, y: pos.y, color: p.color, life: 0.25 });
             }
@@ -563,8 +704,18 @@ export default function PartyPage() {
           ctx.fillRect(0, 0, W, H);
           ctx.strokeStyle = '#181830';
           ctx.lineWidth = 1;
-          for (let x = 50; x < W; x += 50) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
-          for (let y = 50; y < H; y += 50) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+          for (let x = 50; x < W; x += 50) {
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, H);
+            ctx.stroke();
+          }
+          for (let y = 50; y < H; y += 50) {
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(W, y);
+            ctx.stroke();
+          }
           if (frozen) {
             ctx.fillStyle = 'rgba(100,180,255,0.10)';
             ctx.fillRect(0, 0, W, H);
@@ -594,6 +745,14 @@ export default function PartyPage() {
             ctx.beginPath();
             ctx.arc(rboss.x, rboss.y, bossR, 0, Math.PI * 2);
             ctx.fill();
+            if (s.boss.hp < s.boss.maxHp / 2 && !frozen) {
+              // 2페이즈: 붉은 테두리
+              ctx.strokeStyle = `rgba(255,60,60,${0.5 + 0.3 * Math.sin(nowMs / 120)})`;
+              ctx.lineWidth = 4;
+              ctx.beginPath();
+              ctx.arc(rboss.x, rboss.y, bossR + 5, 0, Math.PI * 2);
+              ctx.stroke();
+            }
             if (fx.bossHit > 0) {
               ctx.globalAlpha = fx.bossHit * 0.7;
               ctx.fillStyle = '#fff';
@@ -615,13 +774,13 @@ export default function PartyPage() {
             ctx.fillText(teacherRef.current?.name || '', rboss.x, rboss.y + 5);
           }
 
-          // 보스 탄 (속도로 외삽해서 부드럽게)
+          // 보스 탄 (속도로 외삽해서 부드럽게). 피해 2짜리는 주황색
           const sinceState = Math.min(0.06, (performance.now() - stateAt) / 1000);
           const eb = frozen ? 0 : sinceState;
-          for (const [x, y, r, vx, vy] of s.bullets) {
+          for (const [x, y, r, vx, vy, dmg] of s.bullets) {
             const bx = x + vx * eb;
             const by = y + vy * eb;
-            ctx.fillStyle = frozen ? '#b3e5fc' : '#ffeb3b';
+            ctx.fillStyle = frozen ? '#b3e5fc' : dmg >= 2 ? '#ff9100' : '#ffeb3b';
             ctx.beginPath();
             ctx.arc(bx, by, r, 0, Math.PI * 2);
             ctx.fill();
@@ -633,16 +792,44 @@ export default function PartyPage() {
 
           // 플레이어 공격
           for (const [x, y, r, breaker, vx, vy] of s.shots) {
-            ctx.fillStyle = breaker ? '#ff80ab' : '#80deea';
+            ctx.fillStyle = breaker ? '#ff80ab' : r >= 14 ? '#a5d6a7' : '#80deea';
             ctx.beginPath();
             ctx.arc(x + vx * sinceState, y + vy * sinceState, r, 0, Math.PI * 2);
             ctx.fill();
-            if (breaker) {
+            if (breaker || r >= 14) {
               ctx.strokeStyle = '#fff';
               ctx.lineWidth = 2;
               ctx.stroke();
             }
           }
+
+          // 레이저
+          for (const l of fx.lasers) {
+            const a = l.life / 0.3;
+            ctx.globalAlpha = a;
+            ctx.strokeStyle = l.color;
+            ctx.lineWidth = 18 * a + 4;
+            ctx.beginPath();
+            ctx.moveTo(l.x, l.y);
+            ctx.lineTo(l.x + Math.cos(l.ang) * l.len, l.y + Math.sin(l.ang) * l.len);
+            ctx.stroke();
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 4 * a + 1;
+            ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
+
+          // 원형 이펙트 (방벽, 무적, 쿨 초기화)
+          for (const r of fx.rings) {
+            const a = r.life / r.max;
+            ctx.globalAlpha = a;
+            ctx.strokeStyle = r.color;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(r.x, r.y, r.r * (1.2 - a * 0.2), 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
 
           // 대시 잔상
           for (const tr of fx.trails) {
@@ -657,30 +844,41 @@ export default function PartyPage() {
           // 플레이어
           for (const p of s.players) {
             if (p.state !== 'alive') continue;
-            if (p.inv && Math.floor(nowMs / 90) % 2 === 0) continue; // 무적 깜빡임
             const pos = posOf(p);
-            ctx.fillStyle = p.color;
-            ctx.beginPath();
-            ctx.arc(pos.x, pos.y, PLAYER_R, 0, Math.PI * 2);
-            ctx.fill();
-            if (p.id === socket.id) {
-              ctx.strokeStyle = '#fff';
-              ctx.lineWidth = 2;
-              ctx.stroke();
-              // 조준 방향 표시
-              const ang = Math.atan2(mouse.y - pos.y, mouse.x - pos.x);
-              ctx.strokeStyle = 'rgba(255,255,255,0.75)';
-              ctx.lineWidth = 3;
+            const blink = p.inv && Math.floor(nowMs / 90) % 2 === 0; // 피격 무적만 깜빡임 (대시 무적은 X)
+            if (!blink) {
+              if (p.rapid > 0) {
+                ctx.strokeStyle = `rgba(255,183,77,${0.5 + 0.4 * Math.sin(nowMs / 60)})`;
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(pos.x, pos.y, PLAYER_R + 5, 0, Math.PI * 2);
+                ctx.stroke();
+              }
+              ctx.fillStyle = p.color;
               ctx.beginPath();
-              ctx.moveTo(pos.x + Math.cos(ang) * 10, pos.y + Math.sin(ang) * 10);
-              ctx.lineTo(pos.x + Math.cos(ang) * 19, pos.y + Math.sin(ang) * 19);
-              ctx.stroke();
+              ctx.arc(pos.x, pos.y, PLAYER_R, 0, Math.PI * 2);
+              ctx.fill();
+              if (p.id === socket.id) {
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                const ang = Math.atan2(mouse.y - pos.y, mouse.x - pos.x);
+                ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.moveTo(pos.x + Math.cos(ang) * 10, pos.y + Math.sin(ang) * 10);
+                ctx.lineTo(pos.x + Math.cos(ang) * 19, pos.y + Math.sin(ang) * 19);
+                ctx.stroke();
+              }
+              // 실제 피격 판정 점
+              ctx.fillStyle = 'rgba(255,255,255,0.9)';
+              ctx.beginPath();
+              ctx.arc(pos.x, pos.y, 2.5, 0, Math.PI * 2);
+              ctx.fill();
             }
-            // 체력바 (10칸)
-            for (let i = 0; i < PLAYER_MAX_HP; i++) {
-              ctx.fillStyle = i < p.hp ? (p.hp <= 3 ? '#ef5350' : '#66bb6a') : '#333';
-              ctx.fillRect(pos.x - 17 + i * 3.4, pos.y - 24, 3, 5);
-            }
+            // 머리 위 체력바 (잔상 포함)
+            const gv = ghostOf('h:' + p.id, p.hp, p.maxHp, dt);
+            drawBar(ctx, pos.x - 17, pos.y - 25, 34, 5, p.hp, p.maxHp, gv, p.hp <= 3 ? '#ef5350' : '#66bb6a');
             ctx.fillStyle = '#fff';
             ctx.font = '12px sans-serif';
             ctx.textAlign = 'center';
@@ -715,9 +913,8 @@ export default function PartyPage() {
             ctx.fillStyle = `rgba(150,220,255,${fx.flash * 0.45})`;
             ctx.fillRect(0, 0, W, H);
           }
-          const lowPulse = myS && myS.state === 'alive' && myS.hp <= 3 && s.status === 'playing'
-            ? 0.18 + 0.1 * Math.sin(nowMs / 150)
-            : 0;
+          const lowPulse =
+            myS && myS.state === 'alive' && myS.hp <= 3 && s.status === 'playing' ? 0.18 + 0.1 * Math.sin(nowMs / 150) : 0;
           const vig = Math.max(fx.hurt * 0.6, lowPulse);
           if (vig > 0) {
             const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.85);
@@ -728,7 +925,6 @@ export default function PartyPage() {
           }
 
           // ---------- HUD ----------
-          // 등급 + 점수
           const rc = RANK_COLORS[s.rank] || '#fff';
           if (s.rank !== rankShown) {
             rankShown = s.rank;
@@ -758,15 +954,10 @@ export default function PartyPage() {
           ctx.font = 'bold 22px sans-serif';
           ctx.fillText(s.score.toLocaleString(), 66, 42);
 
-          // 보스 체력바
+          // 보스 체력바 (잔상 포함)
           if (s.boss) {
-            ctx.fillStyle = '#333';
-            ctx.fillRect(230, 12, 340, 14);
-            ctx.fillStyle = frozen ? '#81d4fa' : '#e53935';
-            ctx.fillRect(230, 12, 340 * Math.max(0, s.boss.hp / s.boss.maxHp), 14);
-            ctx.strokeStyle = '#fff';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(230, 12, 340, 14);
+            const gv = ghostOf('boss', s.boss.hp, s.boss.maxHp, dt);
+            drawBar(ctx, 230, 12, 340, 14, s.boss.hp, s.boss.maxHp, gv, frozen ? '#81d4fa' : '#e53935', '#fff');
             ctx.fillStyle = '#fff';
             ctx.font = '11px sans-serif';
             ctx.textAlign = 'center';
@@ -779,32 +970,29 @@ export default function PartyPage() {
             ctx.fillText(`TIME STOP ${(s.freeze / 1000).toFixed(1)}s`, 400, 46);
           }
 
-          // 파티원 상태
+          // 파티원 상태 (잔상 포함)
           ctx.textAlign = 'left';
           s.players.forEach((p, i) => {
             const y = 70 + i * 24;
             ctx.font = '13px sans-serif';
             ctx.fillStyle = p.color;
             ctx.fillText(p.name, 10, y + 9);
-            ctx.fillStyle = '#222';
-            ctx.fillRect(90, y, 100, 10);
-            ctx.fillStyle = p.hp <= 3 ? '#ef5350' : '#66bb6a';
-            ctx.fillRect(90, y, 100 * (p.hp / PLAYER_MAX_HP), 10);
-            ctx.strokeStyle = '#666';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(90, y, 100, 10);
+            const gv = ghostOf('p:' + p.id, p.hp, p.maxHp, dt);
+            drawBar(ctx, 90, y, 100, 10, p.hp, p.maxHp, gv, p.hp <= 3 ? '#ef5350' : '#66bb6a', '#666');
             ctx.fillStyle = '#f48fb1';
             ctx.fillText(p.state === 'out' ? '탈락' : '♥'.repeat(Math.max(0, p.lives)), 198, y + 10);
           });
 
           // 내 스킬바
-          if (myS && myS.state !== 'out' && s.status === 'playing') {
+          if (myS && myS.state !== 'out' && s.status === 'playing' && myJob) {
             const bx = W / 2 - 176;
-            drawSkillBox(ctx, bx, '클릭', '기본', 1, '#80deea');
-            drawSkillBox(ctx, bx + 72, 'Q', myS.cd1 > 0 ? `${(myS.cd1 / 1000).toFixed(1)}s` : '산탄', 1 - myS.cd1 / CD1, '#80deea');
-            drawSkillBox(ctx, bx + 144, 'E', myS.cd2 > 0 ? `${(myS.cd2 / 1000).toFixed(1)}s` : '파괴탄', 1 - myS.cd2 / CD2, '#ff80ab');
-            drawSkillBox(ctx, bx + 216, 'R', myS.ult >= ULT_MAX ? '시간정지!' : `${myS.ult}%`, myS.ult / ULT_MAX, '#b3e5fc');
-            drawSkillBox(ctx, bx + 288, 'SPACE', myS.dash > 0 ? `${(myS.dash / 1000).toFixed(1)}s` : '대시', 1 - myS.dash / DASH_CD, '#fff59d');
+            const um = ultMax();
+            const cdFill = (left: number, max: number) => 1 - left / max;
+            drawSkillBox(ctx, bx, '클릭', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myJob.basic.name.slice(0, 5), 1, myJob.color);
+            drawSkillBox(ctx, bx + 72, 'Q', myS.cdQ > 0 ? `${(myS.cdQ / 1000).toFixed(1)}s` : myJob.q.name.slice(0, 5), cdFill(myS.cdQ, myJob.q.cd), myJob.color);
+            drawSkillBox(ctx, bx + 144, 'E', myS.cdE > 0 ? `${(myS.cdE / 1000).toFixed(1)}s` : myJob.e.name.slice(0, 5), cdFill(myS.cdE, myJob.e.cd), '#ff80ab');
+            drawSkillBox(ctx, bx + 216, 'R', myS.ult >= um ? '시간정지!' : `${Math.floor((myS.ult / um) * 100)}%`, myS.ult / um, '#b3e5fc');
+            drawSkillBox(ctx, bx + 288, 'SPACE', myS.dash > 0 ? `${(myS.dash / 1000).toFixed(1)}s` : '대시', cdFill(myS.dash, dashCd()), '#fff59d');
           }
 
           // 부활 대기
@@ -827,7 +1015,7 @@ export default function PartyPage() {
             ctx.fillText(`관전 중: ${target ? target.name : '-'}  (클릭 / ← → 로 전환)`, W / 2, H - 27);
           }
 
-          // 조준점 (살아있을 때만, 기본 커서는 숨김)
+          // 조준점
           const aiming = !!myS && myS.state === 'alive' && s.status === 'playing';
           if (aiming && mouse.inside) {
             ctx.strokeStyle = '#fff';
@@ -871,13 +1059,21 @@ export default function PartyPage() {
   }, [PartyId, router]);
 
   const isHost = myId !== '' && myId === hostId;
+  const jobName = (id: string) => jobs.find((j) => j.id === id)?.name || '';
 
   return (
     <main style={{ color: '#fff', background: '#111', minHeight: '100vh', padding: 20, textAlign: 'center' }}>
       <div style={{ marginBottom: 8 }}>
         <b>{teacherName}</b> 보스전 · 파티 코드 <code>{PartyId}</code>{' '}
         <button onClick={() => navigator.clipboard.writeText(location.href)}>링크 복사</button>{' '}
-        <button onClick={() => router.push('/')}>나가기</button>
+        <button
+          onClick={() => {
+            socketRef.current?.emit('leaveParty');
+            router.push('/');
+          }}
+        >
+          나가기
+        </button>
       </div>
 
       <div style={{ position: 'relative', display: 'inline-block' }}>
@@ -886,17 +1082,31 @@ export default function PartyPage() {
         {status !== 'playing' && (
           <div
             style={{
-              position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column',
-              alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.65)', gap: 12,
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: 'rgba(0,0,0,0.65)',
+              gap: 12,
             }}
           >
             {status === 'waiting' && (
               <>
-                <h2>파티원 모으는 중... (최대 3명)</h2>
-                <div style={{ opacity: 0.85, lineHeight: 1.7 }}>
-                  WASD 이동 · 마우스 클릭(꾹) 기본공격 · Space 대시<br />
-                  Q 산탄 · E 파괴탄(보스 탄 삭제) · R 시간정지(게이지 100%)<br />
-                  체력 10 · 목숨 3개 · 죽으면 3초 뒤 부활, 목숨이 없으면 관전
+                <h2 style={{ margin: 0 }}>파티원 모으는 중... (최대 3명)</h2>
+                <div style={{ lineHeight: 1.8 }}>
+                  {players.map((p) => (
+                    <div key={p.id}>
+                      <b style={{ color: p.color }}>{p.name}</b> · {jobName(p.job)}
+                      {p.id === hostId ? ' 👑' : ''}
+                    </div>
+                  ))}
+                </div>
+                <div style={{ opacity: 0.85, lineHeight: 1.7, fontSize: 14 }}>
+                  WASD 이동 · 마우스 꾹 기본공격 · Space 대시
+                  <br />
+                  Q / E 직업 스킬 · R 시간정지(게이지 가득)
                 </div>
                 {isHost ? (
                   <button onClick={() => socketRef.current?.emit('startParty')} style={{ padding: '10px 24px', fontSize: 18 }}>
@@ -921,7 +1131,9 @@ export default function PartyPage() {
                         <div style={{ fontSize: 12, opacity: 0.7 }}>SCORE</div>
                         <div style={{ fontSize: 40, fontWeight: 800 }}>{result.score.toLocaleString()}</div>
                         {result.won ? (
-                          <div style={{ fontSize: 13, opacity: 0.8 }}>남은 체력 보너스 +{result.bonus}</div>
+                          <div style={{ fontSize: 13, opacity: 0.8 }}>
+                            남은 체력 보너스 +{result.bonus} · 클리어 {result.time.toFixed(1)}초
+                          </div>
                         ) : (
                           <div style={{ fontSize: 13, opacity: 0.8 }}>보스 남은 체력 {result.bossLeft}%</div>
                         )}
@@ -930,7 +1142,7 @@ export default function PartyPage() {
                     <div style={{ fontSize: 14, lineHeight: 1.7 }}>
                       {result.players.map((p, i) => (
                         <div key={i}>
-                          <b style={{ color: p.color }}>{p.name}</b> · 준 데미지 {p.dealt.toLocaleString()}
+                          <b style={{ color: p.color }}>{p.name}</b> ({jobName(p.job)}) · 준 데미지 {p.dealt.toLocaleString()}
                         </div>
                       ))}
                     </div>

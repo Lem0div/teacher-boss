@@ -4,9 +4,18 @@
 npm install
 npm run dev   # http://localhost:3000 (탭 여러 개로 테스트)
 
-## Render 배포
-Build Command: npm install && npm run build
-Start Command: npm start
+## 밸런스 시뮬레이터
+node sim.js                                     # 솔로 요약 (casual)
+node sim.js --matrix 3 --level casual --n 60    # 3인 파티 조합
+node sim.js --jobs honor,leader --teacher math --level mid --n 100
 
-## 선생님 수정
-teachers.js 만 수정하면 됨.
+## Render 배포
+Build Command: npm install --include=dev && npm run build
+Start Command: npm start
+(인스턴스 1개만 사용 — 파티가 서버 메모리에 있음)
+
+## 수정 위치
+- 선생님(보스): teachers.js
+- 직업 밸런스: jobs.js
+- 게임 규칙 숫자: game.js 맨 위 C
+- 이동/대시: shared/movement.js
