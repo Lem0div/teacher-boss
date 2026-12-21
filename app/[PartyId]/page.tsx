@@ -70,11 +70,11 @@ const H = 600;
 const PLAYER_R = 10;
 const ZOOM = 1.7;
 const RANK_COLORS: Record<string, string> = {
-  A: '#66bb6a',
-  B: '#9ccc65',
-  C: '#ffee58',
-  D: '#ffa726',
   E: '#ef5350',
+  D: '#ffa726',
+  C: '#ffee58',
+  B: '#9ccc65',
+  A: '#66bb6a',
 };
 
 const clampN = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -126,6 +126,12 @@ export default function PartyPage() {
 
     // ---------- 클라이언트 상태 ----------
     const local = { x: W / 2, y: H - 60, moveT: 0, dashLeft: 0, dashDx: 0, dashDy: 0, init: false, dashEndAt: 0, dashCdAt: 0 };
+    // 서버 위치는 왕복 지연(RTT)만큼 늦게 도착한다. 그래서 "지금 내 위치"가 아니라
+    // "RTT 전의 내 위치"와 비교해야 대시처럼 빠르게 움직일 때 뒤로 끌려가지 않는다.
+    const hist: { t: number; x: number; y: number }[] = [];
+    const corr = { x: 0, y: 0 };
+    let rtt = 0;
+    let newSnap = false;
     const rp = new Map<string, { x: number; y: number }>();
     const rboss = { x: W / 2, y: 90, init: false };
     const ghosts = new Map<string, Ghost>();
@@ -141,7 +147,7 @@ export default function PartyPage() {
       bossHit: 0,
     };
     let stateAt = performance.now();
-    let rankShown = 'A';
+    let rankShown = 'E';
     let rankPop = 0;
     let resultShown = false;
     let lastHitSfx = 0;
@@ -329,6 +335,7 @@ export default function PartyPage() {
     socket.on('partyState', (s: PartyState) => {
       stateRef.current = s;
       stateAt = performance.now();
+      newSnap = true;
       setStatus(s.status);
       setHostId(s.hostId);
       const key = s.players.map((p) => p.id + p.job + p.name).join('|');
@@ -393,7 +400,8 @@ export default function PartyPage() {
 
     const tryDash = () => {
       const now = Date.now();
-      if (now < local.dashCdAt || local.dashLeft > 0) return;
+      // 서버가 알려준 쿨타임도 끝났을 때만 (서버가 대시를 거부하면 뒤로 끌려감)
+      if (now < local.dashCdAt || local.dashLeft > 0 || (meNow()?.dash ?? 0) > 0) return;
       if (!Movement.startDash(local, keys)) return;
       local.dashCdAt = now + dashCd();
       local.dashEndAt = now + Movement.DASH_TIME * 1000;
@@ -503,7 +511,17 @@ export default function PartyPage() {
     window.addEventListener('mousemove', mm);
     window.addEventListener('mouseup', mu);
 
-    // 기본 공격: 서버가 자동 연사. 누르는 동안 각도만 갱신하고, 떼면 반드시 stopShoot.
+    // 왕복 지연(RTT) 측정: 1초마다
+    const pingTimer = setInterval(() => {
+      const t0 = performance.now();
+      socket.emit('png', () => {
+        const sample = performance.now() - t0;
+        rtt = rtt ? rtt * 0.8 + sample * 0.2 : sample;
+      });
+    }, 1000);
+
+    // 기본 공격: 살아있는 동안 항상 마우스 방향으로 자동 연사 (클릭 필요 없음).
+    // 각도가 바뀔 때만 다시 보내고, 죽거나 전투가 끝나면 반드시 stopShoot.
     let shootingSent = false;
     let sentAngle = 0;
     let sentAt = 0;
@@ -511,7 +529,7 @@ export default function PartyPage() {
     const shootTimer = setInterval(() => {
       const s = stateRef.current;
       const me = meNow();
-      const can = mouse.down && !!s && s.status === 'playing' && !!me && me.state === 'alive';
+      const can = !!s && s.status === 'playing' && !!me && me.state === 'alive';
       const now = Date.now();
       if (!can) {
         if (shootingSent) {
@@ -603,29 +621,63 @@ export default function PartyPage() {
 
           // 내 캐릭터 예측 이동 (서버와 같은 shared/movement.js)
           if (myS) {
+            const pt = performance.now();
             if (!local.init || myS.state !== 'alive' || s.status !== 'playing') {
               local.x = myS.x;
               local.y = myS.y;
               local.moveT = 0;
               local.dashLeft = 0;
               local.init = true;
+              hist.length = 0;
+              corr.x = corr.y = 0;
             } else {
               Movement.step(local, keys, dt, myJob?.move ?? 1);
-              const ex = myS.x - local.x;
-              const ey = myS.y - local.y;
-              const dist = Math.hypot(ex, ey);
-              const busy = keys.up || keys.down || keys.left || keys.right || nowMs < local.dashEndAt + 350;
-              if (dist > 160) {
-                local.x = myS.x;
-                local.y = myS.y;
-              } else if (!busy) {
-                local.x += ex * k;
-                local.y += ey * k;
-              } else if (dist > 40) {
-                local.x += ex * 0.04;
-                local.y += ey * 0.04;
+
+              // 새 스냅샷이 오면: RTT 전 내 위치와 서버 위치의 차이만 보정
+              if (newSnap && hist.length) {
+                const want = pt - rtt - 17; // 서버 틱 절반만큼 더 과거
+                let h = hist[0];
+                for (const e of hist) {
+                  if (e.t <= want) h = e;
+                  else break;
+                }
+                const ex = myS.x - h.x;
+                const ey = myS.y - h.y;
+                const err = Math.hypot(ex, ey);
+                if (err > 220) {
+                  // 너무 어긋나면(서버가 대시를 거부 등) 즉시 맞춤
+                  local.x += ex;
+                  local.y += ey;
+                  for (const e of hist) {
+                    e.x += ex;
+                    e.y += ey;
+                  }
+                  corr.x = corr.y = 0;
+                } else if (err > 2) {
+                  corr.x = ex;
+                  corr.y = ey;
+                } else {
+                  corr.x = corr.y = 0;
+                }
+              }
+              // 보정은 몇 프레임에 나눠서 부드럽게
+              const a = Math.min(1, dt * 10);
+              const cx = corr.x * a;
+              const cy = corr.y * a;
+              if (cx || cy) {
+                local.x = clampN(local.x + cx, PLAYER_R, W - PLAYER_R);
+                local.y = clampN(local.y + cy, PLAYER_R, H - PLAYER_R);
+                corr.x -= cx;
+                corr.y -= cy;
+                for (const e of hist) {
+                  e.x += cx;
+                  e.y += cy;
+                }
               }
             }
+            hist.push({ t: pt, x: local.x, y: local.y });
+            while (hist.length && pt - hist[0].t > 1500) hist.shift();
+            newSnap = false;
           }
 
           // 보스 보간
@@ -988,7 +1040,7 @@ export default function PartyPage() {
             const bx = W / 2 - 176;
             const um = ultMax();
             const cdFill = (left: number, max: number) => 1 - left / max;
-            drawSkillBox(ctx, bx, '클릭', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myJob.basic.name.slice(0, 5), 1, myJob.color);
+            drawSkillBox(ctx, bx, '자동', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myJob.basic.name.slice(0, 5), 1, myJob.color);
             drawSkillBox(ctx, bx + 72, 'Q', myS.cdQ > 0 ? `${(myS.cdQ / 1000).toFixed(1)}s` : myJob.q.name.slice(0, 5), cdFill(myS.cdQ, myJob.q.cd), myJob.color);
             drawSkillBox(ctx, bx + 144, 'E', myS.cdE > 0 ? `${(myS.cdE / 1000).toFixed(1)}s` : myJob.e.name.slice(0, 5), cdFill(myS.cdE, myJob.e.cd), '#ff80ab');
             drawSkillBox(ctx, bx + 216, 'R', myS.ult >= um ? '시간정지!' : `${Math.floor((myS.ult / um) * 100)}%`, myS.ult / um, '#b3e5fc');
@@ -1046,6 +1098,7 @@ export default function PartyPage() {
     return () => {
       cancelAnimationFrame(raf);
       clearInterval(shootTimer);
+      clearInterval(pingTimer);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
@@ -1104,7 +1157,7 @@ export default function PartyPage() {
                   ))}
                 </div>
                 <div style={{ opacity: 0.85, lineHeight: 1.7, fontSize: 14 }}>
-                  WASD 이동 · 마우스 꾹 기본공격 · Space 대시
+                  WASD 이동 · 마우스 방향으로 자동 공격 · Space 대시
                   <br />
                   Q / E 직업 스킬 · R 시간정지(게이지 가득)
                 </div>

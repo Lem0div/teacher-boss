@@ -122,7 +122,7 @@ function Tutorial({ onClose, jobs, config }: { onClose: () => void; jobs: Job[];
             <b>WASD / 방향키</b>: 이동. 처음엔 살짝 느리게 출발해서 금방 최고 속도가 되고, 손을 떼면 바로 멈춰.
             (한글 입력 상태여도 돼)
             <br />
-            <b>마우스 꾹</b>: 마우스 방향으로 기본 공격 자동 연사
+            <b>마우스</b>: 조준만 하면 돼. 전투 중에는 마우스 방향으로 기본 공격을 계속 자동 연사해
             <br />
             <b>Space</b>: 가는 방향으로 멀리 대시 — 잠깐 무적, 쿨타임 {config ? sec(config.DASH_CD) : '2초'}
           </p>
@@ -186,18 +186,20 @@ function Tutorial({ onClose, jobs, config }: { onClose: () => void; jobs: Job[];
             <b>점수</b> = 보스에게 준 데미지 합계. 이기면 <b>남은 체력 보너스(최대 1000)</b>가 붙어. 져도 점수는 보여줘.
           </p>
           <p>
-            점수 왼쪽의 <b>등급</b>은 파티 전체의 남은 체력(목숨 포함)으로 정해져.
+            점수 왼쪽의 <b>등급</b>은 <b>E에서 시작</b>해서 보스를 깎을수록 <b>A 쪽으로 올라가</b>.
+            <br />
+            대신 파티가 맞을수록(목숨 포함) 올라갈 수 있는 최대 등급이 낮아져. 이겼을 때 등급 = 남은 체력 비율.
           </p>
           <div style={{ textAlign: 'center', fontWeight: 800, fontSize: 18 }}>
-            <span style={{ color: '#66bb6a' }}>A 80%↑</span>
-            {' · '}
-            <span style={{ color: '#9ccc65' }}>B 60%↑</span>
-            {' · '}
-            <span style={{ color: '#ffee58' }}>C 40%↑</span>
-            {' · '}
-            <span style={{ color: '#ffa726' }}>D 20%↑</span>
-            {' · '}
             <span style={{ color: '#ef5350' }}>E</span>
+            {' → '}
+            <span style={{ color: '#ffa726' }}>D 20%↑</span>
+            {' → '}
+            <span style={{ color: '#ffee58' }}>C 40%↑</span>
+            {' → '}
+            <span style={{ color: '#9ccc65' }}>B 60%↑</span>
+            {' → '}
+            <span style={{ color: '#66bb6a' }}>A 80%↑</span>
           </div>
           <p style={{ marginTop: 12 }}>준비 끝! 직업과 선생님을 골라서 파티를 만들어보자.</p>
         </div>

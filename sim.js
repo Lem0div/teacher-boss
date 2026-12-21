@@ -153,7 +153,7 @@ function runGame(jobIds, teacherId, level) {
     time: (now - startAt) / 1000,
     livesLost,
     score: party.score,
-    rank: G.rankOf(G.healthRatio(party)),
+    rank: G.rankOf(G.rankValue(party)),
   };
 }
 

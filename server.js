@@ -139,6 +139,9 @@ app.prepare().then(() => {
 
     socket.on('leaveParty', () => leaveParty(socket));
 
+    // 왕복 지연 측정용
+    socket.on('png', (cb) => typeof cb === 'function' && cb());
+
     socket.on('disconnect', () => {
       lobby.delete(socket.id);
       leaveParty(socket);

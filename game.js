@@ -84,6 +84,15 @@ function healthRatio(party) {
   return Math.max(0, pool / total);
 }
 
+// 등급 점수: 보스를 깎은 진행도 x 파티 남은 체력. 전투 시작 E → 보스를 깎을수록 A 쪽으로 올라가고,
+// 맞을수록 올라갈 수 있는 최대 등급이 낮아진다. 승리 시(진행도 1)에는 남은 체력 비율과 같다.
+function rankValue(party) {
+  const b = party.boss;
+  if (!b) return 0;
+  const progress = party.status === 'won' ? 1 : clamp(1 - b.hp / b.maxHp, 0, 1);
+  return progress * healthRatio(party);
+}
+
 const rankOf = (r) => (r >= 0.8 ? 'A' : r >= 0.6 ? 'B' : r >= 0.4 ? 'C' : r >= 0.2 ? 'D' : 'E');
 
 const emptyInput = () => ({ up: false, down: false, left: false, right: false });
@@ -594,13 +603,12 @@ function endBattle(party, now) {
 
 // ---------- 클라이언트로 보내는 상태 ----------
 function snapshot(party, now) {
-  const ratio = healthRatio(party);
   return {
     status: party.status,
     hostId: party.hostId,
     score: party.score,
     bonus: party.bonus,
-    rank: rankOf(ratio),
+    rank: rankOf(rankValue(party)),
     time: party.startedAt ? Math.round(((party.endedAt || now) - party.startedAt) / 100) / 10 : 0,
     freeze: Math.max(0, party.freezeUntil - now),
     wave: party.wave ? [Math.round(party.wave.x), Math.round(party.wave.y), Math.round(party.wave.r)] : null,
@@ -645,6 +653,7 @@ module.exports = {
   clientConfig,
   bossMaxHp,
   healthRatio,
+  rankValue,
   rankOf,
   sanitizeInput,
   createParty,
