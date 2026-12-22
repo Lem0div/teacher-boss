@@ -179,6 +179,19 @@ function goalOf(party, p, bot) {
     const s = G.nearestSafe(tiles, p.x, p.y);
     return { x: s.x, y: s.y, w: 3, tight: 6 };
   }
+  // 벽 뒤에 숨기 / 벽을 사이에 두고 돌진 유인
+  const gaze = party.hazards.find((h) => h.k === 'gaze') || (party.walls.length && party.boss.act ? party.boss : null);
+  if (gaze && party.walls.length) {
+    let best = null;
+    for (const q of party.walls) {
+      const a = Math.atan2(q.y - gaze.y, q.x - gaze.x);
+      const x = clamp(q.x + Math.cos(a) * 68, 14, C.W - 14);
+      const y = clamp(q.y + Math.sin(a) * 60, 14, C.H - 14);
+      const d = Math.hypot(x - p.x, y - p.y);
+      if (!best || d < best.d) best = { x, y, d, w: 3, tight: 10 };
+    }
+    return best;
+  }
   const wave = party.hazards.find((h) => h.k === 'wave' && h.t1 - party.bt <= h.tot && (G.waveX(h, party.bt) - p.x) * h.dir < h.w);
   if (wave) return { x: p.x, y: wave.y, w: 3, tight: wave.gap * 0.2 };
 
@@ -281,12 +294,21 @@ function botAct(party, p, bot, now) {
   } else {
     bot.dir = best;
   }
+  // 무궁화 꽃이 피었습니다: 가끔 멈추는 걸 까먹음
+  const mug = party.hazards.find((h) => h.k === 'mugung' && party.bt > h.t1 - 0.1 && party.bt < h.t2);
+  if (mug) {
+    if (bot.mug !== mug.id) {
+      bot.mug = mug.id;
+      bot.mugOk = Math.random() < 0.45 + lv.coop * 0.55;
+    }
+    if (bot.mugOk) bot.dir = null;
+  }
   G.setInput(party, p.id, toInput(bot.dir));
 
   // 곧 맞을 것 같으면 대시
   const nearDanger = bulletDanger(p, bot.dir, seen, 0.2, frozen) + hazardDanger(party, p, bot.dir, 0.25, frozen) * 0.5;
   if (nearDanger > 250 && Math.random() < lv.dashSkill) {
-    if (now >= p.dashCdAt && bot.dir) G.dash(party, p.id, now);
+    if (now >= p.dashCdAt && bot.dir && !mug) G.dash(party, p.id, now);
   }
 
   // 스킬

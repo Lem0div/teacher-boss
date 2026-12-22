@@ -27,15 +27,20 @@ const C = {
 
   // 보스
   BOSS_R: 40,
-  BOSS_HP_UNIT: 11,
+  BOSS_HP_UNIT: 14,
   BOSS_HP_PER_EXTRA: 0.65, // 인원 1명 늘 때마다 체력 +65%
   BOSS_RATE_PER_EXTRA: 0.08, // 인원 1명 늘 때마다 행동 빈도 +8%
   BOSS_RATE_MAX: 1.75,
-  BOSS_SPEED: 115, // 기본 이동 속도 (선생님 speed 가 곱해짐)
+  BOSS_SPEED: 155, // 기본 이동 속도 (선생님 speed 가 곱해짐)
   CONTACT_DMG: 1, // 보스 몸에 닿으면
   TRANS_S: 2.2, // 페이즈 전환 연출 (무적)
   STUN_S: 3.5, // 봉인을 풀면 보스 그로기
-  STUN_DMG_MUL: 1.3, // 그로기 중 받는 피해 배율
+  STUN_DMG_MUL: 1.6, // 그로기 중 받는 피해 배율
+  BONK_S: 3, // 벽에 박치기하면 기절하는 시간
+  BONK_DMG: 0.025, // 박치기 자체 피해 (보스 최대 체력의 비율, 기절 배율도 곱해짐)
+  WALL_W: 78, // 벽(책장)
+  WALL_H: 54,
+  WALL_RISE: 0.6, // 벽이 다 올라오는 시간
 
   // 협동 (2명 이상)
   DOWN_MS: 7000, // 쓰러진 뒤 이 시간 안에 동료가 살려주면 목숨이 안 줄어듦
@@ -217,6 +222,7 @@ function resetToWaiting(party) {
   party.shots = [];
   party.hazards = [];
   party.late = [];
+  party.walls = [];
   party.trail = [];
   party.minions = [];
   party.seal = null;
@@ -624,6 +630,7 @@ function enterPhase(party) {
   party.bullets = [];
   party.hazards = [];
   party.late = [];
+  party.walls = [];
   party.minions = [];
   b.streams = [];
   b.act = null;
@@ -685,6 +692,7 @@ function updateSeal(party, dt, now) {
     party.bullets = [];
     party.hazards = [];
     party.late = [];
+    party.walls = [];
     party.minions = [];
     party.events.push(['brk', Math.round(b.x), Math.round(b.y)]);
   } else if (party.bt >= s.until) {
@@ -808,7 +816,7 @@ function streamFire(party, s) {
 }
 
 // ---------- 광역기 ----------
-const AOE = new Set(['slam', 'line', 'shockwave', 'tiles', 'wave', 'charge', 'jump', 'sweep', 'pool', 'summon']);
+const AOE = new Set(['hide', 'mugung', 'slam', 'line', 'shockwave', 'tiles', 'wave', 'charge', 'jump', 'sweep', 'pool', 'summon']);
 
 // 선생님 전용 전범위 패턴
 const SIG = new Set(['tiles', 'wave']);
@@ -952,6 +960,53 @@ function segDist(px, py, x1, y1, x2, y2) {
   return Math.hypot(px - (x1 + dx * t), py - (y1 + dy * t));
 }
 
+// ---------- 벽 (책장) ----------
+// 보스 탄과 시선을 막고, 돌진하는 보스가 부딪히면 기절한다. 플레이어 공격은 통과. on 이후부터 단단함
+const solidWalls = (party) => party.walls.filter((q) => party.bt >= q.on);
+function spawnWalls(party, n, avoid) {
+  const put = [];
+  for (let i = 0; i < 400 && put.length < n; i++) {
+    const x = rand(120, C.W - 120);
+    const y = rand(200, C.H - 150);
+    const near = i > 250 ? 0.7 : 1; // 자리가 없으면 조금 좁게
+    if (put.some((q) => Math.hypot(q.x - x, q.y - y) < 170 * near)) continue;
+    if (avoid.some((q) => Math.hypot(q.x - x, q.y - y) < 130 * near)) continue;
+    put.push({ id: ++party.hid, x: Math.round(x), y: Math.round(y), w: C.WALL_W, h: C.WALL_H, on: party.bt + C.WALL_RISE });
+  }
+  party.walls = put;
+}
+function breakWall(party, q) {
+  party.walls = party.walls.filter((o) => o !== q);
+  party.events.push(['wbrk', q.x, q.y]);
+}
+const inRect = (q, x, y, pad) => Math.abs(x - q.x) < q.w / 2 + pad && Math.abs(y - q.y) < q.h / 2 + pad;
+// (x1,y1) → (x2,y2) 를 가로막는 벽
+function wallBetween(walls, x1, y1, x2, y2, pad) {
+  const n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 6));
+  for (let i = 1; i <= n; i++) {
+    const x = x1 + ((x2 - x1) * i) / n;
+    const y = y1 + ((y2 - y1) * i) / n;
+    for (const q of walls) if (inRect(q, x, y, pad)) return { q, x, y };
+  }
+  return null;
+}
+// 시선에서 숨었나 (살짝 후하게)
+const sheltered = (walls, h, p) => wallBetween(walls, h.x, h.y, p.x, p.y, 3);
+
+function hideMove(party, act) {
+  const b = party.boss;
+  const spots = [
+    { x: C.W / 2, y: 90 },
+    { x: 80, y: 320 },
+    { x: C.W - 80, y: 320 },
+    { x: 180, y: 90 },
+    { x: C.W - 180, y: 90 },
+  ].filter((q) => Math.hypot(q.x - b.x, q.y - b.y) > 150 || act.first);
+  const to = act.first ? { x: act.x0, y: 90 } : spots[Math.floor(Math.random() * spots.length)];
+  act.first = false;
+  Object.assign(act, { stage: 'move', sx: b.x, sy: b.y, lx: to.x, ly: to.y, t0: party.bt, t: party.bt + 0.6 });
+}
+
 function doAction(party, a) {
   const b = party.boss;
   const bt = party.bt;
@@ -1058,8 +1113,33 @@ function doAction(party, a) {
     }
     case 'charge':
       b.act = { type: 'charge', a, left: a.count, stage: 'aim', t: bt + a.warn * W };
+      if (a.walls) {
+        // 벽을 세우고, 잠깐 동안은 조준선이 사람을 따라다닌다 → 벽 뒤로 유인할 시간
+        spawnWalls(party, a.walls, [b, ...alive]);
+        b.act.track = C.WALL_RISE + a.track * W;
+        b.act.t += b.act.track;
+      }
       chargeAim(party, b.act);
       break;
+    case 'hide': {
+      const x0 = rand(250, C.W - 250);
+      b.act = { type: 'hide', a, left: a.steps, x0, first: true };
+      spawnWalls(party, Math.max(3, a.steps + 1), [{ x: x0, y: 90 }, { x: 80, y: 320 }, { x: C.W - 80, y: 320 }]);
+      hideMove(party, b.act);
+      break;
+    }
+    case 'mugung': {
+      // 무궁화 꽃이 피었습니다: 돌아본 동안(t1~t2) 움직이면 걸림. 세는 빠르기는 매번 다르다
+      let at = bt;
+      for (let i = 0; i < a.steps; i++) {
+        const tot = rand(1.5, 3.0) * W;
+        const t1 = at + tot;
+        addHz(party, { k: 'mugung', x: b.x, y: b.y, t1, tot, t2: t1 + a.stop, dmg: a.dmg || 2, hit: new Set(), n: a.n || 0, speed: a.speed || 130 });
+        at = t1 + a.stop + 0.3;
+      }
+      b.hold = b.sigUntil = at;
+      break;
+    }
     case 'jump':
       b.act = { type: 'jump', a, left: a.count, stage: 'up', t: bt + 0.4 };
       break;
@@ -1070,13 +1150,23 @@ function doAction(party, a) {
 
 function chargeAim(party, act) {
   const b = party.boss;
-  const t = pickAlive(party) || { x: C.W / 2, y: C.H - 100 };
-  const ang = aimAt(b, t);
-  const e = rayEnd(b.x, b.y, ang, C.BOSS_R + 6);
-  act.ex = e.x;
-  act.ey = e.y;
+  act.target = pickAlive(party);
+  act.lockAt = party.bt + (act.track || 0);
   act.stage = 'aim';
-  addHz(party, { k: 'dash', x: b.x, y: b.y, x2: e.x, y2: e.y, w: C.BOSS_R * 1.6, t1: act.t, tot: act.t - party.bt, dmg: 0 });
+  act.hz = addHz(party, { k: 'dash', x: b.x, y: b.y, x2: b.x, y2: b.y, w: C.BOSS_R * 1.6, t1: act.t, tot: act.t - party.bt, dmg: 0 });
+  chargeLine(party, act);
+}
+
+// 돌진 경로: 화면 끝까지, 벽이 있으면 벽까지만
+function chargeLine(party, act) {
+  const b = party.boss;
+  const t = (act.target && act.target.state === 'alive' && act.target) || pickAlive(party) || { x: C.W / 2, y: C.H - 100 };
+  let e = rayEnd(b.x, b.y, aimAt(b, t), C.BOSS_R + 6);
+  const w = wallBetween(party.walls, b.x, b.y, e.x, e.y, C.BOSS_R * 0.75);
+  act.wall = w ? w.q : null;
+  if (w) e = w;
+  act.ex = act.hz.x2 = e.x;
+  act.ey = act.hz.y2 = e.y;
 }
 
 // 돌진 / 점프 같은 "몸으로 하는" 공격 진행
@@ -1089,6 +1179,7 @@ function actStep(party, dt) {
   b.vy = 0;
   if (act.type === 'charge') {
     if (act.stage === 'aim') {
+      if (bt < act.lockAt) chargeLine(party, act);
       if (bt >= act.t) {
         act.stage = 'run';
         party.hazards = party.hazards.filter((h) => h.k !== 'dash');
@@ -1104,16 +1195,29 @@ function actStep(party, dt) {
     if (d <= step) {
       b.x = act.ex;
       b.y = act.ey;
+      if (act.wall) {
+        // 박치기! 기절
+        party.events.push(['bonk', Math.round(b.x), Math.round(b.y)]);
+        breakWall(party, act.wall);
+        party.walls = [];
+        b.act = null;
+        b.stun = bt + C.BONK_S;
+        b.cd = Math.max(b.cd, 0.8);
+        dealDamage(party, null, b.maxHp * C.BONK_DMG, b.x, b.y - 20, 0);
+        return;
+      }
       party.events.push(['thud', Math.round(b.x), Math.round(b.y)]);
       const off = Math.random() * Math.PI;
       for (let i = 0; i < 10; i++)
         pushBullet(party, b.x, b.y, off + (i / 10) * Math.PI * 2, 160 * party.diff.bullet, { r: 6, shape: 3, color: 5 });
       act.left--;
       if (act.left > 0) {
-        act.t = bt + a.warn * party.diff.warn * 0.75;
+        act.track = a.walls ? a.track * party.diff.warn * 0.7 : 0;
+        act.t = bt + a.warn * party.diff.warn * 0.75 + act.track;
         chargeAim(party, act);
       } else {
         b.act = null;
+        party.walls = [];
         b.retarget = 0;
         b.cd = Math.max(b.cd, 0.7);
       }
@@ -1122,6 +1226,42 @@ function actStep(party, dt) {
       b.vy = (dy / d) * sp;
       b.x += (dx / d) * step;
       b.y += (dy / d) * step;
+    }
+    return;
+  }
+  if (act.type === 'hide') {
+    if (act.stage === 'move') {
+      const k = clamp((bt - act.t0) / 0.6, 0, 1);
+      const e = k * k * (3 - 2 * k);
+      b.x = act.sx + (act.lx - act.sx) * e;
+      b.y = act.sy + (act.ly - act.sy) * e;
+      b.air = k < 1 ? Math.sin(k * Math.PI) * 0.6 + 0.01 : 0;
+      if (k >= 1) {
+        const warn = (act.left === a.steps ? a.warn : a.next || a.warn) * party.diff.warn;
+        act.stage = 'stare';
+        act.t = bt + warn;
+        addHz(party, { k: 'gaze', x: b.x, y: b.y, t1: act.t, tot: warn, dmg: a.dmg || 2 });
+      }
+    } else if (act.stage === 'stare' && bt >= act.t) {
+      // 제일 많이 숨은 벽은 부서진다 → 다음에는 다른 벽을 찾아야 함
+      const cnt = new Map();
+      for (const p of alivePlayers(party)) {
+        const w = sheltered(party.walls, b, p);
+        if (w) cnt.set(w.q, (cnt.get(w.q) || 0) + 1);
+      }
+      act.broken = [...cnt].sort((x, y) => y[1] - x[1])[0]?.[0];
+      act.stage = 'after';
+      act.t = bt + 0.4;
+    } else if (act.stage === 'after' && bt >= act.t) {
+      if (act.broken) breakWall(party, act.broken);
+      act.left--;
+      if (act.left > 0) hideMove(party, act);
+      else {
+        b.act = null;
+        party.walls = [];
+        b.retarget = 0;
+        b.cd = Math.max(b.cd, 0.6);
+      }
     }
     return;
   }
@@ -1473,6 +1613,29 @@ function updateHazards(party, now) {
           if (hurt(party, p, h.dmg, now, 'wave')) h.hit.add(p.id);
         });
         break;
+      case 'gaze':
+        if (bt >= h.t1) {
+          const walls = party.walls.slice();
+          strike(party, h.dmg, 'gaze', (p) => !sheltered(walls, h, p));
+          party.events.push(['gaze', Math.round(h.x), Math.round(h.y), ...walls.flatMap((q) => [q.x, q.y, q.w, q.h])]);
+          continue;
+        }
+        break;
+      case 'mugung':
+        // 세는 동안 천천히 퍼지는 탄 한 바퀴 → 멈춰 있어도 되는 자리를 골라야 함
+        if (!h.shot && h.n && bt >= h.t1 - h.tot) {
+          h.shot = true;
+          const off = Math.random() * Math.PI;
+          for (let i = 0; i < h.n; i++)
+            pushBullet(party, party.boss.x, party.boss.y, off + (i / h.n) * Math.PI * 2, h.speed * party.diff.bullet, { r: 7, shape: 2, color: 7 });
+        }
+        if (bt >= h.t2 + extra) continue;
+        each(h, (p, at) => {
+          // 반응할 시간 0.35초는 봐줌
+          if (at < h.t1 + 0.35 || h.hit.has(p.id) || !(M.inputDir(p.input) || p.dashLeft > 0)) return;
+          if (hurt(party, p, h.dmg, now, 'mugung')) h.hit.add(p.id);
+        });
+        break;
       case 'share':
         // 막 뛰어 들어온 사람도 세어 주려고 제일 느린 사람의 지연만큼 기다렸다가 판정
         if (bt >= h.t1 + extra) {
@@ -1565,7 +1728,7 @@ function update(party, now, dt) {
       p.dashLeft = 0;
       p.moveT = 0;
     }
-    if (p.state === 'alive') M.step(p, p.input, dt, p.job.move);
+    if (p.state === 'alive') M.step(p, p.input, dt, p.job.move, solidWalls(party));
   }
 
   if (party.status !== 'playing') return;
@@ -1653,7 +1816,7 @@ function update(party, now, dt) {
           if (b.sigUntil > bt) b.cd = b.sigUntil - bt + 0.5;
         } else b.cd = 0.3;
       }
-      if (party.coop && bt >= b.mechAt && !b.shield && !hasHazard(party, ['tiles', 'wave', 'share', 'spread'])) {
+      if (party.coop && bt >= b.mechAt && !b.shield && !b.act && !hasHazard(party, ['tiles', 'wave', 'share', 'spread', 'mugung'])) {
         startMech(party);
         b.mechAt = bt + rand(party.diff.mech[0], party.diff.mech[1]);
       }
@@ -1697,6 +1860,8 @@ function update(party, now, dt) {
       bl.x += bl.vx * dt;
       bl.y += bl.vy * dt;
     }
+    const solid = solidWalls(party);
+    if (solid.length) party.bullets = party.bullets.filter((bl) => !solid.some((q) => inRect(q, bl.x, bl.y, bl.r * 0.5)));
     party.bullets = party.bullets.filter((bl) => bl.x > -40 && bl.x < C.W + 40 && bl.y > -40 && bl.y < C.H + 40);
 
     updateHazards(party, now);
@@ -1705,7 +1870,7 @@ function update(party, now, dt) {
     // 보스 몸에 닿으면 (돌진 중에는 더 아픔)
     for (const p of alivePlayers(party)) {
       const o = p.lag ? bossAgo(party, p.lag) : party.trail[party.trail.length - 1];
-      if (o && o.air <= 0 && Math.hypot(p.x - o.x, p.y - o.y) < C.BOSS_R * 0.85 + C.HIT_R) hurt(party, p, o.run || C.CONTACT_DMG, now, 'body');
+      if (o && o.air <= 0 && bt >= b.stun && Math.hypot(p.x - o.x, p.y - o.y) < C.BOSS_R * 0.85 + C.HIT_R) hurt(party, p, o.run || C.CONTACT_DMG, now, 'body');
     }
 
     // 플레이어 피격
@@ -1786,7 +1951,7 @@ function nextAction(party) {
   const ph = party.teacher.phases[Math.min(b.phase, party.teacher.phases.length - 1)];
   const acts = ph.actions;
   // 모여!/흩어져!/퀴즈 경고 중에는 탄막만, 봉인 중에는 큰 광역기 금지
-  const mech = hasHazard(party, ['tiles', 'wave', 'share', 'spread']);
+  const mech = hasHazard(party, ['tiles', 'wave', 'share', 'spread', 'mugung']);
   for (let tries = 0; tries < acts.length * 2; tries++) {
     if (!b.bag.length) {
       b.bag = acts.map((_, i) => i).sort(() => Math.random() - 0.5);
@@ -1819,6 +1984,7 @@ function endBattle(party, now) {
   party.shots = [];
   party.hazards = [];
   party.late = [];
+  party.walls = [];
   party.minions = [];
   party.seal = null;
   party.wave = null;
@@ -1873,6 +2039,13 @@ function hazardView(h, bt) {
       o.a = r2(h.a0 + h.rot * Math.max(0, bt - h.t1));
       o.rot = r2(h.rot);
       o.w = h.w;
+      o.end = r2(h.t2 - bt);
+      break;
+    case 'gaze':
+      o.x = Math.round(h.x);
+      o.y = Math.round(h.y);
+      break;
+    case 'mugung':
       o.end = r2(h.t2 - bt);
       break;
     case 'pool':
@@ -1975,6 +2148,7 @@ function snapshot(party, now) {
       need: Math.min(party.seal.pads.length, Math.max(1, inGame(party).length)),
     },
     hazards: party.hazards.filter((h) => h.t1 - bt <= h.tot + 0.01 && !(h.t2 != null && bt >= h.t2) && !(h.k === 'share' && bt >= h.t1)).map((h) => hazardView(h, bt)),
+    walls: party.walls.map((q) => [q.id, q.x, q.y, q.w, q.h, bt >= q.on ? 1 : 0]),
     minions: party.minions.filter((m) => !m.dead).map((m) => [Math.round(m.x), Math.round(m.y), m.r, m.kind, Math.round((m.hp / m.maxHp) * 100), m.id, m.look]),
     bullets: party.bullets.map((bl) => [
       Math.round(bl.x),
@@ -1995,6 +2169,8 @@ function snapshot(party, now) {
 module.exports = {
   C,
   setLag,
+  sheltered,
+  solidWalls,
   tileSafe,
   nearestSafe,
   waveX,

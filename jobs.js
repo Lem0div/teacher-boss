@@ -27,7 +27,7 @@ module.exports = [
     hp: 10,
     move: 1.0,
     desc: '뭐든 무난하게 잘하는 기본형. 처음이라면 이 직업.',
-    basic: { name: '연필', cd: 260, dmg: 8, speed: 1800, r: 4, count: 1, spread: 0 },
+    basic: { name: '연필', cd: 245, dmg: 8, speed: 1800, r: 4, count: 1, spread: 0 },
     q: { name: '산탄', type: 'spread', cd: 5000, count: 5, spread: 0.18, dmg: 6, speed: 1600, r: 5 },
     e: { name: '형광펜', type: 'breaker', cd: 8500, dmg: 45, speed: 1200, r: 14 },
     ult: { name: '시간 정지', desc: '파동이 보스에 닿으면 2.5초 동안 보스·탄·광역기가 멈춤', type: 'timeStop', max: 200, dur: 2500 },

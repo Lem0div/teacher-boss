@@ -117,6 +117,8 @@ type PartyState = {
   boss: Boss | null;
   seal: Seal | null;
   hazards: Hz[];
+  // 벽(책장): id, 가운데 x, y, 폭, 높이, 단단해졌는지
+  walls: [number, number, number, number, number, number][];
   // x, y, r, kind(0 쫓아옴 1 튕김), 체력%, id, 모양
   minions: [number, number, number, number, number, number, string][];
   // x, y, r, vx, vy, 피해, 모양, 색
@@ -260,6 +262,7 @@ export default function PartyPage() {
     let lastHitSfx = 0;
     let lastBlk = 0;
     let rosterKey = '';
+    let gazeFx: { x: number; y: number; walls: number[][]; life: number } | null = null; // 노려보기가 터진 순간
 
     // ---------- 사운드 (WebAudio) ----------
     let actx: AudioContext | null = null;
@@ -657,6 +660,27 @@ export default function PartyPage() {
           burst(n(1), n(2), 10, ['#e8dcc4', '#c9b99a'], 160, 6, 0.5);
           sfx('dash', 0.5);
           break;
+        case 'bonk':
+          boom(n(1), n(2), 90, '꽝!!', '#ffd84d', 0.7);
+          burst(n(1), n(2), 34, ['#c98d4f', '#8a5a2f', '#ffd84d', '#ffffff'], 340, 7, 0.8, 500);
+          bigText('박치기 성공!', '기절한 동안 추가 피해', '#ffd84d', 1.4);
+          fx.shake = Math.max(fx.shake, 20);
+          sfx('brk');
+          sfx('boom', 0.7);
+          break;
+        case 'wbrk':
+          burst(n(1), n(2), 20, ['#c98d4f', '#8a5a2f', '#e8475f', '#4c9bff'], 220, 6, 0.7, 500);
+          sfx('pop', 0.6);
+          break;
+        case 'gaze': {
+          const walls: number[][] = [];
+          for (let i = 3; i + 3 < e.length; i += 4) walls.push([n(i), n(i + 1), n(i + 2), n(i + 3)]);
+          gazeFx = { x: n(1), y: n(2), walls, life: 0.4 };
+          fx.shake = Math.max(fx.shake, 14);
+          sfx('laser', 0.5);
+          sfx('boom', 1.5);
+          break;
+        }
         case 'thud':
           boom(n(1), n(2), 50, '쿵', '#ffb84d', 0.4);
           fx.shake = Math.max(fx.shake, 10);
@@ -1385,17 +1409,140 @@ export default function PartyPage() {
       ctx.restore();
     };
 
+    // 벽 뒤 그림자 (시선이 닿지 않는 곳). q: [x, y, 폭, 높이]
+    const shadowPath = (ctx: Ctx, ox: number, oy: number, q: number[]) => {
+      const mid = Math.atan2(q[1] - oy, q[0] - ox);
+      let lo: [number, number, number] = [9, 0, 0];
+      let hi: [number, number, number] = [-9, 0, 0];
+      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        const cx = q[0] + (sx * q[2]) / 2;
+        const cy = q[1] + (sy * q[3]) / 2;
+        const d = Math.atan2(cy - oy, cx - ox) - mid;
+        const a = Math.atan2(Math.sin(d), Math.cos(d));
+        if (a < lo[0]) lo = [a, cx, cy];
+        if (a > hi[0]) hi = [a, cx, cy];
+      }
+      const far = 1600;
+      ctx.beginPath();
+      ctx.moveTo(lo[1], lo[2]);
+      ctx.lineTo(ox + Math.cos(mid + lo[0]) * far, oy + Math.sin(mid + lo[0]) * far);
+      ctx.lineTo(ox + Math.cos(mid) * far * 1.5, oy + Math.sin(mid) * far * 1.5);
+      ctx.lineTo(ox + Math.cos(mid + hi[0]) * far, oy + Math.sin(mid + hi[0]) * far);
+      ctx.lineTo(hi[1], hi[2]);
+      ctx.closePath();
+    };
+    const drawGaze = (ctx: Ctx, s: PartyState, dt: number) => {
+      const h = s.hazards.find((q) => q.k === 'gaze' && q.rem > 0);
+      if (h) {
+        const prog = clampN(1 - h.rem / h.tot, 0, 1);
+        ctx.fillStyle = `rgba(232,71,95,${0.06 + prog * 0.2})`;
+        ctx.fillRect(0, 0, W, H);
+        // 기말고사는 절반쯤 지나면 그림자 표시가 사라짐 → 외워두기
+        const a = s.diff === 'final' ? clampN(1.6 - prog * 2.6, 0, 1) : 1;
+        if (a > 0) {
+          ctx.globalAlpha = a;
+          for (const q of s.walls) {
+            shadowPath(ctx, h.x ?? 0, h.y ?? 0, q.slice(1));
+            ctx.fillStyle = '#d8f3dc';
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+        }
+      }
+      if (gazeFx) {
+        gazeFx.life -= dt;
+        if (gazeFx.life <= 0) {
+          gazeFx = null;
+          return;
+        }
+        ctx.globalAlpha = (gazeFx.life / 0.4) * 0.6;
+        ctx.fillStyle = '#ffd84d';
+        ctx.fillRect(0, 0, W, H);
+        for (const q of gazeFx.walls) {
+          shadowPath(ctx, gazeFx.x, gazeFx.y, q);
+          ctx.fillStyle = '#4a4358';
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+    };
+    // 책장 모양의 벽
+    const BOOKS = ['#e8475f', '#4c9bff', '#ffd84d', '#3dbf6e', '#9b6bff', '#f59f2a'];
+    const wallUp = new Map<number, number>();
+    const drawWalls = (ctx: Ctx, s: PartyState, dt: number) => {
+      const list = s.walls || [];
+      for (const id of [...wallUp.keys()]) if (!list.some((q) => q[0] === id)) wallUp.delete(id);
+      for (const [id, x, y, w, h, on] of list) {
+        const up = on ? 1 : Math.min(1, (wallUp.get(id) ?? 0) + dt / 0.6);
+        wallUp.set(id, up);
+        const l = x - w / 2;
+        const top = y - h / 2;
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = INK;
+        if (up < 1) {
+          dashed(ctx, true);
+          ctx.strokeRect(l, top, w, h);
+          dashed(ctx, false);
+        }
+        ctx.save();
+        ctx.translate(x, y + h / 2);
+        ctx.scale(1, up);
+        ctx.translate(-x, -y - h / 2);
+        ctx.fillStyle = 'rgba(43,34,51,0.18)';
+        ctx.fillRect(l + 5, top + 6, w, h);
+        ctx.beginPath();
+        ctx.roundRect(l, top, w, h, 5);
+        ctx.fillStyle = '#c98d4f';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        for (let row = 0; row < 2; row++) {
+          const ry = top + 5 + row * (h / 2 - 1);
+          const rh = h / 2 - 8;
+          ctx.fillStyle = '#8a5a2f';
+          ctx.fillRect(l + 5, ry, w - 10, rh);
+          let bx = l + 6;
+          for (let i = 0; bx < l + w - 14; i++) {
+            const bw = 7 + ((id + i * 3 + row) % 3) * 2;
+            const bh = rh - ((id + i + row) % 3) * 3;
+            ctx.fillStyle = BOOKS[(id + i * 2 + row * 3) % BOOKS.length];
+            ctx.fillRect(bx, ry + rh - bh, bw, bh);
+            ctx.lineWidth = 1.2;
+            ctx.strokeRect(bx, ry + rh - bh, bw, bh);
+            bx += bw + 1;
+          }
+        }
+        ctx.restore();
+      }
+    };
+    // 머리 쓰는 패턴의 안내말. 무궁화는 한 글자씩 세다가 돌아보면 "멈춰!"
+    const hintOf = (s: PartyState): { text: string; rem: number; hot?: boolean } | null => {
+      const g = s.hazards.find((h) => h.k === 'gaze' && h.rem > 0);
+      if (g) return { text: '벽 뒤에 숨어!', rem: g.rem };
+      const m = s.hazards.find((h) => h.k === 'mugung');
+      if (m) {
+        if (m.rem <= 0) return { text: '멈춰!!', rem: m.end ?? 0, hot: true };
+        const full = '무궁화 꽃이 피었습니다';
+        return { text: full.slice(0, Math.ceil(full.length * clampN(1 - m.rem / m.tot, 0.02, 1))), rem: m.rem };
+      }
+      const d = s.hazards.find((h) => h.k === 'dash');
+      if (d && s.walls?.length) return { text: '벽에 박치기 시켜!', rem: d.rem };
+      return null;
+    };
+
     // 전용 패턴의 문제 + 남은 시간 (맨 위에 그림)
     const drawQuestion = (ctx: Ctx, s: PartyState) => {
       const q = s.hazards.find((h) => h.k === 'tiles' && h.rem > 0);
       const w = q ? null : s.hazards.find((h) => h.k === 'wave' && h.rem > 0);
-      const h = q || w;
+      const hint = q || w ? null : hintOf(s);
+      const h = q || w || hint;
       if (!h) return;
-      const text = q ? q.q || '' : '섬이 있는 줄로!';
+      const text = hint ? hint.text : q ? q.q || '' : '섬이 있는 줄로!';
+      const hot = !!hint?.hot;
       ctx.font = font(24, 'title');
       const tw = Math.max(200, ctx.measureText(text).width + 84);
-      card(ctx, W / 2 - tw / 2, 76, tw, 44, '#fff7d6', 12);
-      txt(ctx, text, W / 2 - 18, 106, 24, INK, 'center');
+      card(ctx, W / 2 - tw / 2, 76, tw, 44, hot ? RED : '#fff7d6', 12);
+      txt(ctx, text, W / 2 - 18, 106, 24, hot ? '#ffffff' : INK, 'center');
       const cx = W / 2 + tw / 2 - 26;
       circlePath(ctx, cx, 98, 15);
       ctx.fillStyle = h.rem < 1 ? RED : INK;
@@ -1881,7 +2028,13 @@ export default function PartyPage() {
               hist.length = 0;
               corr.x = corr.y = 0;
             } else {
-              Movement.step(local, keys, dt, myJob?.move ?? 1);
+              Movement.step(
+                local,
+                keys,
+                dt,
+                myJob?.move ?? 1,
+                (s.walls || []).filter((q) => q[5]).map((q) => ({ x: q[1], y: q[2], w: q[3], h: q[4] }))
+              );
 
               // 새 스냅샷이 오면: RTT 전 내 위치와 서버 위치의 차이만 보정
               if (newSnap && hist.length) {
@@ -2063,6 +2216,13 @@ export default function PartyPage() {
 
           drawTiles(ctx, s, t);
           drawWaves(ctx, s, t, eb);
+          drawGaze(ctx, s, dt);
+          drawWalls(ctx, s, dt);
+          if (s.hazards.some((h) => h.k === 'mugung' && h.rem <= 0)) {
+            ctx.lineWidth = 14;
+            ctx.strokeStyle = RED;
+            ctx.strokeRect(0, 0, W, H);
+          }
 
           // 부하
           for (const m of s.minions || []) {

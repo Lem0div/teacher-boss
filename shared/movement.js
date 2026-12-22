@@ -36,8 +36,25 @@ function inputDir(input) {
   return { x: dx / len, y: dy / len };
 }
 
+// 벽(책장) 밖으로 밀어내기. walls: [{ x, y, w, h }] (x, y 는 가운데)
+function pushOut(m, walls) {
+  for (const q of walls) {
+    const ox = q.w / 2 + PLAYER_R - Math.abs(m.x - q.x);
+    const oy = q.h / 2 + PLAYER_R - Math.abs(m.y - q.y);
+    if (ox <= 0 || oy <= 0) continue;
+    if (ox < oy) m.x += m.x < q.x ? -ox : ox;
+    else m.y += m.y < q.y ? -oy : oy;
+  }
+}
+
+// 대시 중에는 벽을 뛰어넘고, 끝난 자리가 벽 안이면 밀려난다
+function step(m, input, dt, mul, walls) {
+  move(m, input, dt, mul);
+  if (walls && walls.length && !(m.dashLeft > 0)) pushOut(m, walls);
+}
+
 // m: { x, y, moveT, dashLeft, dashDx, dashDy } 를 직접 바꾼다
-function step(m, input, dt, mul) {
+function move(m, input, dt, mul) {
   const k = mul == null ? 1 : mul;
 
   if (m.dashLeft > 0) {
@@ -89,5 +106,6 @@ module.exports = {
   speedFactor,
   inputDir,
   step,
+  pushOut,
   startDash,
 };

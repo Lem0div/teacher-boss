@@ -15,7 +15,7 @@ declare const Movement: {
   DASH_INV: number;
   speedFactor(moveT: number): number;
   inputDir(input: MoveInput): { x: number; y: number } | null;
-  step(m: Mover, input: MoveInput, dt: number, mul?: number): void;
+  step(m: Mover, input: MoveInput, dt: number, mul?: number, walls?: { x: number; y: number; w: number; h: number }[]): void;
   startDash(m: Mover, input: MoveInput): boolean;
 };
 

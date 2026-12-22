@@ -17,6 +17,9 @@
 // 전용 패턴 (선생님마다 하나씩, 화면 전체가 터지고 안전한 칸만 산다)
 //   tiles(style: korean 맞춤법 원고지 / math 사분면 / science 산·염기 바둑판 / english 객관식, steps 번 연속, safe 정답 칸 수(국어),
 //         warn 첫 경고, next 다음 경고)   wave(사회: 화면을 가로지르는 파도 count번, gap 높이의 섬만 안전, shift 섬이 움직이는 거리)
+// 머리 쓰는 패턴 (벽 = 책장. 보스 탄과 시선을 막는다)
+//   hide(steps 번 노려봄. 벽 그림자에 숨어야 안전, 쓴 벽은 부서짐)   mugung(무궁화 꽃이: 돌아본 stop 초 동안 움직이면 걸림)
+//   charge 에 walls 를 넣으면 벽이 생기고 track 초 동안 조준이 따라다님 → 벽 쪽으로 유인하면 박치기하고 기절
 //   side(옆에서 줄지어 날아오는 탄 n개)
 // 탄 모양 shape: 0 구슬, 1 쌀알(길쭉), 2 별, 3 큰 구슬, 4 마름모, 5 지구본
 // 탄 색 color: 0 빨강, 1 노랑, 2 하늘, 3 보라, 4 초록, 5 주황, 6 하양, 7 분홍
@@ -36,8 +39,8 @@ module.exports = [
         name: '받아쓰기 시작',
         actions: [
           { type: 'tiles', name: '맞춤법 원고지', style: 'korean', safe: 3, warn: 3.0, dmg: 2, cd: 1 },
+          { type: 'hide', name: '눈 마주치면 발표!', steps: 1, warn: 2.8, next: 2.4, dmg: 2, cd: 1 },
           { type: 'rain', n: 10, speed: 175, r: 6, shape: 1, color: 0, cd: 1.7 },
-          { type: 'aim', count: 3, speed: 220, spread: 0.18, r: 6, shape: 1, color: 1, cd: 1.6 },
           { type: 'slam', name: '국어사전 쿵!', obj: 'book', r: 58, warn: 1.4, dmg: 1, extra: 1, cd: 2.4 },
         ],
       },
@@ -45,8 +48,9 @@ module.exports = [
         name: '빨간 펜 채점',
         actions: [
           { type: 'tiles', name: '맞춤법 원고지', style: 'korean', safe: 2, warn: 3.0, dmg: 2, cd: 1 },
+          { type: 'mugung', name: '무궁화 꽃이 피었습니다', steps: 2, stop: 1.1, n: 12, speed: 125, dmg: 2, cd: 1 },
+          { type: 'charge', name: '책장 돌진', walls: 3, track: 1.3, count: 2, warn: 0.7, speed: 760, dmg: 2, cd: 1.4 },
           { type: 'rain', n: 14, speed: 185, r: 6, shape: 1, color: 0, cd: 1.7 },
-          { type: 'aim', count: 5, speed: 220, spread: 0.2, r: 6, shape: 1, color: 1, cd: 1.7 },
           { type: 'slam', name: '국어사전 쿵!', obj: 'book', r: 60, warn: 1.3, dmg: 1, extra: 2, cd: 2.4 },
           { type: 'summon', name: '받아쓰기 공책', kind: 'chase', look: 'note', count: 2, hp: 30, speed: 80, life: 8, r: 12, dmg: 1, cd: 2.6 },
         ],
@@ -55,8 +59,10 @@ module.exports = [
         name: '맞춤법 대폭발',
         actions: [
           { type: 'tiles', name: '정답은 한 칸뿐', style: 'korean', safe: 1, steps: 2, warn: 3.2, next: 3.0, dmg: 1, cd: 1 },
+          { type: 'hide', name: '눈 마주치면 발표!', steps: 2, warn: 2.6, next: 2.4, dmg: 2, cd: 1 },
+          { type: 'charge', name: '책장 돌진', walls: 3, track: 1.3, count: 2, warn: 0.7, speed: 760, dmg: 2, cd: 1.4 },
+          { type: 'mugung', name: '무궁화 꽃이 피었습니다', steps: 2, stop: 1.1, n: 12, speed: 125, dmg: 2, cd: 1 },
           { type: 'rain', n: 18, speed: 195, r: 6, shape: 1, color: 0, cd: 1.8 },
-          { type: 'aim', count: 5, speed: 230, spread: 0.2, r: 6, shape: 1, color: 1, cd: 1.7 },
           { type: 'slam', name: '국어사전 비', obj: 'book', r: 56, warn: 1.3, dmg: 1, extra: 3, cd: 2.6 },
           { type: 'summon', name: '받아쓰기 공책', kind: 'chase', look: 'note', count: 3, hp: 35, speed: 90, life: 8, r: 12, dmg: 1, cd: 2.6 },
         ],
@@ -77,8 +83,8 @@ module.exports = [
         name: '일차방정식',
         actions: [
           { type: 'tiles', name: '사분면', style: 'math', steps: 1, warn: 2.8, dmg: 2, cd: 1 },
+          { type: 'charge', name: '책장 돌진', walls: 3, track: 1.3, count: 2, warn: 0.7, speed: 760, dmg: 2, cd: 1.4 },
           { type: 'line', name: '자로 쭉!', mode: 'aim', count: 1, warn: 1.2, width: 24, dmg: 1, active: 0.35, cd: 2.0 },
-          { type: 'wall', name: '모눈종이', rows: 1, gap: 5, speed: 130, r: 6, shape: 4, color: 6, cd: 2.4 },
           { type: 'summon', name: '숫자 친구들', kind: 'bounce', look: 'num', count: 2, hp: 30, speed: 120, life: 7, r: 11, dmg: 1, cd: 2.4 },
         ],
       },
@@ -86,20 +92,22 @@ module.exports = [
         name: '좌표평면',
         actions: [
           { type: 'tiles', name: '사분면', style: 'math', steps: 2, warn: 2.8, next: 2.4, dmg: 2, cd: 1 },
+          { type: 'hide', name: '눈 마주치면 발표!', steps: 2, warn: 2.8, next: 2.5, dmg: 2, cd: 1 },
           { type: 'cross', name: '더하기 빼기', arms: 4, dur: 2.0, interval: 0.14, speed: 170, rotSpeed: 1.1, r: 5, shape: 4, color: 2, cd: 2.8 },
           { type: 'line', name: '자로 쭉!', mode: 'aim', count: 2, warn: 1.1, width: 24, dmg: 1, active: 0.35, cd: 2.2 },
           { type: 'shockwave', name: '동그라미 그리기', speed: 170, thick: 18, dmg: 1, gaps: 3, warn: 1.0, count: 1, gap: 0.8, cd: 2.6 },
-          { type: 'wall', name: '모눈종이', rows: 1, gap: 4, speed: 130, r: 6, shape: 4, color: 6, cd: 2.6 },
         ],
       },
       {
         name: '도형의 습격',
         actions: [
           { type: 'tiles', name: '연속 사분면', style: 'math', steps: 3, warn: 2.8, next: 2.4, dmg: 1, cd: 1 },
+          { type: 'hide', name: '눈 마주치면 발표!', steps: 3, warn: 2.6, next: 2.3, dmg: 2, cd: 1 },
+          { type: 'charge', name: '책장 돌진', walls: 3, track: 1.3, count: 3, warn: 0.7, speed: 760, dmg: 2, cd: 1.4 },
+          { type: 'mugung', name: '무궁화 꽃이 피었습니다', steps: 2, stop: 1.1, n: 12, speed: 125, dmg: 2, cd: 1 },
           { type: 'sweep', name: '각도기', arms: 2, rot: 0.8, dur: 2.4, warn: 1.2, width: 18, dmg: 1, cd: 3.2 },
           { type: 'line', name: '격자 무늬', mode: 'grid', count: 4, warn: 1.2, width: 22, dmg: 1, active: 0.35, cd: 2.6 },
           { type: 'shockwave', name: '동그라미 그리기', speed: 180, thick: 18, dmg: 1, gaps: 3, warn: 0.9, count: 2, gap: 0.9, cd: 2.8 },
-          { type: 'summon', name: '숫자 친구들', kind: 'bounce', look: 'num', count: 3, hp: 35, speed: 135, life: 7, r: 11, dmg: 1, cd: 2.4 },
         ],
       },
     ],
@@ -118,16 +126,17 @@ module.exports = [
         name: '세계 여행',
         actions: [
           { type: 'wave', name: '거대한 파도', count: 1, warn: 2.2, speed: 260, w: 60, gap: 130, shift: 180, dmg: 2, cd: 1 },
+          { type: 'charge', name: '세계 일주 돌진', walls: 3, track: 1.3, count: 2, warn: 0.7, speed: 760, dmg: 2, cd: 1.4 },
           { type: 'side', name: '지구본 데굴데굴', n: 4, speed: 150, r: 17, shape: 5, color: 2, cd: 2.4 },
           { type: 'side', n: 7, speed: 180, r: 6, shape: 1, color: 5, cd: 1.8 },
-          { type: 'charge', name: '세계 일주 돌진', count: 1, warn: 1.1, speed: 650, dmg: 1, cd: 2.4 },
         ],
       },
       {
         name: '역사 탐험',
         actions: [
           { type: 'wave', name: '밀물과 썰물', count: 2, warn: 2.2, speed: 270, w: 60, gap: 120, shift: 190, dmg: 2, cd: 1 },
-          { type: 'charge', name: '왕복 탐험', count: 2, warn: 1.0, speed: 680, dmg: 1, cd: 2.6 },
+          { type: 'charge', name: '왕복 탐험', walls: 3, track: 1.3, count: 3, warn: 0.7, speed: 760, dmg: 2, cd: 1.4 },
+          { type: 'hide', name: '눈 마주치면 발표!', steps: 1, warn: 2.8, next: 2.4, dmg: 2, cd: 1 },
           { type: 'side', name: '지구본 데굴데굴', n: 5, speed: 165, r: 17, shape: 5, color: 2, cd: 2.4 },
           { type: 'side', n: 9, speed: 190, r: 6, shape: 1, color: 5, cd: 1.8 },
         ],
@@ -136,7 +145,9 @@ module.exports = [
         name: '대항해 시대',
         actions: [
           { type: 'wave', name: '태풍 주의보', count: 3, warn: 2.2, speed: 290, w: 64, gap: 115, shift: 200, dmg: 2, cd: 1 },
-          { type: 'charge', name: '왕복 탐험', count: 3, warn: 0.95, speed: 700, dmg: 1, cd: 2.8 },
+          { type: 'charge', name: '대항해 돌진', walls: 3, track: 1.3, count: 3, warn: 0.7, speed: 760, dmg: 2, cd: 1.4 },
+          { type: 'hide', name: '눈 마주치면 발표!', steps: 2, warn: 2.6, next: 2.4, dmg: 2, cd: 1 },
+          { type: 'mugung', name: '무궁화 꽃이 피었습니다', steps: 2, stop: 1.1, n: 12, speed: 125, dmg: 2, cd: 1 },
           { type: 'side', name: '지구본 데굴데굴', n: 6, speed: 180, r: 17, shape: 5, color: 2, cd: 2.4 },
           { type: 'side', n: 11, speed: 200, r: 6, shape: 1, color: 5, cd: 1.8 },
           { type: 'summon', name: '빙글빙글 나침반', kind: 'bounce', look: 'compass', count: 2, hp: 35, speed: 150, life: 7, r: 12, dmg: 1, cd: 2.4 },
@@ -158,7 +169,7 @@ module.exports = [
         name: '즐거운 실험',
         actions: [
           { type: 'tiles', name: '산·염기 반응', style: 'science', steps: 2, warn: 2.2, next: 1.7, dmg: 1, cd: 1 },
-          { type: 'flower', n: 12, speeds: [110, 160], r: 6, shape: 0, color: 4, cd: 1.8 },
+          { type: 'hide', name: '눈 마주치면 발표!', steps: 1, warn: 2.8, next: 2.4, dmg: 2, cd: 1 },
           { type: 'homing', name: '자석 구슬', count: 2, speed: 100, turn: 1.6, life: 2.2, r: 8, shape: 3, color: 3, cd: 2.2 },
           { type: 'jump', name: '중력 실험', count: 1, r: 85, warn: 1.4, dmg: 2, n: 10, speed: 170, cd: 2.8 },
         ],
@@ -167,7 +178,8 @@ module.exports = [
         name: '화학 반응',
         actions: [
           { type: 'tiles', name: '산·염기 반응', style: 'science', steps: 3, warn: 2.0, next: 1.5, dmg: 1, cd: 1 },
-          { type: 'burst', rings: 2, n: 12, interval: 0.3, rot: 0.2, speed: 145, r: 6, shape: 0, color: 4, cd: 2.4 },
+          { type: 'mugung', name: '무궁화 꽃이 피었습니다', steps: 2, stop: 1.1, n: 12, speed: 125, dmg: 2, cd: 1 },
+          { type: 'charge', name: '책장 돌진', walls: 3, track: 1.3, count: 2, warn: 0.7, speed: 760, dmg: 2, cd: 1.4 },
           { type: 'pool', name: '부글부글 용액', count: 2, r: 50, warn: 1.2, life: 4, dmg: 1, cd: 2.4 },
           { type: 'jump', name: '중력 실험', count: 1, r: 85, warn: 1.3, dmg: 2, n: 12, speed: 175, cd: 2.8 },
           { type: 'homing', name: '자석 구슬', count: 3, speed: 100, turn: 1.6, life: 2.4, r: 8, shape: 3, color: 3, cd: 2.2 },
@@ -177,8 +189,10 @@ module.exports = [
         name: '대폭발 실험',
         actions: [
           { type: 'tiles', name: '연쇄 반응', style: 'science', steps: 5, warn: 1.9, next: 1.3, dmg: 1, cd: 1 },
+          { type: 'hide', name: '눈 마주치면 발표!', steps: 3, warn: 2.6, next: 2.3, dmg: 2, cd: 1 },
+          { type: 'charge', name: '책장 돌진', walls: 3, track: 1.3, count: 2, warn: 0.7, speed: 760, dmg: 2, cd: 1.4 },
+          { type: 'mugung', name: '무궁화 꽃이 피었습니다', steps: 3, stop: 1.1, n: 12, speed: 125, dmg: 2, cd: 1 },
           { type: 'jump', name: '연속 점프', count: 2, r: 85, warn: 1.2, dmg: 2, n: 12, speed: 180, cd: 3.0 },
-          { type: 'flower', n: 16, speeds: [115, 165], r: 6, shape: 0, color: 4, cd: 1.9 },
           { type: 'pool', name: '부글부글 용액', count: 3, r: 50, warn: 1.1, life: 4, dmg: 1, cd: 2.4 },
           { type: 'summon', name: '플라스크 친구', kind: 'chase', look: 'flask', count: 2, hp: 35, speed: 90, life: 8, r: 12, dmg: 1, cd: 2.6 },
         ],
@@ -199,7 +213,7 @@ module.exports = [
         name: 'Hello!',
         actions: [
           { type: 'tiles', name: '객관식 시험', style: 'english', steps: 1, warn: 3.4, dmg: 2, cd: 1 },
-          { type: 'ring', n: 12, speed: 135, r: 6, shape: 2, color: 3, cd: 1.8 },
+          { type: 'mugung', name: '무궁화 꽃이 피었습니다', steps: 2, stop: 1.1, n: 12, speed: 125, dmg: 2, cd: 1 },
           { type: 'fan', n: 7, speed: 190, spread: 0.3, r: 6, shape: 2, color: 7, cd: 1.7 },
           { type: 'summon', name: '알파벳 친구들', kind: 'bounce', look: 'abc', count: 2, hp: 30, speed: 120, life: 7, r: 11, dmg: 1, cd: 2.4 },
         ],
@@ -208,8 +222,9 @@ module.exports = [
         name: 'Word Test',
         actions: [
           { type: 'tiles', name: '객관식 시험', style: 'english', steps: 2, warn: 3.4, next: 3.2, dmg: 2, cd: 1 },
+          { type: 'hide', name: '눈 마주치면 발표!', steps: 2, warn: 2.8, next: 2.5, dmg: 2, cd: 1 },
+          { type: 'charge', name: '책장 돌진', walls: 3, track: 1.3, count: 2, warn: 0.7, speed: 760, dmg: 2, cd: 1.4 },
           { type: 'spiral', count: 28, arms: 2, speed: 150, r: 5, shape: 2, color: 3, interval: 0.09, step: 0.36, cd: 3.0 },
-          { type: 'fan', n: 9, speed: 190, spread: 0.28, r: 6, shape: 2, color: 7, cd: 1.7 },
           { type: 'summon', name: '알파벳 친구들', kind: 'bounce', look: 'abc', count: 3, hp: 30, speed: 125, life: 7, r: 11, dmg: 1, cd: 2.4 },
         ],
       },
@@ -217,8 +232,10 @@ module.exports = [
         name: 'Speaking Time',
         actions: [
           { type: 'tiles', name: '깜짝 단어 시험', style: 'english', steps: 3, warn: 3.4, next: 3.0, dmg: 2, cd: 1 },
+          { type: 'mugung', name: '무궁화 꽃이 피었습니다', steps: 3, stop: 1.1, n: 12, speed: 125, dmg: 2, cd: 1 },
+          { type: 'hide', name: '눈 마주치면 발표!', steps: 2, warn: 2.6, next: 2.3, dmg: 2, cd: 1 },
+          { type: 'charge', name: '책장 돌진', walls: 3, track: 1.3, count: 3, warn: 0.7, speed: 760, dmg: 2, cd: 1.4 },
           { type: 'spiral', name: 'ABC 회오리', count: 34, arms: 3, speed: 155, r: 5, shape: 2, color: 3, interval: 0.1, step: 0.33, cd: 3.0 },
-          { type: 'ring', n: 16, speed: 140, r: 6, shape: 2, color: 7, cd: 1.8 },
           { type: 'summon', name: '알파벳 친구들', kind: 'bounce', look: 'abc', count: 4, hp: 35, speed: 135, life: 7, r: 11, dmg: 1, cd: 2.4 },
         ],
       },
