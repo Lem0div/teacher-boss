@@ -50,7 +50,7 @@ module.exports = [
       {
         name: '빨간 펜 채점',
         actions: [
-          { type: 'hide', name: '눈 마주치면 발표!', steps: 2, warn: 2.7, next: 2.5, dmg: 2, cd: 1 },
+          { type: 'hide', name: '눈 마주치면 발표!', steps: 2, warn: 2.7, next: 2.5, dmg: 1, cd: 1 },
           { type: 'bomb', name: '밀린 숙제', look: '숙제', hp: 95, life: 10, dmg: 2, cd: 1.5 },
           { type: 'tiles', name: '맞춤법 원고지', style: 'korean', safe: 2, warn: 3.0, dmg: 2, cd: 1 },
           { type: 'rain', n: 14, speed: 185, r: 6, shape: 1, color: 0, cd: 1.7 },
@@ -63,7 +63,7 @@ module.exports = [
         actions: [
           { type: 'bomb', name: '방학 숙제', look: '숙제', hp: 110, life: 10, dmg: 2, cd: 1.5 },
           { type: 'tiles', name: '정답은 한 칸뿐', style: 'korean', safe: 1, steps: 2, warn: 3.2, next: 3.0, dmg: 1, cd: 1 },
-          { type: 'hide', name: '눈 마주치면 발표!', steps: 2, warn: 2.6, next: 2.4, dmg: 2, cd: 1 },
+          { type: 'hide', name: '눈 마주치면 발표!', steps: 2, warn: 2.6, next: 2.4, dmg: 1, cd: 1 },
           { type: 'rain', n: 18, speed: 195, r: 6, shape: 1, color: 0, cd: 1.8 },
           { type: 'slam', name: '국어사전 비', obj: 'book', r: 56, warn: 1.3, dmg: 1, extra: 3, cd: 2.6 },
           { type: 'summon', name: '받아쓰기 공책', kind: 'chase', look: 'note', count: 3, hp: 35, speed: 90, life: 8, r: 12, dmg: 1, cd: 2.6 },
@@ -84,7 +84,7 @@ module.exports = [
       {
         name: '일차방정식',
         actions: [
-          { type: 'graph', name: 'y = ax 그래프', steps: 4, warn: 2.2, hold: 0.8, width: 22, dmg: 2, cd: 1 },
+          { type: 'graph', name: 'y = ax 그래프', steps: 4, warn: 2.2, hold: 0.8, width: 20, dmg: 1, cd: 1 },
           { type: 'bomb', name: '어려운 문제', look: '문제', hp: 80, life: 10, dmg: 2, cd: 1.5 },
           { type: 'line', name: '자로 쭉!', mode: 'aim', count: 1, warn: 1.2, width: 24, dmg: 1, active: 0.35, cd: 2.0 },
           { type: 'summon', name: '숫자 친구들', kind: 'bounce', look: 'num', count: 2, hp: 30, speed: 120, life: 7, r: 11, dmg: 1, cd: 2.4 },
@@ -93,7 +93,7 @@ module.exports = [
       {
         name: '좌표평면',
         actions: [
-          { type: 'graph', name: 'y = ax 그래프', steps: 6, warn: 2.2, hold: 0.8, width: 22, dmg: 2, cd: 1 },
+          { type: 'graph', name: 'y = ax 그래프', steps: 6, warn: 2.2, hold: 0.8, width: 20, dmg: 1, cd: 1 },
           { type: 'bomb', name: '어려운 문제', look: '문제', hp: 95, life: 10, dmg: 2, cd: 1.5 },
           { type: 'cross', name: '더하기 빼기', arms: 4, dur: 2.0, interval: 0.14, speed: 170, rotSpeed: 1.1, r: 5, shape: 4, color: 2, cd: 2.8 },
           { type: 'line', name: '자로 쭉!', mode: 'aim', count: 2, warn: 1.1, width: 24, dmg: 1, active: 0.35, cd: 2.2 },
@@ -103,7 +103,7 @@ module.exports = [
       {
         name: '도형의 습격',
         actions: [
-          { type: 'graph', name: 'y = ax 그래프', steps: 7, warn: 2.2, hold: 0.8, width: 22, dmg: 2, two: true, cd: 1 },
+          { type: 'graph', name: 'y = ax 그래프', steps: 7, warn: 2.2, hold: 0.8, width: 20, dmg: 2, two: true, cd: 1 },
           { type: 'bomb', name: '서술형 문제', look: '문제', hp: 110, life: 10, dmg: 2, cd: 1.5 },
           { type: 'line', name: '격자 무늬', mode: 'grid', count: 4, warn: 1.2, width: 22, dmg: 1, active: 0.35, cd: 2.6 },
           { type: 'shockwave', name: '동그라미 그리기', speed: 180, thick: 18, dmg: 1, gaps: 3, warn: 0.9, count: 2, gap: 0.9, cd: 2.8 },

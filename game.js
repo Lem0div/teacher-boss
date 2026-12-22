@@ -803,7 +803,7 @@ const AOE = new Set(['graph', 'bomb', 'hide', 'mugung', 'slam', 'line', 'shockwa
 const SIG = new Set(['tiles', 'wave', 'graph']);
 // 수학: y = ax 그래프. a 가 keys 순서대로 조금씩 바뀌며 직선이 돈다 (모두 정비례)
 const SLOPES = [-3, -2, -1.5, -1, -0.5, 0.5, 1, 1.5, 2, 3];
-const GRAPH_TURN = 0.5; // 도는 빠르기 (라디안/초)
+const GRAPH_TURN = 0.4; // 도는 빠르기 (라디안/초)
 function castGraph(party, a) {
   const W = party.diff.warn;
   let i = pick(a.two ? [5, 6, 7] : [3, 4, 5, 6]);
