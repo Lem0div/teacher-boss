@@ -43,7 +43,7 @@ function JobDetail({ j }: { j: Job }) {
   return (
     <div className="job-detail" key={j.id} style={cssVar(j.color)}>
       <div className="portrait">
-        <PlayerSprite job={j.id} color={j.color} scale={2.6} run />
+        <PlayerSprite job={j.id} color={j.color} scale={2.1} run />
         <span className="name">{j.name}</span>
         <span className="tag" style={cssVar(j.color)}>
           {j.role}
@@ -171,7 +171,7 @@ function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs:
         <>
           {jobs.map((j) => (
             <div key={j.id} className="row" style={{ marginBottom: 8, alignItems: 'center', gap: 12 }}>
-              <PlayerSprite job={j.id} color={j.color} scale={1.4} />
+              <PlayerSprite job={j.id} color={j.color} scale={1.1} />
               <div style={{ flex: 1, fontSize: 13 }}>
                 <b style={{ fontSize: 16 }}>{j.name}</b>{' '}
                 <span className="tag" style={cssVar(j.color)}>
@@ -398,7 +398,7 @@ export default function LobbyPage() {
     window.addEventListener('blur', onBlur);
 
     // 렌더 (서버 좌표를 부드럽게 보간, 움직이면 걷기 프레임)
-    const renderPos = new Map<string, { x: number; y: number; moving: number; flip: boolean }>();
+    const renderPos = new Map<string, { x: number; y: number; moving: number; ang: number }>();
     let raf = 0;
     let last = performance.now();
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -446,7 +446,7 @@ export default function LobbyPage() {
           ctx.beginPath();
           ctx.rect(-38, -44, 76, 72);
           ctx.clip();
-          drawArt(ctx, bossArt(tc.id, tc.color, 0), 0, -6, BOSS_BOX.cx, 46, { scale: 0.62 });
+          drawArt(ctx, bossArt(tc.id, tc.color, 0), 0, -8, BOSS_BOX.cx, BOSS_BOX.cy, { scale: 0.66 });
           ctx.restore();
           ctx.strokeRect(-38, -44, 76, 72);
           txt(ctx, tc.subject, 0, 47, 15, INK, 'center', '', 'title');
@@ -466,7 +466,7 @@ export default function LobbyPage() {
         for (const p of sorted) {
           let r = renderPos.get(p.id);
           if (!r) {
-            r = { x: p.x, y: p.y, moving: 0, flip: false };
+            r = { x: p.x, y: p.y, moving: 0, ang: Math.PI / 2 };
             renderPos.set(p.id, r);
           }
           const dx = p.x - r.x;
@@ -480,16 +480,15 @@ export default function LobbyPage() {
           }
           const mv = Math.hypot(dx, dy) > 1.2;
           r.moving = mv ? 0.15 : Math.max(0, r.moving - dt);
-          if (Math.abs(dx) > 1) r.flip = dx < 0;
+          if (mv) {
+            // 걷는 방향으로 부드럽게 돌기
+            const to = Math.atan2(dy, dx) - r.ang;
+            r.ang += Math.atan2(Math.sin(to), Math.cos(to)) * Math.min(1, dt * 14);
+          }
           const walking = r.moving > 0;
           const frame = walking ? 1 + (Math.floor(s * 8) % 2) : 0;
-          const bob = walking ? Math.abs(Math.sin(s * 12.5)) * -3 : Math.sin(s * 3) * 0.8;
           const ry = Math.max(175, r.y);
-          ctx.beginPath();
-          ctx.ellipse(r.x, ry + 18, 13, 4, 0, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(43,34,51,0.15)';
-          ctx.fill();
-          drawArt(ctx, playerArt(p.job, p.color, frame), r.x, ry + 18 + bob, PLAYER_BOX.cx, 31, { scale: 1.6, flip: r.flip, rot: walking ? Math.sin(s * 12.5) * 0.06 : 0 });
+          drawArt(ctx, playerArt(p.job, p.color, frame), r.x, ry, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 1.35, rot: r.ang, shadow: true });
           const me = p.id === socket.id;
           txt(ctx, p.name, r.x, ry - 38, 15, me ? '#e8475f' : INK, 'center', '#fff', 'title', 5);
           if (me) {
@@ -620,7 +619,7 @@ export default function LobbyPage() {
           </div>
           <div className="row">
             <span className="me-chip">
-              {myJob && <PlayerSprite job={myJob.id} color={myJob.color} scale={0.9} />}
+              {myJob && <PlayerSprite job={myJob.id} color={myJob.color} scale={0.72} />}
               <span>{name}</span>
             </span>
             <button className="btn" onClick={() => setShowTutorial(true)}>
@@ -643,7 +642,7 @@ export default function LobbyPage() {
               <div className="job-grid">
                 {jobs.map((j) => (
                   <div key={j.id} className={`job-card${job === j.id ? ' on' : ''}`} style={cssVar(j.color)} onClick={() => pickJob(j.id)}>
-                    <PlayerSprite job={j.id} color={j.color} scale={1.5} run={job === j.id} />
+                    <PlayerSprite job={j.id} color={j.color} scale={1.15} run={job === j.id} />
                     <span className="nm">{j.name}</span>
                     <span className="tag" style={cssVar(j.color)}>
                       {j.role}

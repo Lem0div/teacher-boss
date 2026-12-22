@@ -18,7 +18,8 @@ Start Command: npm start
 ## 수정 위치
 - 선생님(보스): teachers.js (페이즈별 공격 목록)
 - 난이도: difficulty.js
-- 그림: lib/art.ts
+- 선생님 그림: teacher-images/ 에 국어.png 처럼 넣기
+- 나머지 그림: lib/art.ts
 - 직업 밸런스: jobs.js
 - 게임 규칙 숫자: game.js 맨 위 C
 - 이동/대시: shared/movement.js

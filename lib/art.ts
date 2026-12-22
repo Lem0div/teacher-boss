@@ -1,13 +1,11 @@
 // 그래픽 전부 (종이 + 카툰 스타일)
-// 캐릭터/선생님/아이콘/탄은 미리 작은 캔버스에 2배 해상도로 그려두고(캐시), 하얀 스티커 테두리를 두른다.
+// 캐릭터/선생님/아이콘/탄은 미리 작은 캔버스에 3배 해상도로 그려두고(캐시), 하얀 스티커 테두리를 두른다.
 // 선은 전부 진한 잉크색(INK)으로 두껍게, 색은 단색으로 깔끔하게.
 
 export const INK = '#2b2233';
 export const PAPER = '#fbf6ea';
 const SKIN = '#ffd9b8';
-const SKIN_D = '#f0b48c';
-const BLUSH = 'rgba(255,120,140,0.55)';
-const S = 2; // 캐시 해상도 배율
+const S = 3; // 캐시 해상도 배율
 
 // ---------- 폰트 ----------
 const fam: Record<string, string> = {};
@@ -55,8 +53,8 @@ function silhouette(src: HTMLCanvasElement, col: string) {
 
 export type Art = { img: HTMLCanvasElement; w: number; h: number; ox: number; oy: number };
 const cache = new Map<string, Art>();
-const flashCache = new Map<string, HTMLCanvasElement>();
-const shadowCache = new Map<string, HTMLCanvasElement>();
+const flashCache = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+const shadowCache = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
 
 // (w x h) 상자 안에 그리고, 하얀 스티커 테두리(border px)를 둘러서 캐시
 function sticker(key: string, w: number, h: number, draw: (ctx: Ctx) => void, border = 3): Art {
@@ -106,10 +104,10 @@ export function drawArt(
   const dy = -(a.oy + cy);
   if (opt.alpha != null) ctx.globalAlpha *= opt.alpha;
   if (opt.shadow) {
-    let sh = shadowCache.get(a.img.toString() + a.w);
+    let sh = shadowCache.get(a.img);
     if (!sh) {
       sh = silhouette(a.img, INK);
-      shadowCache.set(a.img.toString() + a.w, sh);
+      shadowCache.set(a.img, sh);
     }
     const ga = ctx.globalAlpha;
     ctx.globalAlpha = ga * 0.16;
@@ -118,10 +116,10 @@ export function drawArt(
   }
   ctx.drawImage(a.img, dx, dy, a.w, a.h);
   if (opt.flash && opt.flash > 0) {
-    let fl = flashCache.get(a.img.toString() + a.w + a.h);
+    let fl = flashCache.get(a.img);
     if (!fl) {
       fl = silhouette(a.img, '#ffffff');
-      flashCache.set(a.img.toString() + a.w + a.h, fl);
+      flashCache.set(a.img, fl);
     }
     ctx.globalAlpha *= Math.min(1, opt.flash);
     ctx.drawImage(fl, dx, dy, a.w, a.h);
@@ -166,418 +164,234 @@ function star(ctx: Ctx, x: number, y: number, r: number, n = 5, inner = 0.45, ro
   ctx.closePath();
 }
 
-// ---------- 플레이어 (28 x 32 상자, 발밑 중심 (14, 31)) ----------
-export const PLAYER_BOX = { w: 28, h: 32, cx: 14, cy: 19 };
-const HAIR: Record<string, string> = {
-  model: '#5a3a2a',
-  cram: '#2c3a63',
-  notes: '#9a5530',
-  honor: '#2a2a30',
-  leader: '#7a3060',
-};
+// ---------- 플레이어: 위에서 내려다본 동글이 (52 x 52 상자, 몸 중심 (26, 26), 오른쪽을 봄) ----------
+// 몸은 전부 같은 동그라미. 직업은 색 + 손에 든 무기 + 머리 장식으로 구분한다.
+export const PLAYER_BOX = { w: 52, h: 52, cx: 26, cy: 26 };
 
-// frame: 0 서있기, 1/2 걷기
+// 원점 = 몸 중심, +x = 바라보는 방향. frame: 0 서있기, 1/2 걷기
 function drawPlayer(ctx: Ctx, job: string, color: string, frame: number) {
-  const hair = HAIR[job] || '#4a3426';
-  // 발
-  const lf = frame === 1 ? -1.5 : 0;
-  const rf = frame === 2 ? -1.5 : 0;
-  ellipse(ctx, 10, 29.5 + lf, 3.8, 2.4, 0, '#3a3350', 2);
-  ellipse(ctx, 18, 29.5 + rf, 3.8, 2.4, 0, '#3a3350', 2);
-  // 몸
-  rrect(ctx, 7, 18, 14, 11, 5, color, 2.2);
-  ctx.beginPath();
-  ctx.moveTo(11, 18.5);
-  ctx.lineTo(14, 22);
-  ctx.lineTo(17, 18.5);
-  path(ctx, '#ffffff', 1.6);
-  // 팔
-  circle(ctx, 6.5, 24, 2.6, SKIN, 1.8);
-  circle(ctx, 21.5, 24, 2.6, SKIN, 1.8);
-
-  // 뒷머리 (포니테일 등)
-  if (job === 'leader') circle(ctx, 24.5, 9, 3.6, hair, 2);
+  const hand = (x: number, y: number) => circle(ctx, x, y, 3.6, SKIN, 2);
+  // 발 (걸을 때 앞뒤로 살짝)
+  const step = frame === 1 ? 5 : frame === 2 ? -5 : 0;
+  if (step) {
+    ellipse(ctx, step, -7, 5, 3.4, 0, '#3a3350', 1.8);
+    ellipse(ctx, -step, 7, 5, 3.4, 0, '#3a3350', 1.8);
+  }
+  // 몸 뒤로 나오는 장식
   if (job === 'cram') {
     // 머리띠 꼬리
-    ctx.beginPath();
-    ctx.moveTo(22, 7);
-    ctx.quadraticCurveTo(27, 5, 27.5, 9);
-    ctx.quadraticCurveTo(25, 8, 22, 9.5);
-    path(ctx, '#ff4d4d', 1.6);
+    for (const k of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(-11, 0);
+      ctx.quadraticCurveTo(-17, k * 2, -22, k * 7);
+      ctx.lineTo(-19, k * 1.5);
+      ctx.closePath();
+      path(ctx, '#ff4d4d', 1.8);
+    }
   }
-  // 얼굴
-  circle(ctx, 14, 11, 10, SKIN, 2.2);
-  // 머리카락
-  ctx.beginPath();
-  if (job === 'cram') {
-    // 삐죽머리
-    ctx.moveTo(4.2, 11);
-    ctx.lineTo(3, 5);
-    ctx.lineTo(7, 4.5);
-    ctx.lineTo(8, 0);
-    ctx.lineTo(12, 2.6);
-    ctx.lineTo(15, -1);
-    ctx.lineTo(17.5, 2.6);
-    ctx.lineTo(22, 0.5);
-    ctx.lineTo(21.5, 4.5);
-    ctx.lineTo(25.5, 5.5);
-    ctx.lineTo(23.8, 11);
-    ctx.quadraticCurveTo(19, 7, 14, 8.5);
-    ctx.quadraticCurveTo(9, 7, 4.2, 11);
-  } else {
-    ctx.arc(14, 11, 10.3, Math.PI * 1.02, Math.PI * 1.98);
-    ctx.quadraticCurveTo(22, 9.5, 19, 8.6);
-    ctx.quadraticCurveTo(16.5, 10, 14, 8.2);
-    ctx.quadraticCurveTo(10.5, 10.5, 8, 8.6);
-    ctx.quadraticCurveTo(5, 10, 3.9, 12);
-  }
-  ctx.closePath();
-  path(ctx, hair, 2.2);
-  // 볼 + 눈 + 입
-  ellipse(ctx, 8.2, 15, 2, 1.2, 0, BLUSH, 0, null);
-  ellipse(ctx, 19.8, 15, 2, 1.2, 0, BLUSH, 0, null);
-  ellipse(ctx, 10.5, 12.5, 1.35, 1.9, 0, INK, 0, null);
-  ellipse(ctx, 17.5, 12.5, 1.35, 1.9, 0, INK, 0, null);
-  circle(ctx, 10.9, 11.8, 0.55, '#ffffff', 0, null);
-  circle(ctx, 17.9, 11.8, 0.55, '#ffffff', 0, null);
-  ctx.beginPath();
-  ctx.arc(14, 15, 1.8, 0.2 * Math.PI, 0.8 * Math.PI);
-  path(ctx, null, 1.5);
+  if (job === 'honor') rrect(ctx, -19, -9, 11, 18, 4, '#c9853f', 2.2); // 책가방
+  // 몸
+  circle(ctx, 0, 0, 13, color, 2.6);
+  // 눈
+  for (const y of [-4.2, 4.2]) ellipse(ctx, 7, y, 2.2, 1.7, 0, INK, 0, null);
 
-  // 직업 장식
   switch (job) {
     case 'model': {
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = INK;
-      circle(ctx, 10.5, 12.5, 3.2, 'rgba(255,255,255,0.35)', 1.5);
-      circle(ctx, 17.5, 12.5, 3.2, 'rgba(255,255,255,0.35)', 1.5);
+      // 안경 + 커다란 연필 창
+      for (const y of [-4.4, 4.4]) circle(ctx, 7, y, 3.7, 'rgba(255,255,255,0.45)', 1.7);
+      ctx.save();
+      ctx.translate(0, 13);
+      rrect(ctx, -9, -3, 5, 6, 1.5, '#ff8fa3', 1.8);
+      rrect(ctx, -4, -3, 20, 6, 0.5, '#ffd84d', 1.8);
       ctx.beginPath();
-      ctx.moveTo(13.7, 12.3);
-      ctx.lineTo(14.3, 12.3);
-      path(ctx, null, 1.5);
+      ctx.moveTo(16, -3);
+      ctx.lineTo(24, 0);
+      ctx.lineTo(16, 3);
+      ctx.closePath();
+      path(ctx, '#ffe9c9', 1.8);
+      circle(ctx, 22.5, 0, 1.3, INK, 0, null);
+      ctx.restore();
+      hand(5, 13);
+      hand(9, -11);
       break;
     }
     case 'cram':
+      // 빨간 머리띠 + 샤프 쌍권총
       ctx.save();
       ctx.beginPath();
-      ctx.arc(14, 11, 10, 0, Math.PI * 2);
+      ctx.arc(0, 0, 11.8, 0, Math.PI * 2);
       ctx.clip();
       ctx.fillStyle = '#ff4d4d';
-      ctx.fillRect(3, 5.6, 22, 3);
+      ctx.fillRect(-3.5, -14, 5, 28);
       ctx.restore();
       ctx.beginPath();
-      ctx.moveTo(4.6, 5.6);
-      ctx.lineTo(23.4, 5.6);
-      ctx.moveTo(4.2, 8.6);
-      ctx.lineTo(23.8, 8.6);
-      path(ctx, null, 1.4);
+      ctx.moveTo(-3.5, -11.5);
+      ctx.lineTo(-3.5, 11.5);
+      ctx.moveTo(1.5, -11.7);
+      ctx.lineTo(1.5, 11.7);
+      path(ctx, null, 1.6);
+      for (const y of [-11, 11]) {
+        rrect(ctx, 5, y - 2.4, 13, 4.8, 1.5, '#5b6b8c', 1.8);
+        rrect(ctx, 18, y - 1.3, 5, 2.6, 0.8, '#e6ebf5', 1.5);
+        hand(8, y);
+      }
       break;
     case 'notes':
-      ellipse(ctx, 13, 2.8, 11, 4.3, -0.12, '#9b6bff', 2);
-      circle(ctx, 12, -1.3, 1.5, '#9b6bff', 1.6);
-      ctx.save();
-      ctx.translate(24.5, 13);
-      ctx.rotate(0.5);
-      rrect(ctx, -1.2, -6, 2.4, 10, 1, '#ffcf3f', 1.4);
-      ctx.restore();
+      // 베레모 + 알록달록 포스트잇 부채
+      circle(ctx, -3.5, 0, 9, '#7a4fe0', 2.2);
+      circle(ctx, -3.5, 0, 1.8, '#c9b3ff', 1.5);
+      [
+        ['#ff9ec4', -0.55],
+        ['#8fe3a8', 0.55],
+        ['#ffe066', 0],
+      ].forEach(([c, a]) => {
+        ctx.save();
+        ctx.translate(11, 0);
+        ctx.rotate(a as number);
+        rrect(ctx, 3, -4.5, 9, 9, 1, c as string, 1.8);
+        ctx.restore();
+      });
+      hand(12, -4.5);
+      hand(12, 4.5);
       break;
     case 'honor':
-      ctx.beginPath();
-      ctx.arc(14, 9, 10.6, Math.PI, 0);
-      ctx.closePath();
-      path(ctx, '#3aa35a', 2.2);
-      rrect(ctx, 12, 6.6, 16, 3.4, 1.7, '#2b7d43', 2);
-      circle(ctx, 14, 3.5, 2, '#ffffff', 1.4);
+      // 초록 모자 + 앞을 막는 커다란 교과서 방패
+      circle(ctx, -3, 0, 9, '#2b7d43', 2.2);
+      circle(ctx, -3, 0, 1.8, '#ffffff', 1.4);
+      rrect(ctx, 14, -15, 8.5, 30, 2, '#e5484d', 2.2);
+      rrect(ctx, 14, -12.5, 3, 25, 0.5, '#fffdf7', 1.5);
+      hand(13, -9);
+      hand(13, 9);
       break;
     case 'leader':
-      star(ctx, 20.5, 3.6, 4, 5, 0.48);
-      path(ctx, '#ffd84d', 1.6);
+      // 별 머리핀 + 확성기
+      star(ctx, -3.5, 0, 8, 5, 0.5, 0);
+      path(ctx, '#ffd84d', 2);
+      ctx.beginPath();
+      ctx.moveTo(8, 8.5);
+      ctx.lineTo(21, 3.5);
+      ctx.lineTo(21, 20.5);
+      ctx.lineTo(8, 15.5);
+      ctx.closePath();
+      path(ctx, '#ffffff', 2);
+      ellipse(ctx, 21, 12, 2.6, 8.5, 0, '#ff5d78', 1.8);
+      hand(9, 12);
+      hand(9, -11);
       break;
+    default:
+      hand(9, -11);
+      hand(9, 11);
   }
 }
 
-export function playerArt(job: string, color: string, frame: number) {
-  return sticker(`p:${job}:${color}:${frame}`, PLAYER_BOX.w, PLAYER_BOX.h, (ctx) => drawPlayer(ctx, job, color, frame), 2.5);
+// up: 메뉴 화면용 (위쪽을 보는 그림)
+export function playerArt(job: string, color: string, frame: number, up = false) {
+  return sticker(
+    `p:${job}:${color}:${frame}:${up}`,
+    PLAYER_BOX.w,
+    PLAYER_BOX.h,
+    (ctx) => {
+      ctx.translate(PLAYER_BOX.cx, PLAYER_BOX.cy);
+      if (up) ctx.rotate(-Math.PI / 2);
+      drawPlayer(ctx, job, color, frame);
+    },
+    2
+  );
 }
 
-// ---------- 선생님 (96 x 104 상자, 얼굴 중심 (48, 42)) ----------
+// ---------- 선생님 (96 x 104 상자, 중심 (48, 52)) ----------
+// 지금은 임시 동그라미. teacher-images/ 폴더에 그림을 넣으면 자동으로 그걸 쓴다 (teacher-images/README.md 참고).
 export const BOSS_BOX = { w: 96, h: 104, cx: 48, cy: 52 };
-type BossStyle = 'long' | 'bald' | 'cap' | 'hat' | 'lab' | 'curly';
-const STYLE_OF: Record<string, BossStyle> = { korean: 'long', math: 'bald', pe: 'cap', social: 'hat', science: 'lab', english: 'curly' };
-const STYLES: BossStyle[] = ['long', 'bald', 'cap', 'hat', 'lab', 'curly'];
-export function bossStyle(id: string): BossStyle {
-  if (STYLE_OF[id]) return STYLE_OF[id];
-  let h = 0;
-  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return STYLES[h % STYLES.length];
+const SUBJECT: Record<string, string> = { korean: '국어', math: '수학', social: '사회', science: '과학', english: '영어' };
+const MOOD_FILE = ['', '2', '3', '기절'];
+
+const teacherImgs = new Map<string, HTMLImageElement>(); // 확장자를 뺀 파일 이름 → 그림
+const imgListeners = new Set<() => void>();
+let imgStarted = false;
+
+function loadTeacherImages() {
+  if (imgStarted || typeof window === 'undefined') return;
+  imgStarted = true;
+  fetch('/teacher-art')
+    .then((r) => (r.ok ? r.json() : {}))
+    .then((list: Record<string, number>) => {
+      for (const [file, v] of Object.entries(list)) {
+        const img = new Image();
+        img.onload = () => {
+          teacherImgs.set(file.replace(/\.[^.]+$/, '').toLowerCase(), img);
+          for (const k of [...cache.keys()]) if (k.startsWith('b:')) cache.delete(k);
+          imgListeners.forEach((f) => f());
+        };
+        img.src = `/teacher-art?f=${encodeURIComponent(file)}&v=${v}`;
+      }
+    })
+    .catch(() => {});
+}
+// 그림이 늦게 도착하면 알려준다 (React 쪽에서 다시 그리기용)
+export function onTeacherImage(f: () => void) {
+  imgListeners.add(f);
+  return () => {
+    imgListeners.delete(f);
+  };
+}
+function teacherImage(id: string, mood: number) {
+  const names = [SUBJECT[id], id].filter(Boolean);
+  for (const suffix of mood ? [MOOD_FILE[mood], ''] : ['']) {
+    for (const n of names) {
+      const img = teacherImgs.get(n + suffix);
+      if (img) return img;
+    }
+  }
+  return null;
+}
+// 네 귀퉁이가 비어 있으면 배경이 투명한 그림
+function isCutout(img: HTMLImageElement) {
+  const c = newCanvas(32, 32);
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(img, 0, 0, 32, 32);
+  const d = ctx.getImageData(0, 0, 32, 32).data;
+  return [0, 31, 31 * 32, 32 * 32 - 1].filter((i) => d[i * 4 + 3] < 40).length >= 3;
 }
 
-// mood: 0 평소, 1 화남, 2 폭주, 3 기절
-function drawBoss(ctx: Ctx, style: BossStyle, color: string, mood: number) {
-  const LW = 3;
-  const hair = style === 'long' ? '#3a2433' : style === 'bald' ? '#c9c9d6' : style === 'lab' ? '#e8e8f0' : style === 'curly' ? '#c46a2f' : '#2e2a2a';
-  if (style === 'curly') {
-    for (const [x, y] of [[18, 56], [20, 70], [76, 70], [78, 56]]) circle(ctx, x, y, 9, hair, LW);
+// mood: 0 평소, 1 2페이즈, 2 3페이즈, 3 기절
+function drawBoss(ctx: Ctx, id: string, color: string, mood: number) {
+  const { w, h, cx, cy } = BOSS_BOX;
+  const R = 45;
+  const img = teacherImage(id, mood);
+  ctx.imageSmoothingQuality = 'high';
+  if (img && isCutout(img)) {
+    const k = Math.min(w / img.width, h / img.height);
+    ctx.drawImage(img, cx - (img.width * k) / 2, h - img.height * k, img.width * k, img.height * k);
+    return;
   }
-  // 긴 머리 (뒤)
-  if (style === 'long') {
-    ctx.beginPath();
-    ctx.moveTo(18, 40);
-    ctx.quadraticCurveTo(14, 70, 20, 90);
-    ctx.quadraticCurveTo(48, 98, 76, 90);
-    ctx.quadraticCurveTo(82, 70, 78, 40);
-    ctx.closePath();
-    path(ctx, hair, LW);
-  }
-  // 몸
-  ctx.beginPath();
-  ctx.moveTo(18, 104);
-  ctx.quadraticCurveTo(16, 74, 30, 70);
-  ctx.lineTo(66, 70);
-  ctx.quadraticCurveTo(80, 74, 78, 104);
-  ctx.closePath();
-  path(ctx, color, LW);
-  ctx.beginPath();
-  ctx.moveTo(38, 70);
-  ctx.lineTo(48, 86);
-  ctx.lineTo(58, 70);
-  ctx.closePath();
-  path(ctx, '#ffffff', 2.4);
-  if (style === 'bald') {
-    ctx.beginPath();
-    ctx.moveTo(45, 76);
-    ctx.lineTo(51, 76);
-    ctx.lineTo(53, 96);
-    ctx.lineTo(48, 101);
-    ctx.lineTo(43, 96);
-    ctx.closePath();
-    path(ctx, '#e23d4b', 2.2);
-  }
-  if (style === 'lab') {
-    // 흰 실험 가운 깃
-    ctx.beginPath();
-    ctx.moveTo(30, 70);
-    ctx.lineTo(42, 92);
-    ctx.lineTo(36, 104);
-    ctx.lineTo(18, 104);
-    ctx.quadraticCurveTo(16, 74, 30, 70);
-    ctx.moveTo(66, 70);
-    ctx.lineTo(54, 92);
-    ctx.lineTo(60, 104);
-    ctx.lineTo(78, 104);
-    ctx.quadraticCurveTo(80, 74, 66, 70);
-    path(ctx, '#ffffff', 2.4);
-    rrect(ctx, 64, 84, 3, 12, 1.5, '#4c9bff', 1.6);
-  }
-  if (style === 'hat') {
-    // 탐험가 조끼 주머니
-    rrect(ctx, 24, 84, 12, 10, 2, shade(color, -0.2), 2);
-    rrect(ctx, 60, 84, 12, 10, 2, shade(color, -0.2), 2);
-  }
-  if (style === 'curly') {
-    circle(ctx, 48, 80, 4, '#ffd84d', 2);
-  }
-  if (style === 'cap') {
-    // 트레이닝복 줄무늬 + 호루라기
-    ctx.beginPath();
-    ctx.moveTo(24, 78);
-    ctx.lineTo(21, 104);
-    ctx.moveTo(72, 78);
-    ctx.lineTo(75, 104);
-    path(ctx, null, 4, '#ffffff');
-    ctx.beginPath();
-    ctx.moveTo(40, 71);
-    ctx.quadraticCurveTo(46, 84, 56, 86);
-    path(ctx, null, 1.6, '#8a8a9a');
-    rrect(ctx, 54, 82, 11, 7, 3, '#ffd84d', 2);
-  }
-  // 목 + 얼굴 + 귀
-  rrect(ctx, 41, 62, 14, 10, 3, SKIN_D, 2.4);
-  circle(ctx, 18.5, 46, 5, SKIN, LW);
-  circle(ctx, 77.5, 46, 5, SKIN, LW);
-  circle(ctx, 48, 42, 29, SKIN, LW);
-
-  // 머리 스타일
-  if (style === 'long') {
-    ctx.beginPath();
-    ctx.arc(48, 42, 30, Math.PI * 1.05, Math.PI * 1.95);
-    ctx.quadraticCurveTo(70, 30, 60, 26);
-    ctx.quadraticCurveTo(52, 34, 44, 25);
-    ctx.quadraticCurveTo(34, 34, 26, 28);
-    ctx.quadraticCurveTo(20, 38, 19.5, 46);
-    ctx.closePath();
-    path(ctx, hair, LW);
-    // 리본
+  if (img) {
     ctx.save();
-    ctx.translate(72, 16);
-    ctx.rotate(0.3);
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(-10, -7);
-    ctx.lineTo(-10, 7);
-    ctx.closePath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(10, -7);
-    ctx.lineTo(10, 7);
-    ctx.closePath();
-    path(ctx, '#ff5d78', 2.4);
-    circle(ctx, 0, 0, 3, '#ff8fa3', 2.2);
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.clip();
+    const k = Math.max((R * 2) / img.width, (R * 2) / img.height);
+    ctx.drawImage(img, cx - (img.width * k) / 2, cy - (img.height * k) / 2, img.width * k, img.height * k);
     ctx.restore();
-  } else if (style === 'bald') {
-    for (const sx of [21, 75]) {
-      ctx.beginPath();
-      ctx.arc(sx, 38, 6, Math.PI * 0.5, Math.PI * 1.5, sx > 48);
-      ctx.arc(sx + (sx > 48 ? 2 : -2), 30, 5, Math.PI * 0.5, Math.PI * 1.5, sx > 48);
-      path(ctx, hair, 2.4);
-    }
-    ctx.beginPath();
-    ctx.arc(40, 24, 7, Math.PI * 1.1, Math.PI * 1.6);
-    path(ctx, null, 3, 'rgba(255,255,255,0.9)');
-  } else if (style === 'hat') {
-    ellipse(ctx, 48, 26, 40, 9, 0, shade('#c9a46a', -0.1), LW);
-    ctx.beginPath();
-    ctx.moveTo(26, 27);
-    ctx.quadraticCurveTo(26, 4, 48, 4);
-    ctx.quadraticCurveTo(70, 4, 70, 27);
-    ctx.closePath();
-    path(ctx, '#d9b77c', LW);
-    rrect(ctx, 26, 20, 44, 6, 2, color, 2.2);
-  } else if (style === 'lab') {
-    // 부스스한 머리 + 보안경
-    ctx.beginPath();
-    ctx.moveTo(19, 40);
-    for (let i = 0; i <= 10; i++) {
-      const a = Math.PI * (1.02 + i * 0.096);
-      const r = i % 2 ? 31 : 38;
-      ctx.lineTo(48 + Math.cos(a) * r, 42 + Math.sin(a) * r);
-    }
-    ctx.lineTo(77, 40);
-    ctx.quadraticCurveTo(48, 22, 19, 40);
-    path(ctx, hair, LW);
-    rrect(ctx, 24, 22, 48, 11, 5, '#3a3a4a', 2.4);
-    circle(ctx, 37, 27.5, 6, 'rgba(140,220,255,0.9)', 2.2);
-    circle(ctx, 59, 27.5, 6, 'rgba(140,220,255,0.9)', 2.2);
-  } else if (style === 'curly') {
-    for (let i = 0; i < 9; i++) {
-      const a = Math.PI * (1.0 + i * 0.125);
-      circle(ctx, 48 + Math.cos(a) * 28, 40 + Math.sin(a) * 26, 9, hair, LW);
-    }
-    // 귀걸이
-    circle(ctx, 18.5, 54, 3, '#ffd84d', 1.8);
-    circle(ctx, 77.5, 54, 3, '#ffd84d', 1.8);
-  } else {
-    ctx.beginPath();
-    ctx.moveTo(17, 38);
-    ctx.quadraticCurveTo(18, 8, 48, 8);
-    ctx.quadraticCurveTo(78, 8, 79, 38);
-    ctx.closePath();
-    path(ctx, color, LW);
-    rrect(ctx, 14, 33, 68, 9, 4.5, shade(color, -0.35), LW);
-    circle(ctx, 48, 20, 7, '#ffffff', 2.4);
-    ctx.font = '700 10px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = INK;
-    ctx.fillText('P', 48, 20.5);
+    circle(ctx, cx, cy, R, null, 3.5);
+    return;
   }
-
-  // 눈
-  const ey = 47;
-  const ex = [37, 59];
-  if (mood === 3) {
-    for (const x of ex) {
-      ctx.beginPath();
-      for (let i = 0; i < 26; i++) {
-        const a = i * 0.55;
-        const r = 0.6 + i * 0.22;
-        ctx.lineTo(x + Math.cos(a) * r, ey + Math.sin(a) * r);
-      }
-      path(ctx, null, 1.8);
-    }
-  } else {
-    for (const x of ex) {
-      if (mood === 2) {
-        ellipse(ctx, x, ey, 5, 4.4, 0, '#ffffff', 2.2);
-        circle(ctx, x, ey, 2.6, '#ff2d55', 0, null);
-        circle(ctx, x, ey, 1, '#ffffff', 0, null);
-      } else {
-        ellipse(ctx, x, ey, 3.2, 4.2, 0, INK, 0, null);
-        circle(ctx, x + 1, ey - 1.5, 1.2, '#ffffff', 0, null);
-      }
-    }
-  }
-  // 안경
-  if (style === 'long') {
-    circle(ctx, 37, ey, 8.5, 'rgba(255,255,255,0.25)', 2.2, '#7a3550');
-    circle(ctx, 59, ey, 8.5, 'rgba(255,255,255,0.25)', 2.2, '#7a3550');
-    ctx.beginPath();
-    ctx.moveTo(45.5, ey - 1);
-    ctx.quadraticCurveTo(48, ey - 3, 50.5, ey - 1);
-    path(ctx, null, 2.2, '#7a3550');
-  } else if (style === 'bald') {
-    rrect(ctx, 27, ey - 7, 19, 14, 3, 'rgba(190,230,255,0.35)', 3.2);
-    rrect(ctx, 50, ey - 7, 19, 14, 3, 'rgba(190,230,255,0.35)', 3.2);
-    ctx.beginPath();
-    ctx.moveTo(46, ey - 2);
-    ctx.lineTo(50, ey - 2);
-    path(ctx, null, 3);
-  }
-  // 눈썹
-  const brow = style === 'bald' ? '#8a8a9c' : INK;
-  ctx.beginPath();
-  if (mood === 1) {
-    ctx.moveTo(29, 33);
-    ctx.lineTo(43, 37);
-    ctx.moveTo(53, 37);
-    ctx.lineTo(67, 33);
-  } else if (mood === 2) {
-    ctx.moveTo(28, 30);
-    ctx.lineTo(44, 38);
-    ctx.moveTo(52, 38);
-    ctx.lineTo(68, 30);
-  } else if (mood === 0) {
-    ctx.moveTo(31, 35);
-    ctx.quadraticCurveTo(37, 32, 43, 35);
-    ctx.moveTo(53, 35);
-    ctx.quadraticCurveTo(59, 32, 65, 35);
-  }
-  path(ctx, null, mood === 2 ? 3.6 : 3, brow);
-  // 콧수염
-  if (style === 'bald') {
-    ctx.beginPath();
-    ctx.moveTo(48, 56);
-    ctx.quadraticCurveTo(40, 54, 36, 59);
-    ctx.quadraticCurveTo(42, 60, 48, 58);
-    ctx.quadraticCurveTo(54, 60, 60, 59);
-    ctx.quadraticCurveTo(56, 54, 48, 56);
-    path(ctx, '#9a9aac', 2);
-  }
-  // 입
-  if (mood === 0) {
-    ellipse(ctx, 30, 55, 4, 2.3, 0, BLUSH, 0, null);
-    ellipse(ctx, 66, 55, 4, 2.3, 0, BLUSH, 0, null);
-    ctx.beginPath();
-    ctx.arc(48, 57, 5, 0.15 * Math.PI, 0.85 * Math.PI);
-    path(ctx, null, 2.4);
-  } else if (mood === 1) {
-    ctx.beginPath();
-    ctx.arc(48, 66, 6, 1.2 * Math.PI, 1.8 * Math.PI);
-    path(ctx, null, 2.6);
-  } else if (mood === 2) {
-    rrect(ctx, 39, 58, 18, 9, 4, '#5a1428', 2.4);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(41, 59.4, 14, 2.6);
-    ellipse(ctx, 48, 65, 4, 1.6, 0, '#ff6b81', 0, null);
-  } else {
-    ctx.beginPath();
-    ctx.moveTo(40, 61);
-    for (let i = 1; i <= 8; i++) ctx.lineTo(40 + i * 2, 61 + (i % 2 ? -2 : 1));
-    path(ctx, null, 2.2);
-  }
+  // 임시 동그라미: 과목 색 + 과목 이름
+  circle(ctx, cx, cy, R, mood === 3 ? '#b9b6c4' : color, 3.5);
+  if (mood === 1 || mood === 2) circle(ctx, cx, cy, R - 6, null, 3.5, mood === 1 ? '#ffd84d' : '#ff2d55');
+  ctx.font = font(32, 'title');
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = INK;
+  const label = SUBJECT[id] || id.slice(0, 2);
+  ctx.strokeText(label, cx, cy + 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(label, cx, cy + 2);
 }
 
 export function bossArt(id: string, color: string, mood: number) {
-  return sticker(`b:${id}:${color}:${mood}`, BOSS_BOX.w, BOSS_BOX.h, (ctx) => drawBoss(ctx, bossStyle(id), color, mood), 4);
+  loadTeacherImages();
+  return sticker(`b:${id}:${color}:${mood}`, BOSS_BOX.w, BOSS_BOX.h, (ctx) => drawBoss(ctx, id, color, mood), 4);
 }
 
 // ---------- 아이콘 (24 x 24) ----------

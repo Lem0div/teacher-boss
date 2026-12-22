@@ -1,8 +1,8 @@
 'use client';
 
 // art.ts 그림을 React에서 쓰는 작은 컴포넌트들
-import { useEffect, useRef } from 'react';
-import { bossArt, iconArt, playerArt, type Art } from '@/lib/art';
+import { useEffect, useRef, useState } from 'react';
+import { bossArt, iconArt, onTeacherImage, playerArt, type Art } from '@/lib/art';
 
 function useArtCanvas(get: (t: number) => Art, scale: number, animate: boolean, deps: unknown[]) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -11,12 +11,11 @@ function useArtCanvas(get: (t: number) => Art, scale: number, animate: boolean, 
     if (!c) return;
     const dpr = Math.min(3, window.devicePixelRatio || 1);
     let raf = 0;
-    let lastKey = '';
+    let last: HTMLCanvasElement | null = null;
     const draw = (t: number) => {
       const a = get(t);
-      const key = `${a.img.width}:${a.w}:${a.img.toString()}:${get.length ? Math.floor(t / 140) : 0}`;
-      if (key !== lastKey) {
-        lastKey = key;
+      if (a.img !== last) {
+        last = a.img;
         c.width = Math.ceil(a.w * scale * dpr);
         c.height = Math.ceil(a.h * scale * dpr);
         c.style.width = `${a.w * scale}px`;
@@ -35,12 +34,14 @@ function useArtCanvas(get: (t: number) => Art, scale: number, animate: boolean, 
 }
 
 export function PlayerSprite({ job, color, scale = 2, run = false }: { job: string; color: string; scale?: number; run?: boolean }) {
-  const ref = useArtCanvas((t) => playerArt(job, color, run ? 1 + (Math.floor(t / 140) % 2) : 0), scale, run, [job, color, scale, run]);
+  const ref = useArtCanvas((t) => playerArt(job, color, run ? 1 + (Math.floor(t / 140) % 2) : 0, true), scale * 1.0, run, [job, color, scale, run]);
   return <canvas ref={ref} className={run ? 'bob' : undefined} style={{ display: 'block', animationDuration: '0.28s' }} />;
 }
 
 export function BossSprite({ id, color, scale = 1, mood = 0 }: { id: string; color: string; scale?: number; mood?: number }) {
-  const ref = useArtCanvas(() => bossArt(id, color, mood), scale, false, [id, color, scale, mood]);
+  const [ver, setVer] = useState(0);
+  useEffect(() => onTeacherImage(() => setVer((v) => v + 1)), []);
+  const ref = useArtCanvas(() => bossArt(id, color, mood), scale, false, [id, color, scale, mood, ver]);
   return <canvas ref={ref} style={{ display: 'block' }} />;
 }
 

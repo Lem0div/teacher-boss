@@ -140,7 +140,7 @@ type Laser = { x: number; y: number; ang: number; len: number; color: string; li
 type Banner = { title: string; sub: string; job: string; color: string; life: number };
 type BigText = { text: string; sub: string; color: string; life: number; max: number };
 type Callout = { text: string; life: number };
-type Trail = { x: number; y: number; job: string; color: string; flip: boolean; life: number };
+type Trail = { x: number; y: number; job: string; color: string; ang: number; life: number };
 type Ghost = { v: number; last: number; hold: number };
 
 const W = 800;
@@ -1758,7 +1758,7 @@ export default function PartyPage() {
             const dashing = p.id === socket.id ? local.dashLeft > 0 : p.dashing;
             if (p.state === 'alive' && dashing && fx.trails.length < 60) {
               const pos = posOf(p);
-              fx.trails.push({ x: pos.x, y: pos.y, job: p.job, color: p.color, flip: Math.cos(aimOf(p)) < 0, life: 0.25 });
+              fx.trails.push({ x: pos.x, y: pos.y, job: p.job, color: p.color, ang: aimOf(p), life: 0.25 });
             }
           }
 
@@ -1825,7 +1825,7 @@ export default function PartyPage() {
             ctx.stroke();
             dashed(ctx, false);
             if (p.rev > 0) timerArc(ctx, pos.x, pos.y, R_REV, p.rev, '#3dbf6e');
-            drawArt(ctx, playerArt(p.job, p.color, 0), pos.x, pos.y + 6, PLAYER_BOX.cx, 20, { scale: 1.15, rot: -Math.PI / 2, alpha: 0.85 });
+            drawArt(ctx, playerArt(p.job, p.color, 0), pos.x, pos.y, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 1.2, rot: Math.PI / 2 + Math.sin(t * 5) * 0.15, alpha: 0.55 });
             const left = p.down / DOWN_MS;
             txt(ctx, `도와줘! ${Math.ceil(p.down / 1000)}`, pos.x, pos.y - 26, 14, left < 0.35 ? RED : '#2b8a4f', 'center', '#fff', 'title', 5);
           }
@@ -1838,7 +1838,7 @@ export default function PartyPage() {
 
           // 대시 잔상
           for (const tr of fx.trails) {
-            drawArt(ctx, playerArt(tr.job, tr.color, 1), tr.x, tr.y, PLAYER_BOX.cx, 20, { scale: 1.25, flip: tr.flip, alpha: (tr.life / 0.25) * 0.35 });
+            drawArt(ctx, playerArt(tr.job, tr.color, 1), tr.x, tr.y, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 1.2, rot: tr.ang, alpha: (tr.life / 0.25) * 0.35 });
           }
 
           // 플레이어
@@ -1850,11 +1850,6 @@ export default function PartyPage() {
             const an = anim.get(p.id);
             const walking = (an?.moving ?? 0) > 0;
             const dashing = isMe ? local.dashLeft > 0 : p.dashing;
-            // 그림자
-            ctx.beginPath();
-            ctx.ellipse(pos.x, pos.y + 14, 12, 4, 0, 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(43,34,51,0.16)';
-            ctx.fill();
             // 오라
             if (p.rapid > 0) {
               ctx.save();
@@ -1891,18 +1886,18 @@ export default function PartyPage() {
             const blink = p.inv && Math.floor(nowMs / 90) % 2 === 0;
             if (!blink) {
               const frame = walking ? 1 + (Math.floor(t * 8) % 2) : 0;
-              const bob = walking ? -Math.abs(Math.sin(t * 12.5)) * 3 : Math.sin(t * 3 + pos.x) * 0.7;
-              const st = dashing ? 1.25 : 1;
-              drawArt(ctx, playerArt(p.job, p.color, frame), pos.x, pos.y + bob, PLAYER_BOX.cx, 20, {
-                scale: 1.25,
-                flip: Math.cos(ang) < 0,
+              const breathe = walking ? 1 : 1 + Math.sin(t * 3 + pos.x) * 0.015;
+              const st = dashing ? 1.15 : 1;
+              drawArt(ctx, playerArt(p.job, p.color, frame), pos.x, pos.y, PLAYER_BOX.cx, PLAYER_BOX.cy, {
+                scale: 1.2 * breathe,
                 sx: st,
                 sy: 1 / st,
-                rot: walking ? Math.sin(t * 12.5) * 0.07 : 0,
+                rot: ang + (walking ? Math.sin(t * 12.5) * 0.06 : 0),
+                shadow: true,
               });
               // 조준 화살표
-              const ax = pos.x + Math.cos(ang) * 27;
-              const ay = pos.y + Math.sin(ang) * 27;
+              const ax = pos.x + Math.cos(ang) * 38;
+              const ay = pos.y + Math.sin(ang) * 38;
               ctx.save();
               ctx.translate(ax, ay);
               ctx.rotate(ang);
@@ -1927,8 +1922,8 @@ export default function PartyPage() {
             }
             // 머리 위 체력바 + 이름
             const gv = ghostOf('h:' + p.id, p.hp, p.maxHp, dt);
-            gauge(ctx, pos.x - 17, pos.y - 34, 34, 7, p.hp / p.maxHp, gv / p.maxHp, p.hp <= 3 ? RED : '#3dbf6e');
-            txt(ctx, p.name, pos.x, pos.y - 39, 13, isMe ? RED : INK, 'center', '#fff', 'title', 4);
+            gauge(ctx, pos.x - 17, pos.y - 44, 34, 7, p.hp / p.maxHp, gv / p.maxHp, p.hp <= 3 ? RED : '#3dbf6e');
+            txt(ctx, p.name, pos.x, pos.y - 49, 13, isMe ? RED : INK, 'center', '#fff', 'title', 4);
           }
 
           // 보스 탄 (속도로 외삽해서 부드럽게)
@@ -2063,7 +2058,7 @@ export default function PartyPage() {
             ctx.fill();
             ctx.fillStyle = 'rgba(255,255,255,0.3)';
             for (let i = 0; i < 12; i++) ctx.fillRect(((i * 97 + age * 900) % (W + 100)) - 50, y - 26 + (i % 5) * 12, 60, 3);
-            drawArt(ctx, playerArt(b.job, b.color, 1), W / 2 - 190 + (1 - ease) * 60, y + 40, PLAYER_BOX.cx, 31, { scale: 2.7 });
+            drawArt(ctx, playerArt(b.job, b.color, 0), W / 2 - 200 + (1 - ease) * 60, y - 2, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 2, rot: -0.25 });
             txt(ctx, b.title, W / 2 + 40, y + 10, 42, '#ffffff', 'center', INK, 'title', 8);
             txt(ctx, b.sub, W / 2 + 40, y + 34, 15, '#ffffff', 'center', INK, 'title', 4);
             ctx.restore();
@@ -2127,7 +2122,7 @@ export default function PartyPage() {
               ctx.fill();
               ctx.globalAlpha = 1;
               ctx.clip();
-              drawArt(ctx, bossArt(tc.id, tc.color, b.stun > 0 ? 3 : Math.min(2, b.phase)), 220, 37, BOSS_BOX.cx, 44, { scale: 0.44 });
+              drawArt(ctx, bossArt(tc.id, tc.color, b.stun > 0 ? 3 : Math.min(2, b.phase)), 220, 37, BOSS_BOX.cx, BOSS_BOX.cy, { scale: 0.42 });
               ctx.restore();
               circlePath(ctx, 220, 37, 20);
               ctx.lineWidth = 2.5;
@@ -2210,7 +2205,7 @@ export default function PartyPage() {
               ctx.beginPath();
               ctx.roundRect(8, y, 40, 40, 10);
               ctx.clip();
-              drawArt(ctx, playerArt(p.job, p.color, 0), 28, y + 27, PLAYER_BOX.cx, 14, { scale: 1.05 });
+              drawArt(ctx, playerArt(p.job, p.color, 0, true), 28, y + 21, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 0.72 });
               ctx.restore();
               txt(ctx, p.name, 50, y + 16, 13, isMe ? RED : INK, 'left');
               if (p.state === 'out') txt(ctx, '탈락', 170, y + 16, 12, INK, 'right');
@@ -2412,7 +2407,7 @@ export default function PartyPage() {
                             <Icon name="crown" scale={0.8} />
                           </span>
                         )}
-                        <PlayerSprite job={p.job} color={p.color} scale={1} />
+                        <PlayerSprite job={p.job} color={p.color} scale={0.8} />
                         <span>
                           <span style={{ color: p.id === myId ? '#e8475f' : undefined }}>{p.name}</span>
                           <small>
@@ -2485,7 +2480,7 @@ export default function PartyPage() {
                         const j = jobOf(p.job);
                         return (
                           <div key={i} className="stat-line" style={{ ...cssVar(p.color), animationDelay: `${0.2 + i * 0.08}s` }}>
-                            <PlayerSprite job={p.job} color={p.color} scale={0.9} />
+                            <PlayerSprite job={p.job} color={p.color} scale={0.72} />
                             <span className="nm">
                               {p.name}
                               <br />
