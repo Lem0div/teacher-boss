@@ -85,6 +85,8 @@ type Hz = {
   a?: number;
   rot?: number;
   obj?: string;
+  v?: number;
+  nx?: number | null;
 };
 type Boss = {
   x: number;
@@ -101,7 +103,7 @@ type Boss = {
   air: number;
   act: string;
 };
-type Seal = { pads: [number, number, number][]; prog: number; left: number; need: number };
+type Seal = { pads: [number, number, number][]; prog: number; left: number; need: number; r: number; cnt: number };
 type GameEvent = (string | number)[];
 type PartyState = {
   status: 'waiting' | 'playing' | 'won' | 'lost';
@@ -119,8 +121,8 @@ type PartyState = {
   hazards: Hz[];
   // 벽(책장): id, 가운데 x, y, 폭, 높이, 단단해졌는지
   walls: [number, number, number, number, number, number][];
-  // x, y, r, kind(0 쫓아옴 1 튕김), 체력%, id, 모양
-  minions: [number, number, number, number, number, number, string][];
+  // x, y, r, kind(0 쫓아옴 1 튕김 2 부숴야 하는 것), 체력%, id, 모양, 남은 시간
+  minions: [number, number, number, number, number, number, string, number][];
   // x, y, r, vx, vy, 피해, 모양, 색
   bullets: [number, number, number, number, number, number, number, number][];
   // x, y, r, kind(0 기본 1 형광펜 2 백과사전 3 유도탄 4 스킬), vx, vy, 직업 번호
@@ -145,7 +147,6 @@ type Floater = { x: number; y: number; text: string; color: string; size: number
 type Ring = { x: number; y: number; r: number; color: string; life: number; max: number; grow: number; w: number };
 type Boom = { x: number; y: number; r: number; word: string; color: string; life: number; max: number; rot: number };
 type Laser = { x: number; y: number; ang: number; len: number; color: string; life: number; w: number };
-type Tracer = { x: number; y: number; x2: number; y2: number; color: string; life: number };
 // 서버를 기다리지 않고 내 화면에서 바로 날아가는 내 총알 (피해 계산은 서버가 함)
 type MyShot = { x: number; y: number; vx: number; vy: number; r: number; kind: number; ji: number; hit?: Set<number> };
 type Banner = { title: string; sub: string; job: string; color: string; life: number };
@@ -243,7 +244,6 @@ export default function PartyPage() {
       rings: [] as Ring[],
       booms: [] as Boom[],
       lasers: [] as Laser[],
-      tracers: [] as Tracer[],
       myShots: [] as MyShot[],
       banners: [] as Banner[],
       big: [] as BigText[],
@@ -373,7 +373,6 @@ export default function PartyPage() {
     };
 
     // ---------- 내 총알 (즉시 표시) ----------
-    const TRACER_LIFE = 0.12;
     const BOSS_HIT_R = 40;
     const hitFx = (x: number, y: number, job: Job | undefined, boss: boolean) => {
       burst(x, y, boss ? 5 : 3, [job?.color || '#4cc9f0', '#ffffff'], 170, 3, 0.35);
@@ -405,28 +404,6 @@ export default function PartyPage() {
     // 실제 공격과 같은 숫자로 내 화면에 먼저 쏜다
     const fireLocal = (job: Job, spec: ShotSpec, ang: number, kind: number) => {
       const ji = jobsRef.current.indexOf(job);
-      if (spec.hitscan) {
-        const dx = Math.cos(ang);
-        const dy = Math.sin(ang);
-        let len = 1000;
-        let who = 0;
-        for (const [x, y, r, id] of targets()) {
-          const R = r + (spec.r || 3);
-          const along = (x - local.x) * dx + (y - local.y) * dy;
-          const side = Math.abs((x - local.x) * dy - (y - local.y) * dx);
-          if (along <= 0 || side >= R) continue;
-          const d = Math.max(0, along - Math.sqrt(R * R - side * side));
-          if (d < len) {
-            len = d;
-            who = id;
-          }
-        }
-        const x2 = local.x + dx * len;
-        const y2 = local.y + dy * len;
-        fx.tracers.push({ x: local.x + dx * 24, y: local.y + dy * 24, x2, y2, color: job.color, life: TRACER_LIFE });
-        if (who) hitFx(x2, y2, job, who === -1);
-        return;
-      }
       const c = spec.count || 1;
       for (let i = 0; i < c; i++) {
         const a = ang + (i - (c - 1) / 2) * (spec.spread || 0);
@@ -551,11 +528,6 @@ export default function PartyPage() {
         case 'sk':
           if (String(e[1]) !== socket.id) burst(n(2), n(3), 8, colorOf(String(e[1])), 160, 4, 0.35);
           break;
-        case 'hs': {
-          const id = String(e[1]);
-          if (id !== socket.id) fx.tracers.push({ x: n(2), y: n(3), x2: n(4), y2: n(5), color: colorOf(id), life: TRACER_LIFE });
-          break;
-        }
         case 'lz': {
           const id = String(e[1]);
           if (id === socket.id) break; // 누른 순간 이미 그림
@@ -622,7 +594,7 @@ export default function PartyPage() {
           sfx('phase');
           break;
         case 'seal':
-          setTimeout(() => bigText('봉인 해제!', `발판 ${e[1]}개를 동시에 밟아!`, '#4c9bff', 2.2), 1400);
+          setTimeout(() => bigText('선생님 무적!', e[2] ? `${Math.min(3, n(1))}명이 한 원에 모여야 풀려!` : `발판 ${e[1]}개를 동시에 밟아!`, '#4c9bff', 2.2), 1400);
           break;
         case 'brk':
           boom(n(1), n(2), 90, '쨍그랑!', '#bde0ff', 0.7);
@@ -659,6 +631,19 @@ export default function PartyPage() {
         case 'rush':
           burst(n(1), n(2), 10, ['#e8dcc4', '#c9b99a'], 160, 6, 0.5);
           sfx('dash', 0.5);
+          break;
+        case 'bombx':
+          boom(n(1), n(2), 320, '펑!!!', RED, 0.8);
+          fx.flash = 1;
+          fx.flashColor = '232,71,95';
+          fx.shake = Math.max(fx.shake, 26);
+          bigText('시간 초과!', '전원 피해', RED, 1.4);
+          sfx('boom', 0.6);
+          break;
+        case 'bombok':
+          boom(n(1), n(2), 80, '해결!', '#3dbf6e', 0.6);
+          bigText('부쉈다!', '선생님이 기절했어요', '#3dbf6e', 1.3);
+          sfx('brk');
           break;
         case 'bonk':
           boom(n(1), n(2), 90, '꽝!!', '#ffd84d', 0.7);
@@ -1329,6 +1314,154 @@ export default function PartyPage() {
 
     // 선생님 전용 전범위 패턴: 화면을 칸으로 나누고 안전한 칸만 초록색
     const TILE_COLOR: Record<string, string> = { korean: '#e8475f', math: '#4c9bff', science: '#9b6bff', english: '#9b6bff' };
+    // 대륙 모양 (칸 번호 순서: 북아메리카 유럽 아시아 / 남아메리카 아프리카 오세아니아)
+    const LAND: [number, number][][] = [
+      [[40, 90], [95, 70], [170, 78], [232, 105], [205, 150], [172, 172], [160, 215], [135, 250], [118, 215], [80, 180], [66, 135]],
+      [[325, 175], [345, 120], [395, 82], [450, 95], [500, 110], [498, 180], [450, 205], [430, 235], [405, 205], [360, 225], [330, 215]],
+      [[552, 120], [620, 78], [710, 84], [772, 118], [750, 165], [712, 205], [680, 262], [650, 215], [622, 262], [590, 210], [555, 190]],
+      [[98, 330], [150, 335], [212, 395], [196, 450], [158, 505], [138, 570], [118, 560], [108, 470], [80, 400]],
+      [[325, 350], [385, 328], [452, 340], [498, 405], [462, 440], [448, 510], [412, 565], [388, 510], [376, 440], [322, 412]],
+      [[572, 440], [620, 402], [662, 410], [688, 392], [742, 455], [728, 510], [680, 528], [630, 505], [582, 512]],
+    ];
+    const landPath = (ctx: Ctx, i: number) => {
+      const p = LAND[i];
+      ctx.beginPath();
+      for (let k = 0; k <= p.length; k++) {
+        const a = p[k % p.length];
+        const b = p[(k + 1) % p.length];
+        const mx = (a[0] + b[0]) / 2;
+        const my = (a[1] + b[1]) / 2;
+        if (!k) ctx.moveTo(mx, my);
+        else ctx.quadraticCurveTo(a[0], a[1], mx, my);
+      }
+      ctx.closePath();
+    };
+
+    // 수학: y = ax 그래프. 지금 직선(빨강)과 다음 직선(점선)
+    const eq = (v: number) => (v === 1 ? 'y = x' : v === -1 ? 'y = -x' : `y = ${Math.round(v * 10) / 10}x`);
+    const drawGraph = (ctx: Ctx, s: PartyState, t: number) => {
+      const h = s.hazards.find((q) => q.k === 'graph');
+      if (!h) return;
+      const live = h.rem <= 0;
+      const prog = clampN(1 - h.rem / h.tot, 0, 1);
+      ctx.fillStyle = 'rgba(76,155,255,0.07)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(76,155,255,0.35)';
+      ctx.beginPath();
+      for (let x = 0; x <= W; x += 50) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, H);
+      }
+      for (let y = 0; y <= H; y += 50) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+      }
+      ctx.stroke();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = INK;
+      ctx.beginPath();
+      ctx.moveTo(0, H / 2);
+      ctx.lineTo(W, H / 2);
+      ctx.moveTo(W / 2, 0);
+      ctx.lineTo(W / 2, H);
+      ctx.stroke();
+      txt(ctx, 'x', W - 16, H / 2 - 12, 22, INK, 'center', '#fff', 'title', 5);
+      txt(ctx, 'y', W / 2 + 18, 142, 22, INK, 'center', '#fff', 'title', 5);
+      txt(ctx, 'O', W / 2 - 16, H / 2 + 24, 18, INK, 'center', '#fff', 'title', 4);
+      const signs = h.n === 2 ? [1, -1] : [1];
+      const along = (ang: number, w: number) => {
+        const dx = Math.cos(ang) * 520;
+        const dy = -Math.sin(ang) * 520;
+        bandPath(ctx, W / 2 - dx, H / 2 - dy, W / 2 + dx, H / 2 + dy, w);
+      };
+      for (const g of signs) {
+        if (h.nx != null) {
+          along(Math.atan(h.nx) * g, 4);
+          ctx.fillStyle = 'rgba(76,155,255,0.7)';
+          ctx.fill();
+        }
+        along((h.a ?? 0) * g, h.w ?? 20);
+        if (live) {
+          ctx.fillStyle = Math.sin(t * 40) > 0 ? RED : '#ff6b81';
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = INK;
+          ctx.stroke();
+          along((h.a ?? 0) * g, 5);
+          ctx.fillStyle = '#fff';
+          ctx.fill();
+        } else {
+          ctx.fillStyle = `rgba(232,71,95,${0.1 + prog * 0.25})`;
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = RED;
+          dashed(ctx, true, t, 10);
+          ctx.stroke();
+          dashed(ctx, false);
+        }
+      }
+    };
+
+    // 제한 시간 안에 부숴야 하는 것 (숙제 더미, 화산, 알람 등)
+    const drawBomb = (ctx: Ctx, look: string, x: number, y: number, r: number, t: number, hp: number, left: number) => {
+      const hot = left < 4;
+      const k = 1 + Math.sin(t * (hot ? 22 : 7)) * (hot ? 0.06 : 0.025);
+      circlePath(ctx, x, y, r + 16 + ((t * 30) % 14));
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = `rgba(232,71,95,${0.7 - ((t * 30) % 14) / 22})`;
+      ctx.stroke();
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(k, k);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = INK;
+      if (look === '화산') {
+        ctx.beginPath();
+        ctx.moveTo(-r * 1.2, r * 0.9);
+        ctx.lineTo(-r * 0.4, -r * 0.8);
+        ctx.lineTo(r * 0.4, -r * 0.8);
+        ctx.lineTo(r * 1.2, r * 0.9);
+        ctx.closePath();
+        ctx.fillStyle = '#a8714a';
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(0, -r * 0.8, r * 0.42, r * 0.2, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#ff7a3d';
+        ctx.fill();
+        ctx.stroke();
+      } else if (look === '알람' || look === '실험') {
+        circlePath(ctx, 0, 0, r);
+        ctx.fillStyle = look === '알람' ? '#c9b3ff' : '#9be3ae';
+        ctx.fill();
+        ctx.stroke();
+        for (const g of look === '알람' ? [-1, 1] : [0]) {
+          ctx.beginPath();
+          ctx.roundRect(g * r * 0.65 - 9, -r * 1.3, 18, 15, 5);
+          ctx.fillStyle = '#ffd84d';
+          ctx.fill();
+          ctx.stroke();
+        }
+      } else {
+        // 종이 더미
+        for (let i = 3; i >= 0; i--) {
+          ctx.save();
+          ctx.rotate((i % 2 ? 1 : -1) * i * 0.07);
+          ctx.beginPath();
+          ctx.rect(-r, -r * 0.8 - i * 3, r * 2, r * 1.7);
+          ctx.fillStyle = i ? '#eadfc6' : '#fffdf7';
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+      txt(ctx, look, x, y + 9, 23, INK, 'center', '#fff', 'title', 5);
+      txt(ctx, left.toFixed(1), x, y - r - 22, 30, hot ? RED : INK, 'center', '#fff', 'title', 6);
+      gauge(ctx, x - 42, y + r + 12, 84, 11, hp, hp, RED);
+    };
+
     const drawTiles = (ctx: Ctx, s: PartyState, t: number) => {
       const q = s.hazards.find((h) => h.k === 'tiles' && h.rem > 0);
       if (!q || !q.sf || !q.c || !q.n) return;
@@ -1355,6 +1488,25 @@ export default function PartyPage() {
           ctx.strokeStyle = 'rgba(232,71,95,0.55)';
           ctx.strokeRect(x + 4, y + 4, cw - 8, ch - 8);
           txt(ctx, (ok ? q.lb?.[0] : q.lb?.[1]) || '', mx, my + 10, 28, lc, 'center', '#fff', 'title', 5);
+        } else if (q.st === 'map') {
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = 'rgba(43,34,51,0.25)';
+          dashed(ctx, true, 0, 10);
+          ctx.strokeRect(x, y, cw, ch);
+          dashed(ctx, false);
+          landPath(ctx, i);
+          ctx.fillStyle = !shown ? '#f4e3b2' : ok ? '#a8dfb4' : '#f3c3b8';
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = INK;
+          ctx.stroke();
+          txt(ctx, q.lb?.[i] || '', mx, my + 14, 25, lc, 'center', '#fff', 'title', 5);
+        } else if (q.st === 'compass') {
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = 'rgba(43,34,51,0.3)';
+          ctx.strokeRect(x, y, cw, ch);
+          // 이름은 북쪽만 알려주고, 나머지는 정답이 보일 때 같이
+          if (i === 1 || (shown && i !== 4)) txt(ctx, q.lb?.[i] || '', mx, my + (i < 3 ? 34 : 14), 34, lc, 'center', '#fff', 'title', 6);
         } else if (q.st === 'english') {
           ctx.lineWidth = 3;
           ctx.strokeStyle = 'rgba(43,34,51,0.35)';
@@ -1379,6 +1531,28 @@ export default function PartyPage() {
           dashed(ctx, true, t, 10);
           ctx.strokeRect(x + 5, y + 5, cw - 10, ch - 10);
           dashed(ctx, false);
+        }
+      }
+      if (q.st === 'compass') {
+        // 가운데 나침반
+        const cx = W / 2;
+        const cy = H / 2;
+        circlePath(ctx, cx, cy, 62);
+        ctx.fillStyle = 'rgba(255,253,247,0.9)';
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+        for (const [dir, c] of [[-1, RED], [1, '#4c9bff']] as const) {
+          ctx.beginPath();
+          ctx.moveTo(cx, cy + dir * 50);
+          ctx.lineTo(cx - 13, cy);
+          ctx.lineTo(cx + 13, cy);
+          ctx.closePath();
+          ctx.fillStyle = c;
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.stroke();
         }
       }
       if (q.st === 'math') {
@@ -1521,10 +1695,19 @@ export default function PartyPage() {
       if (g) return { text: '벽 뒤에 숨어!', rem: g.rem };
       const m = s.hazards.find((h) => h.k === 'mugung');
       if (m) {
-        if (m.rem <= 0) return { text: '멈춰!!', rem: m.end ?? 0, hot: true };
-        const full = '무궁화 꽃이 피었습니다';
+        const en = teacherRef.current?.id === 'english';
+        if (m.rem <= 0) return { text: en ? 'Red Light!!' : '멈춰!!', rem: m.end ?? 0, hot: true };
+        const full = en ? 'Green Light ~ ♪ ~ ♬' : '무궁화 꽃이 피었습니다';
         return { text: full.slice(0, Math.ceil(full.length * clampN(1 - m.rem / m.tot, 0.02, 1))), rem: m.rem };
       }
+      const gr = s.hazards.find((h) => h.k === 'graph');
+      if (gr) {
+        const f = (v: number) => (gr.n === 2 ? eq(v).replace('= ', '= ±') : eq(v));
+        const now = f(gr.v ?? 1);
+        return { text: gr.nx != null ? `${now} → ${f(gr.nx)}` : now, rem: gr.rem > 0 ? gr.rem : gr.end ?? 0 };
+      }
+      const bm = (s.minions || []).find((m) => m[3] === 2);
+      if (bm) return { text: '시간 안에 부숴!', rem: bm[7], hot: bm[7] < 4 };
       const d = s.hazards.find((h) => h.k === 'dash');
       if (d && s.walls?.length) return { text: '벽에 박치기 시켜!', rem: d.rem };
       return null;
@@ -1615,6 +1798,25 @@ export default function PartyPage() {
     // 봉인 발판
     const drawSeal = (ctx: Ctx, s: PartyState, t: number) => {
       if (!s.seal) return;
+      if (s.seal.r) {
+        // 한곳에 모이기
+        const [gx, gy, ok] = s.seal.pads[0];
+        const gr = s.seal.r;
+        circlePath(ctx, gx, gy, gr);
+        ctx.fillStyle = ok ? 'rgba(61,191,110,0.4)' : 'rgba(76,155,255,0.22)';
+        ctx.fill();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = ok ? '#3dbf6e' : '#4c9bff';
+        dashed(ctx, !ok, t, 12);
+        ctx.stroke();
+        dashed(ctx, false);
+        circlePath(ctx, gx, gy, gr + 12 - ((t * 24) % 12));
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        txt(ctx, `${s.seal.cnt}/${s.seal.need}`, gx, gy + 12, 34, '#fff', 'center', INK, 'title', 6);
+        txt(ctx, '여기로 모여!', gx, gy - gr - 12, 20, INK, 'center', '#fff', 'title', 5);
+        return;
+      }
       const R = configRef.current?.PAD_R ?? 40;
       s.seal.pads.forEach(([x, y, on], i) => {
         ctx.beginPath();
@@ -2146,8 +2348,6 @@ export default function PartyPage() {
             f.life -= dt;
           }
           fx.floaters = fx.floaters.filter((f) => f.life > 0);
-          for (const tr of fx.tracers) tr.life -= dt;
-          fx.tracers = fx.tracers.filter((tr) => tr.life > 0);
           for (const l of fx.lasers) l.life -= dt;
           fx.lasers = fx.lasers.filter((l) => l.life > 0);
           for (const r of fx.rings) r.life -= dt;
@@ -2214,6 +2414,7 @@ export default function PartyPage() {
             ctx.stroke();
           }
 
+          drawGraph(ctx, s, t);
           drawTiles(ctx, s, t);
           drawWaves(ctx, s, t, eb);
           drawGaze(ctx, s, dt);
@@ -2227,6 +2428,10 @@ export default function PartyPage() {
           // 부하
           for (const m of s.minions || []) {
             const r = rmin.get(m[5]) ?? { x: m[0], y: m[1] };
+            if (m[3] === 2) {
+              drawBomb(ctx, m[6], m[0], m[1], m[2], t, m[4] / 100, m[7]);
+              continue;
+            }
             drawMinion(ctx, m[6] || (m[3] ? 'ball' : 'note'), r.x, r.y, m[2], t, m[5], m[4] / 100);
           }
 
@@ -2265,26 +2470,6 @@ export default function PartyPage() {
             skillReadyAt.q = skillReadyAt.e = 0;
           }
           for (const m of fx.myShots) drawShot(ctx, m.x, m.y, m.r, m.kind, m.vx, m.vy, m.ji, t);
-          // 총 궤적
-          for (const tr of fx.tracers) {
-            const a = tr.life / TRACER_LIFE;
-            ctx.globalAlpha = a;
-            ctx.lineCap = 'round';
-            for (const [lw, c] of [
-              [7 * a + 2, INK],
-              [5 * a + 0.5, tr.color],
-              [2 * a, '#ffffff'],
-            ] as const) {
-              ctx.lineWidth = lw;
-              ctx.strokeStyle = c;
-              ctx.beginPath();
-              ctx.moveTo(tr.x, tr.y);
-              ctx.lineTo(tr.x2, tr.y2);
-              ctx.stroke();
-            }
-            ctx.lineCap = 'butt';
-            ctx.globalAlpha = 1;
-          }
 
           // 대시 잔상
           for (const tr of fx.trails) {
@@ -2615,7 +2800,7 @@ export default function PartyPage() {
                 ctx.fillStyle = INK;
                 ctx.fill();
               }
-              if (b.shield) txt(ctx, '방패 — 발판을 밟아 깨뜨려!', 421, 51, 12, '#1d5fb8', 'center', '#fff', 'title', 3);
+              if (b.shield) txt(ctx, s.seal?.r ? '무적: 한 원에 모여서 풀어!' : '방패 — 발판을 밟아 깨뜨려!', 421, 51, 12, '#1d5fb8', 'center', '#fff', 'title', 3);
               else if (b.stun > 0) txt(ctx, `기절! 추가 피해 ${b.stun.toFixed(1)}`, 421, 51, 12, INK, 'center', '#fff', 'title', 3);
             }
 
@@ -2643,7 +2828,7 @@ export default function PartyPage() {
               txt(ctx, '봉인 해제', 632, 72, 16, '#1d5fb8', 'left');
               txt(ctx, `${s.seal.left.toFixed(0)}초`, 782, 72, 16, s.seal.left < 6 ? RED : INK, 'right');
               gauge(ctx, 632, 79, 150, 11, s.seal.prog, s.seal.prog, '#4c9bff');
-              txt(ctx, `발판 ${on}/${s.seal.pads.length} 동시에 밟기`, 632, 104, 12, INK, 'left');
+              txt(ctx, s.seal.r ? `한곳에 모이기 ${s.seal.cnt}/${s.seal.need}` : `발판 ${on}/${s.seal.pads.length} 동시에 밟기`, 632, 104, 12, INK, 'left');
             } else if (frozen) {
               card(ctx, 622, 50, 170, 32, '#eaf7ff', 12);
               txt(ctx, `시간 정지 ${(s.freeze / 1000).toFixed(1)}`, 707, 72, 15, '#1d7fb8', 'center');

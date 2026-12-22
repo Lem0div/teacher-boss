@@ -27,7 +27,7 @@ const C = {
 
   // 보스
   BOSS_R: 40,
-  BOSS_HP_UNIT: 14,
+  BOSS_HP_UNIT: 12,
   BOSS_HP_PER_EXTRA: 0.65, // 인원 1명 늘 때마다 체력 +65%
   BOSS_RATE_PER_EXTRA: 0.08, // 인원 1명 늘 때마다 행동 빈도 +8%
   BOSS_RATE_MAX: 1.75,
@@ -48,6 +48,9 @@ const C = {
   REVIVE_R: 44,
   REVIVE_HP: 0.4,
   PAD_R: 40, // 봉인 발판
+  GATHER_R: 62, // 다 같이 모이는 원
+  BOMB_GAP_S: 28, // 부수기 패턴 사이 최소 간격
+  BOMB_STUN_S: 2.5, // 제한 시간 안에 부수면 선생님 기절
   SEAL_S: 2.2, // 발판을 동시에 밟고 있어야 하는 시간
   SEAL_LIMIT: 20, // 이 시간 안에 못 풀면 폭발
   SEAL_FAIL_DMG: 2,
@@ -88,7 +91,7 @@ const publicJob = (j) => ({
   hp: j.hp,
   move: j.move,
   desc: j.desc,
-  basic: { name: j.basic.name, cd: j.basic.cd, dmg: j.basic.dmg, count: j.basic.count || 1, speed: j.basic.speed, r: j.basic.r, spread: j.basic.spread || 0, hitscan: !!j.basic.hitscan },
+  basic: { name: j.basic.name, cd: j.basic.cd, dmg: j.basic.dmg, count: j.basic.count || 1, speed: j.basic.speed, r: j.basic.r, spread: j.basic.spread || 0 },
   q: j.q,
   e: j.e,
   ult: { name: j.ult.name, desc: j.ult.desc, type: j.ult.type, max: j.ult.max },
@@ -312,6 +315,7 @@ function start(party, now) {
     air: 0,
     mechAt: party.coop ? rand(party.diff.mech[0], party.diff.mech[1]) * 0.6 : Infinity,
     mechIdx: 0,
+    bombAt: 0, // 이 시각 전에는 부수기 패턴이 다시 안 나옴
   };
   return { ok: true };
 }
@@ -396,42 +400,6 @@ function addShot(party, p, angle, spec, kind) {
     owner: p.id,
     oi: [...party.players.keys()].indexOf(p.id),
   });
-}
-
-// 총처럼 쏘는 순간 맞는 공격. 궤적은 이벤트(hs)로 다른 사람에게도 보여준다
-function hitscan(party, p, angle, spec, now) {
-  const dx = Math.cos(angle);
-  const dy = Math.sin(angle);
-  // 원(x, y, r)에 처음 닿는 거리. 안 닿으면 Infinity
-  const reach = (x, y, r) => {
-    const along = (x - p.x) * dx + (y - p.y) * dy;
-    const side = Math.abs((x - p.x) * dy - (y - p.y) * dx);
-    return along <= 0 || side >= r ? Infinity : Math.max(0, along - Math.sqrt(r * r - side * side));
-  };
-  let len = 1000;
-  let mob = null;
-  let boss = false;
-  for (const m of party.minions) {
-    const d = m.dead ? Infinity : reach(m.x - m.vx * p.lag, m.y - m.vy * p.lag, m.r + spec.r);
-    if (d < len) {
-      len = d;
-      mob = m;
-    }
-  }
-  const b = bossAgo(party, p.lag);
-  const d = b.air > 0 ? Infinity : reach(b.x, b.y, C.BOSS_R + spec.r);
-  if (d < len) {
-    len = d;
-    boss = true;
-  }
-  const hx = p.x + dx * len;
-  const hy = p.y + dy * len;
-  party.events.push(['hs', p.id, Math.round(p.x), Math.round(p.y), Math.round(hx), Math.round(hy)]);
-  if (boss) dealDamage(party, p, spec.dmg, hx, hy, now);
-  else if (mob) {
-    hitMinion(party, mob, spec.dmg, p, now);
-    party.events.push(['mh', Math.round(hx), Math.round(hy), jobIndex(p.job), p.id]);
-  }
 }
 
 function fan(party, p, angle, spec, kind) {
@@ -656,6 +624,14 @@ function createSeal(party) {
   const b = party.boss;
   const n = clamp(inGame(party).length, 1, 4);
   const pads = [];
+  if (b.phase % 2 === 1) {
+    // 한곳에 모이기: 한 원 안에 최대 3명이 같이 있어야 무적이 풀림
+    pads.push({ x: Math.round(rand(200, C.W - 200)), y: Math.round(rand(330, 470)), on: false });
+    party.seal = { pads, prog: 0, until: party.bt + C.SEAL_LIMIT, gather: true, cnt: 0 };
+    b.shield = true;
+    party.events.push(['seal', n, 'gather']);
+    return;
+  }
   // 화면 아래쪽에 가로로 넓게 (보스는 위에서 봉인 주문을 외움)
   for (let i = 0; i < n; i++) {
     pads.push({
@@ -679,7 +655,12 @@ function updateSeal(party, dt, now) {
     pad.on = alive.some((p) => Math.hypot(p.x - pad.x, p.y - pad.y) < C.PAD_R);
     if (pad.on) on++;
   }
-  const need = Math.min(s.pads.length, Math.max(1, inGame(party).length));
+  let need = Math.min(s.pads.length, Math.max(1, inGame(party).length));
+  if (s.gather) {
+    need = Math.min(3, Math.max(1, inGame(party).length));
+    on = s.cnt = alive.filter((p) => Math.hypot(p.x - s.pads[0].x, p.y - s.pads[0].y) < C.GATHER_R).length;
+    s.pads[0].on = on >= need;
+  }
   if (on >= need) s.prog += dt;
   else s.prog = Math.max(0, s.prog - dt * 0.25);
   if (s.prog >= C.SEAL_S) {
@@ -816,10 +797,66 @@ function streamFire(party, s) {
 }
 
 // ---------- 광역기 ----------
-const AOE = new Set(['hide', 'mugung', 'slam', 'line', 'shockwave', 'tiles', 'wave', 'charge', 'jump', 'sweep', 'pool', 'summon']);
+const AOE = new Set(['graph', 'bomb', 'hide', 'mugung', 'slam', 'line', 'shockwave', 'tiles', 'wave', 'charge', 'jump', 'sweep', 'pool', 'summon']);
 
 // 선생님 전용 전범위 패턴
-const SIG = new Set(['tiles', 'wave']);
+const SIG = new Set(['tiles', 'wave', 'graph']);
+// 수학: y = ax 그래프. a 가 keys 순서대로 조금씩 바뀌며 직선이 돈다 (모두 정비례)
+const SLOPES = [-3, -2, -1.5, -1, -0.5, 0.5, 1, 1.5, 2, 3];
+const GRAPH_TURN = 0.5; // 도는 빠르기 (라디안/초)
+function castGraph(party, a) {
+  const W = party.diff.warn;
+  let i = pick(a.two ? [5, 6, 7] : [3, 4, 5, 6]);
+  let dir = Math.random() < 0.5 ? 1 : -1;
+  const t1 = party.bt + a.warn * W;
+  const keys = [{ from: 0, to: t1 + a.hold * W, a: SLOPES[i] }];
+  for (let n = 0; n < a.steps; n++) {
+    if (Math.random() < 0.25) dir = -dir; // 가끔 되돌아옴
+    // 두 줄(y = ax, y = -ax)일 때는 0을 지나면 겹치므로 양수 안에서만
+    if (!SLOPES[i + dir] || (a.two && SLOPES[i + dir] < 0)) dir = -dir;
+    const turn = Math.abs(Math.atan(SLOPES[i + dir]) - Math.atan(SLOPES[i])) / GRAPH_TURN;
+    i += dir;
+    const from = keys[n].to + turn; // 여기서부터 to 까지 이 기울기로 멈춰 있음
+    keys.push({ from, to: from + a.hold * W, a: SLOPES[i] });
+  }
+  addHz(party, { k: 'graph', keys, two: !!a.two, w: a.width, t1, tot: a.warn * W, t2: keys[keys.length - 1].to, dmg: a.dmg || 2 });
+}
+// at 시각의 기울기(수학 좌표 기준 각도)와 다음 식
+function graphAt(h, at) {
+  const K = h.keys;
+  for (let n = 0; n < K.length; n++) {
+    if (at < K[n].to || n === K.length - 1) {
+      if (at >= K[n].from || !n) return { ang: Math.atan(K[n].a), a: K[n].a, next: K[n + 1] ? K[n + 1].a : null };
+      const p = K[n - 1];
+      const k = (at - p.to) / (K[n].from - p.to);
+      const ang = Math.atan(p.a) + (Math.atan(K[n].a) - Math.atan(p.a)) * k;
+      return { ang, a: Math.tan(ang), next: K[n].a };
+    }
+  }
+}
+// 직선까지의 거리 (원점은 화면 가운데, y 는 위쪽이 +)
+function graphDist(h, at, x, y) {
+  const { ang } = graphAt(h, at);
+  const X = x - C.W / 2;
+  const Y = C.H / 2 - y;
+  const d = Math.abs(X * Math.sin(ang) - Y * Math.cos(ang));
+  return h.two ? Math.min(d, Math.abs(X * Math.sin(-ang) - Y * Math.cos(ang))) : d;
+}
+
+// 제한 시간 안에 부숴야 하는 것. 못 부수면 전원 피해, 부수면 선생님이 잠깐 기절
+function castBomb(party, a) {
+  const alive = alivePlayers(party);
+  let pos = { x: C.W / 2, y: 300 };
+  for (let i = 0; i < 40; i++) {
+    pos = { x: rand(120, C.W - 120), y: rand(190, C.H - 180) };
+    if (alive.every((p) => Math.hypot(p.x - pos.x, p.y - pos.y) > 140) && Math.hypot(party.boss.x - pos.x, party.boss.y - pos.y) > 130) break;
+  }
+  const n = Math.max(1, inGame(party).length);
+  const hp = Math.round(a.hp * party.diff.hp * (1 + 0.75 * (n - 1)));
+  const life = a.life;
+  party.boss.bombAt = party.bt + C.BOMB_GAP_S;
+  party.minions.push({ id: ++party.hid, ...pos, vx: 0, vy: 0, sp: 0, hp, maxHp: hp, r: 34, kind: 2, look: a.look, until: party.bt + life, dmg: a.dmg });
+}
 const waveX = (h, bt) => {
   const d = Math.max(0, bt - h.t1) * h.speed - h.w;
   return h.dir > 0 ? d : C.W - d;
@@ -856,6 +893,14 @@ const WORDS = [
 const QUAD = ['x < 0,  y > 0', 'x > 0,  y > 0', 'x < 0,  y < 0', 'x > 0,  y < 0']; // 왼위, 오위, 왼아래, 오아래
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
+// 세계지도 (위: 북아메리카 유럽 아시아 / 아래: 남아메리카 아프리카 오세아니아)
+const LANDS = ['북아메리카', '유럽', '아시아', '남아메리카', '아프리카', '오세아니아'];
+const GEO = [
+  ['미국', 0], ['캐나다', 0], ['멕시코', 0], ['프랑스', 1], ['영국', 1], ['이탈리아', 1], ['독일', 1], ['대한민국', 2], ['일본', 2], ['중국', 2], ['인도', 2],
+  ['브라질', 3], ['아르헨티나', 3], ['아마존강', 3], ['이집트', 4], ['케냐', 4], ['사하라 사막', 4], ['오스트레일리아', 5], ['뉴질랜드', 5],
+];
+const COMPASS = ['북서', '북', '북동', '서', '', '동', '남서', '남', '남동'];
+
 function castTiles(party, a) {
   const b = party.boss;
   const W = party.diff.warn;
@@ -876,6 +921,13 @@ function castTiles(party, a) {
       h.cols = 4;
       h.rows = 3;
       make = () => Array.from({ length: 12 }, (_, i) => i).filter((i) => ((i % 4) + Math.floor(i / 4) + step + parity) % 2 === 0);
+    } else if (a.style === 'map') {
+      h.cols = 3;
+      h.rows = 2;
+      make = () => [pick([0, 1, 2, 3, 4, 5].filter((i) => i !== prev))];
+    } else if (a.style === 'compass') {
+      h.cols = h.rows = 3;
+      make = () => [pick([0, 1, 2, 3, 5, 6, 7, 8].filter((i) => i !== prev))];
     } else if (a.style === 'english') {
       h.cols = 4;
       h.rows = 1;
@@ -901,6 +953,15 @@ function castTiles(party, a) {
       h.q = QUAD[prev];
     } else if (a.style === 'science') {
       h.q = step ? '이번엔 반대쪽 칸!' : '초록 칸으로!';
+    } else if (a.style === 'map') {
+      const w = pick(GEO.filter((g) => g[1] === prev));
+      h.labels = LANDS;
+      h.q = `${w[0]}, 어느 대륙?`;
+      h.reveal = party.diff.reveal ?? 0;
+    } else if (a.style === 'compass') {
+      h.labels = COMPASS;
+      h.q = `${COMPASS[prev]}쪽으로 가!`;
+      h.reveal = party.diff.reveal ?? 0;
     } else if (a.style === 'english') {
       const w = pick(WORDS);
       const wrong = WORDS.filter((x) => x !== w).sort(() => Math.random() - 0.5);
@@ -1091,6 +1152,12 @@ function doAction(party, a) {
       break;
     case 'tiles':
       castTiles(party, a);
+      break;
+    case 'graph':
+      castGraph(party, a);
+      break;
+    case 'bomb':
+      castBomb(party, a);
       break;
     case 'wave': {
       // 화면을 가로지르는 파도. 한 칸(섬)만 안전. 다음 파도는 반대쪽에서 온다
@@ -1428,6 +1495,10 @@ function hitMinion(party, m, dmg, owner, now) {
     m.dead = true;
     party.score += Math.round(20 * party.diff.score);
     party.events.push(['mk', Math.round(m.x), Math.round(m.y), m.look]);
+    if (m.kind === 2) {
+      party.events.push(['bombok', Math.round(m.x), Math.round(m.y)]);
+      if (!party.boss.act && !party.boss.shield) party.boss.stun = Math.max(party.boss.stun, party.bt + C.BOMB_STUN_S);
+    }
   }
 }
 
@@ -1458,6 +1529,15 @@ function updateMinions(party, now, dt) {
     if (m.y < m.r || m.y > C.H - m.r) {
       m.vy = -m.vy;
       m.y = clamp(m.y, m.r, C.H - m.r);
+    }
+    if (m.kind === 2) {
+      // 제한 시간이 끝남: 전원 피해
+      if (party.bt >= m.until) {
+        m.dead = true;
+        party.events.push(['bombx', Math.round(m.x), Math.round(m.y)]);
+        for (const p of alive) hurt(party, p, m.dmg, now, 'bomb');
+      }
+      continue;
     }
     for (const p of alive) {
       if (Math.hypot(p.x - (m.x - m.vx * p.lag), p.y - (m.y - m.vy * p.lag)) < m.r + C.HIT_R) {
@@ -1621,6 +1701,12 @@ function updateHazards(party, now) {
           continue;
         }
         break;
+      case 'graph':
+        each(h, (p, at) => {
+          if (graphDist(h, at, p.x, p.y) < h.w / 2 + C.HIT_R) hurt(party, p, h.dmg, now, 'graph');
+        });
+        if (bt >= h.t2 + extra) continue;
+        break;
       case 'mugung':
         // 세는 동안 천천히 퍼지는 탄 한 바퀴 → 멈춰 있어도 되는 자리를 골라야 함
         if (!h.shot && h.n && bt >= h.t1 - h.tot) {
@@ -1746,8 +1832,7 @@ function update(party, now, dt) {
     if (since < cd) continue;
     // 틱 간격(33ms) 때문에 연사 속도가 깎이지 않도록 쿨타임 단위로 누적
     p.lastShot = since < cd * 2 ? p.lastShot + cd : now;
-    if (basic.hitscan) hitscan(party, p, p.shootAngle, basic, now);
-    else fan(party, p, p.shootAngle, basic, SHOT.basic);
+    fan(party, p, p.shootAngle, basic, SHOT.basic);
   }
 
   // 올나이트 레이저 (벼락치기 궁극기): 마우스 방향, 닿는 보스 탄 삭제, 보스에 닿으면 지속 피해
@@ -1811,12 +1896,14 @@ function update(party, now, dt) {
         const a = nextAction(party);
         if (a) {
           doAction(party, a);
-          b.cd = (a.cd * party.diff.cd * (b.shield ? 1.7 : 1)) / fireRate(party.players.size);
+          // 부수기·그래프 중에는 탄막을 뜸하게
+          const calm = b.shield || hasHazard(party, ['graph']) || party.minions.some((m) => m.kind === 2);
+          b.cd = ((calm ? Math.max(1.8, a.cd) * 1.7 : a.cd) * party.diff.cd) / fireRate(party.players.size);
           // 전용 패턴(전범위)이 끝날 때까지는 다른 공격을 쉬어서 거기에 집중하게
           if (b.sigUntil > bt) b.cd = b.sigUntil - bt + 0.5;
         } else b.cd = 0.3;
       }
-      if (party.coop && bt >= b.mechAt && !b.shield && !b.act && !hasHazard(party, ['tiles', 'wave', 'share', 'spread', 'mugung'])) {
+      if (party.coop && bt >= b.mechAt && !b.shield && !b.act && !hasHazard(party, ['tiles', 'wave', 'share', 'spread', 'mugung', 'graph']) && !party.minions.some((m) => m.kind === 2)) {
         startMech(party);
         b.mechAt = bt + rand(party.diff.mech[0], party.diff.mech[1]);
       }
@@ -1951,7 +2038,7 @@ function nextAction(party) {
   const ph = party.teacher.phases[Math.min(b.phase, party.teacher.phases.length - 1)];
   const acts = ph.actions;
   // 모여!/흩어져!/퀴즈 경고 중에는 탄막만, 봉인 중에는 큰 광역기 금지
-  const mech = hasHazard(party, ['tiles', 'wave', 'share', 'spread', 'mugung']);
+  const mech = hasHazard(party, ['tiles', 'wave', 'share', 'spread', 'mugung', 'graph']) || party.minions.some((m) => m.kind === 2);
   for (let tries = 0; tries < acts.length * 2; tries++) {
     if (!b.bag.length) {
       b.bag = acts.map((_, i) => i).sort(() => Math.random() - 0.5);
@@ -1967,6 +2054,7 @@ function nextAction(party) {
     const a = acts[i];
     if (mech && AOE.has(a.type)) continue;
     if (b.shield && AOE.has(a.type)) continue;
+    if (a.type === 'bomb' && party.bt < b.bombAt) continue;
     b.last = i;
     // 난이도별 탄 개수 줄이기
     const k = party.diff.dens ?? 1;
@@ -2045,6 +2133,16 @@ function hazardView(h, bt) {
       o.x = Math.round(h.x);
       o.y = Math.round(h.y);
       break;
+    case 'graph': {
+      const g = graphAt(h, bt);
+      o.a = Math.round(g.ang * 1000) / 1000;
+      o.v = r2(g.a);
+      o.nx = g.next;
+      o.n = h.two ? 2 : 1;
+      o.w = h.w;
+      o.end = r2(h.t2 - bt);
+      break;
+    }
     case 'mugung':
       o.end = r2(h.t2 - bt);
       break;
@@ -2145,11 +2243,13 @@ function snapshot(party, now) {
       pads: party.seal.pads.map((p) => [Math.round(p.x), Math.round(p.y), p.on ? 1 : 0]),
       prog: r2(party.seal.prog / C.SEAL_S),
       left: r1(Math.max(0, party.seal.until - bt)),
-      need: Math.min(party.seal.pads.length, Math.max(1, inGame(party).length)),
+      need: Math.min(party.seal.gather ? 3 : party.seal.pads.length, Math.max(1, inGame(party).length)),
+      r: party.seal.gather ? C.GATHER_R : 0,
+      cnt: party.seal.cnt || 0,
     },
     hazards: party.hazards.filter((h) => h.t1 - bt <= h.tot + 0.01 && !(h.t2 != null && bt >= h.t2) && !(h.k === 'share' && bt >= h.t1)).map((h) => hazardView(h, bt)),
     walls: party.walls.map((q) => [q.id, q.x, q.y, q.w, q.h, bt >= q.on ? 1 : 0]),
-    minions: party.minions.filter((m) => !m.dead).map((m) => [Math.round(m.x), Math.round(m.y), m.r, m.kind, Math.round((m.hp / m.maxHp) * 100), m.id, m.look]),
+    minions: party.minions.filter((m) => !m.dead).map((m) => [Math.round(m.x), Math.round(m.y), m.r, m.kind, Math.round((m.hp / m.maxHp) * 100), m.id, m.look, m.kind === 2 ? r1(Math.max(0, m.until - bt)) : 0]),
     bullets: party.bullets.map((bl) => [
       Math.round(bl.x),
       Math.round(bl.y),
@@ -2170,6 +2270,7 @@ module.exports = {
   C,
   setLag,
   sheltered,
+  graphDist,
   solidWalls,
   tileSafe,
   nearestSafe,

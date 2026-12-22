@@ -113,6 +113,13 @@ function hazardDanger(party, p, d, look, frozen) {
         if (!G.tileSafe(h, q.x, q.y)) score += rem <= look + 0.2 ? 3000 : 120;
         break;
       }
+      case 'graph':
+        for (let t = 0.1; t <= look + 0.3; t += 0.1) {
+          if (bt + t < h.t1 - 0.2 || bt + t > h.t2) continue;
+          const q = posAt(p, d, Math.min(t, look));
+          if (G.graphDist(h, bt + t, q.x, q.y) < h.w / 2 + C.HIT_R + 10) score += 900;
+        }
+        break;
       case 'wave':
         for (let t = 0.1; t <= look + 1e-9; t += 0.1) {
           if (bt + t < h.t1) continue;
@@ -243,7 +250,7 @@ function botAct(party, p, bot, now) {
 
   // 조준 + 기본 공격 (꾹 누르고 있음)
   const ang = Math.atan2(b.y - p.y, b.x - p.x) + (Math.random() - 0.5) * 2 * lv.aimNoise;
-  G.shoot(party, p.id, ang);
+  if (!party.minions.some((m) => m.kind === 2)) G.shoot(party, p.id, ang);
 
   bot.tick++;
   if (bot.tick % lv.think !== 0) return;
@@ -269,7 +276,9 @@ function botAct(party, p, bot, now) {
   }
   // 가까이 붙은 부하부터 처리
   let near = null;
-  for (const m of party.minions) if (Math.hypot(m.x - p.x, m.y - p.y) < 170 && (!near || Math.hypot(m.x - p.x, m.y - p.y) < Math.hypot(near.x - p.x, near.y - p.y))) near = m;
+  const bomb = party.minions.find((m) => m.kind === 2);
+  if (bomb) near = bomb;
+  else for (const m of party.minions) if (Math.hypot(m.x - p.x, m.y - p.y) < 170 && (!near || Math.hypot(m.x - p.x, m.y - p.y) < Math.hypot(near.x - p.x, near.y - p.y))) near = m;
   if (near) G.shoot(party, p.id, Math.atan2(near.y - p.y, near.x - p.x) + (Math.random() - 0.5) * 2 * lv.aimNoise);
 
   const goal = goalOf(party, p, bot);

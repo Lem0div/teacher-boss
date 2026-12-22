@@ -14,7 +14,7 @@
 //   reveal   : 맞춤법/영어 시험에서 정답이 초록색으로 보이기까지 (0 = 처음부터, 0.4 = 경고 시간의 40%가 지나면)
 //   score    : 점수 배율
 module.exports = [
-  { id: 'quiz', name: '쪽지시험', tag: 'EASY', desc: '2페이즈 · 처음이라면 여기부터 (등급은 최대 B)', phases: 2, hp: 0.8, cd: 1.0, bullet: 0.82, dens: 0.7, warn: 1.4, coop: true, minPlayers: 1, mech: [18, 24], share: 2, spreadDmg: 1, reveal: 0, score: 1, maxRank: 0.79 },
-  { id: 'mid', name: '중간고사', tag: 'NORMAL', desc: '2페이즈 · 친구랑 하면 협동 기믹 등장', phases: 2, hp: 1.0, cd: 0.7, bullet: 1.0, dens: 0.9, warn: 1.15, coop: true, minPlayers: 1, mech: [15, 20], share: 3, spreadDmg: 1, reveal: 0.3, score: 1.6, maxRank: 1 },
-  { id: 'final', name: '기말고사', tag: 'HARD', desc: '3페이즈 · 친구랑 하면 협동 기믹이 더 자주', phases: 3, hp: 1.15, cd: 0.5, bullet: 1.12, dens: 1, warn: 1.0, coop: true, minPlayers: 1, mech: [12, 16], share: 4, spreadDmg: 2, reveal: 0.4, score: 2.5, maxRank: 1 },
+  { id: 'quiz', name: '쪽지시험', tag: 'EASY', desc: '2페이즈 · 처음이라면 여기부터 (등급은 최대 B)', phases: 2, hp: 0.8, cd: 1.1, bullet: 0.82, dens: 0.7, warn: 1.4, coop: true, minPlayers: 1, mech: [18, 24], share: 2, spreadDmg: 1, reveal: 0, score: 1, maxRank: 0.79 },
+  { id: 'mid', name: '중간고사', tag: 'NORMAL', desc: '2페이즈 · 친구랑 하면 협동 기믹 등장', phases: 2, hp: 1.0, cd: 0.78, bullet: 0.95, dens: 0.8, warn: 1.25, coop: true, minPlayers: 1, mech: [15, 20], share: 3, spreadDmg: 1, reveal: 0.3, score: 1.6, maxRank: 1 },
+  { id: 'final', name: '기말고사', tag: 'HARD', desc: '3페이즈 · 친구랑 하면 협동 기믹이 더 자주', phases: 3, hp: 1.12, cd: 0.6, bullet: 1.06, dens: 0.9, warn: 1.15, coop: true, minPlayers: 1, mech: [12, 16], share: 4, spreadDmg: 2, reveal: 0.4, score: 2.5, maxRank: 1 },
 ];
