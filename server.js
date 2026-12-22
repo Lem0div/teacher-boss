@@ -147,7 +147,11 @@ app.prepare().then(() => {
     socket.on('leaveParty', () => leaveParty(socket));
 
     // 왕복 지연 측정용
-    socket.on('png', (cb) => typeof cb === 'function' && cb());
+    // rtt: 클라이언트가 잰 왕복 시간(ms). 피격을 그 사람 화면 기준으로 판정하는 데 쓴다
+    socket.on('png', (rtt, cb) => {
+      G.setLag(partyOf(socket), socket.id, rtt);
+      if (typeof cb === 'function') cb();
+    });
 
     socket.on('disconnect', () => {
       lobby.delete(socket.id);

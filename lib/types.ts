@@ -9,7 +9,8 @@ export type Teacher = {
   desc: string;
   phases: string[];
 };
-export type Skill = { name: string; cd: number; type?: string; dmg?: number; count?: number };
+export type ShotSpec = { speed?: number; r?: number; count?: number; spread?: number; hitscan?: boolean };
+export type Skill = ShotSpec & { name: string; cd: number; type?: string; dmg?: number; radius?: number };
 export type Job = {
   id: string;
   name: string;

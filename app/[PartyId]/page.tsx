@@ -26,7 +26,7 @@ import {
   txt,
 } from '@/lib/art';
 import { BossSprite, Icon, PlayerSprite } from '@/components/Art';
-import { DIFF_COLOR, type Config, type Diff, type Job, type Teacher } from '@/lib/types';
+import { DIFF_COLOR, type Config, type Diff, type Job, type ShotSpec, type Teacher } from '@/lib/types';
 
 // ---------- 서버 데이터 모양 ----------
 type PState = 'alive' | 'respawning' | 'out' | 'down';
@@ -122,7 +122,7 @@ type PartyState = {
   // x, y, r, vx, vy, 피해, 모양, 색
   bullets: [number, number, number, number, number, number, number, number][];
   // x, y, r, kind(0 기본 1 형광펜 2 백과사전 3 유도탄 4 스킬), vx, vy, 직업 번호
-  shots: [number, number, number, number, number, number, number][];
+  shots: [number, number, number, number, number, number, number, number?][];
   ev: GameEvent[];
   bt: number;
 };
@@ -143,6 +143,9 @@ type Floater = { x: number; y: number; text: string; color: string; size: number
 type Ring = { x: number; y: number; r: number; color: string; life: number; max: number; grow: number; w: number };
 type Boom = { x: number; y: number; r: number; word: string; color: string; life: number; max: number; rot: number };
 type Laser = { x: number; y: number; ang: number; len: number; color: string; life: number; w: number };
+type Tracer = { x: number; y: number; x2: number; y2: number; color: string; life: number };
+// 서버를 기다리지 않고 내 화면에서 바로 날아가는 내 총알 (피해 계산은 서버가 함)
+type MyShot = { x: number; y: number; vx: number; vy: number; r: number; kind: number; ji: number; hit?: Set<number> };
 type Banner = { title: string; sub: string; job: string; color: string; life: number };
 type BigText = { text: string; sub: string; color: string; life: number; max: number };
 type Callout = { text: string; life: number };
@@ -224,6 +227,7 @@ export default function PartyPage() {
     const hist: { t: number; x: number; y: number }[] = [];
     const corr = { x: 0, y: 0 };
     let rtt = 0;
+    const skillReadyAt = { q: 0, e: 0 }; // 서버 답이 오기 전에도 쿨타임이 바로 돌게
     let newSnap = false;
     const rp = new Map<string, { x: number; y: number }>();
     const anim = new Map<string, { moving: number; lx: number; ly: number }>();
@@ -237,6 +241,8 @@ export default function PartyPage() {
       rings: [] as Ring[],
       booms: [] as Boom[],
       lasers: [] as Laser[],
+      tracers: [] as Tracer[],
+      myShots: [] as MyShot[],
       banners: [] as Banner[],
       big: [] as BigText[],
       callout: null as Callout | null,
@@ -363,6 +369,91 @@ export default function PartyPage() {
       return g.v;
     };
 
+    // ---------- 내 총알 (즉시 표시) ----------
+    const TRACER_LIFE = 0.12;
+    const BOSS_HIT_R = 40;
+    const hitFx = (x: number, y: number, job: Job | undefined, boss: boolean) => {
+      burst(x, y, boss ? 5 : 3, [job?.color || '#4cc9f0', '#ffffff'], 170, 3, 0.35);
+      if (job?.id === 'notes') burst(x, y, 2, POSTIT, 120, 5, 0.5, 300);
+      if (!boss) return;
+      fx.bossHit = 1;
+      const nowT = performance.now();
+      if (nowT - lastHitSfx > 45) {
+        lastHitSfx = nowT;
+        sfx('hit', job?.id === 'honor' ? 0.4 : 1);
+      }
+      if (job?.id === 'honor') {
+        // 교과서는 묵직하게 쿵
+        ring(x, y, 8, job.color, 0.25, 3, 4);
+        fx.shake = Math.max(fx.shake, 4);
+      }
+    };
+    // 화면에 보이는 과녁들 [x, y, r, 부하 id (보스는 -1)]
+    const targets = () => {
+      const s = stateRef.current;
+      const out: [number, number, number, number][] = [];
+      for (const m of s?.minions || []) {
+        const r = rmin.get(m[5]);
+        out.push([r?.x ?? m[0], r?.y ?? m[1], m[2], m[5]]);
+      }
+      if (s?.boss && s.boss.air <= 0) out.push([rboss.x, rboss.y, BOSS_HIT_R, -1]);
+      return out;
+    };
+    // 실제 공격과 같은 숫자로 내 화면에 먼저 쏜다
+    const fireLocal = (job: Job, spec: ShotSpec, ang: number, kind: number) => {
+      const ji = jobsRef.current.indexOf(job);
+      if (spec.hitscan) {
+        const dx = Math.cos(ang);
+        const dy = Math.sin(ang);
+        let len = 1000;
+        let who = 0;
+        for (const [x, y, r, id] of targets()) {
+          const R = r + (spec.r || 3);
+          const along = (x - local.x) * dx + (y - local.y) * dy;
+          const side = Math.abs((x - local.x) * dy - (y - local.y) * dx);
+          if (along <= 0 || side >= R) continue;
+          const d = Math.max(0, along - Math.sqrt(R * R - side * side));
+          if (d < len) {
+            len = d;
+            who = id;
+          }
+        }
+        const x2 = local.x + dx * len;
+        const y2 = local.y + dy * len;
+        fx.tracers.push({ x: local.x + dx * 24, y: local.y + dy * 24, x2, y2, color: job.color, life: TRACER_LIFE });
+        if (who) hitFx(x2, y2, job, who === -1);
+        return;
+      }
+      const c = spec.count || 1;
+      for (let i = 0; i < c; i++) {
+        const a = ang + (i - (c - 1) / 2) * (spec.spread || 0);
+        const sp = spec.speed || 600;
+        fx.myShots.push({ x: local.x, y: local.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: spec.r || 4, kind, ji });
+      }
+    };
+    const stepMyShots = (dt: number) => {
+      const tg = targets();
+      fx.myShots = fx.myShots.filter((s) => {
+        const ox = s.x;
+        const oy = s.y;
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        const l2 = (s.x - ox) ** 2 + (s.y - oy) ** 2 || 1;
+        for (const [x, y, r, id] of tg) {
+          if (s.hit?.has(id)) continue;
+          const f = clampN(((x - ox) * (s.x - ox) + (y - oy) * (s.y - oy)) / l2, 0, 1);
+          const px = ox + (s.x - ox) * f;
+          const py = oy + (s.y - oy) * f;
+          if (Math.hypot(px - x, py - y) >= r + s.r) continue;
+          const a = Math.atan2(oy - y, ox - x);
+          hitFx(x + Math.cos(a) * r * 0.8, y + Math.sin(a) * r * 0.8, jobsRef.current[s.ji], id === -1);
+          if (id !== -1 && s.kind === 1) (s.hit = s.hit || new Set()).add(id); // 형광펜은 부하를 뚫고 지나감
+          else return false;
+        }
+        return s.x > -30 && s.x < W + 30 && s.y > -30 && s.y < H + 30;
+      });
+    };
+
     // ---------- 이벤트 ----------
     const handleEvent = (e: GameEvent) => {
       const kind = String(e[0]);
@@ -375,15 +466,16 @@ export default function PartyPage() {
           const job = jobsRef.current[n(4) || 0];
           const col = job?.color || '#4cc9f0';
           const big = dmg >= 40;
-          burst(x, y, big ? 16 : 4, [col, '#ffffff'], big ? 280 : 150, big ? 5 : 3, 0.45);
-          if (job?.id === 'notes') burst(x, y, 2, POSTIT, 120, 5, 0.5, 300);
+          const mine = e[5] === socket.id; // 내 총알의 타격 이펙트는 이미 화면에서 보여줬음
+          if (!mine || big) burst(x, y, big ? 16 : 4, [col, '#ffffff'], big ? 280 : 150, big ? 5 : 3, 0.45);
+          if (!mine && job?.id === 'notes') burst(x, y, 2, POSTIT, 120, 5, 0.5, 300);
           floater(x + (Math.random() - 0.5) * 24, y - 14, String(dmg), big ? '#ffd84d' : '#ffffff', big ? 28 : 17);
           if (big) boom(x, y, 34, '퍽!', '#ffd84d', 0.35);
-          fx.bossHit = 1;
           fx.shake = Math.max(fx.shake, big ? 7 : 1.2);
+          if (!mine || big) fx.bossHit = 1;
           const nowT = performance.now();
           if (big) sfx('big');
-          else if (nowT - lastHitSfx > 45) {
+          else if (!mine && nowT - lastHitSfx > 45) {
             lastHitSfx = nowT;
             sfx('hit');
           }
@@ -456,14 +548,21 @@ export default function PartyPage() {
         case 'sk':
           if (String(e[1]) !== socket.id) burst(n(2), n(3), 8, colorOf(String(e[1])), 160, 4, 0.35);
           break;
+        case 'hs': {
+          const id = String(e[1]);
+          if (id !== socket.id) fx.tracers.push({ x: n(2), y: n(3), x2: n(4), y2: n(5), color: colorOf(id), life: TRACER_LIFE });
+          break;
+        }
         case 'lz': {
           const id = String(e[1]);
+          if (id === socket.id) break; // 누른 순간 이미 그림
           fx.lasers.push({ x: n(2), y: n(3), ang: n(4), len: n(5), color: colorOf(id), life: 0.32, w: 22 });
           fx.shake = Math.max(fx.shake, 5);
-          if (id !== socket.id) sfx('laser');
+          sfx('laser');
           break;
         }
         case 'br':
+          if (String(e[1]) === socket.id) break;
           ring(n(2), n(3), n(4), '#b388ff', 0.45, 0.25, 5);
           burst(n(2), n(3), 22, ['#b388ff', '#ffffff'], 230, 4, 0.4);
           break;
@@ -598,6 +697,7 @@ export default function PartyPage() {
           sfx('win');
           break;
         case 'mh':
+          if (e[4] === socket.id) break;
           burst(n(1), n(2), 3, jobsRef.current[n(3)]?.color || '#fff', 120, 3, 0.25);
           break;
         case 'mk':
@@ -729,8 +829,8 @@ export default function PartyPage() {
       if (sk) {
         if (!me || me.state !== 'alive' || !s || s.status !== 'playing' || e.repeat) return;
         const job = jobOf(me.job);
-        if (sk === 'q' && me.cdQ > 0) return;
-        if (sk === 'e' && me.cdE > 0) return;
+        if (sk === 'q' && (me.cdQ > 0 || Date.now() < skillReadyAt.q)) return;
+        if (sk === 'e' && (me.cdE > 0 || Date.now() < skillReadyAt.e)) return;
         if (sk === 'r') {
           if (me.ult < me.ultMax || me.beam > 0) return;
           if (job?.ult.type === 'timeStop' && (s.wave || s.freeze > 0)) return;
@@ -738,7 +838,17 @@ export default function PartyPage() {
         const ang = aimAngle();
         socket.emit('skill', { key: sk, angle: ang });
         if (sk !== 'r') {
-          const type = sk === 'q' ? job?.q.type : job?.e.type;
+          const spec = sk === 'q' ? job?.q : job?.e;
+          const type = spec?.type;
+          skillReadyAt[sk as 'q' | 'e'] = Date.now() + (spec?.cd || 0);
+          // 서버를 기다리지 않고 바로 보여주기
+          if (job && spec) {
+            if (type === 'spread') fireLocal(job, spec, ang, 4);
+            else if (type === 'breaker') fireLocal(job, spec, ang, 1);
+            else if (type === 'big') fireLocal(job, spec, ang, 2);
+            else if (type === 'laser') fx.lasers.push({ x: local.x, y: local.y, ang, len: 1000, color: job.color, life: 0.32, w: 22 });
+            else if (type === 'barrier') ring(local.x, local.y, spec.radius || 100, '#b388ff', 0.45, 0.25, 5);
+          }
           sfx(type === 'laser' ? 'laser' : 'skill');
           fx.shake = Math.max(fx.shake, 2);
           burst(local.x + Math.cos(ang) * 14, local.y + Math.sin(ang) * 14, 10, [job?.color || '#4cc9f0', '#ffffff'], 180, 4, 0.35);
@@ -789,14 +899,16 @@ export default function PartyPage() {
     canvas?.addEventListener('mouseleave', mLeave);
     window.addEventListener('mousemove', mm);
 
-    // 왕복 지연(RTT) 측정: 1초마다
-    const pingTimer = setInterval(() => {
+    // 왕복 지연(RTT) 측정: 1초마다. 서버에도 알려줘서 피격을 내 화면 기준으로 판정하게 한다
+    const measure = () => {
       const t0 = performance.now();
-      socket.emit('png', () => {
+      socket.emit('png', Math.round(rtt), () => {
         const sample = performance.now() - t0;
         rtt = rtt ? rtt * 0.8 + sample * 0.2 : sample;
       });
-    }, 1000);
+    };
+    measure();
+    const pingTimer = setInterval(measure, 1000);
 
     // 기본 공격: 살아있는 동안 항상 마우스 방향으로 자동 연사 (클릭 필요 없음).
     // 각도가 바뀔 때만 다시 보내고, 죽거나 전투가 끝나면 반드시 stopShoot.
@@ -827,9 +939,11 @@ export default function PartyPage() {
       const job = jobOf(me.job);
       const cd = (job?.basic.cd ?? 250) / (me.rapid > 0 ? 1.6 : 1);
       if (now - lastShotFx >= cd) {
-        lastShotFx = now;
+        // 서버와 같은 연사 속도가 되도록 쿨타임 단위로 누적
+        lastShotFx = now - lastShotFx < cd * 2 ? lastShotFx + cd : now;
+        if (job) fireLocal(job, job.basic, ang, 0);
         sfx('shot', SHOT_PITCH[me.job] ?? 1);
-        burst(local.x + Math.cos(ang) * 16, local.y + Math.sin(ang) * 16, 1, job?.color || '#4cc9f0', 110, 3, 0.16);
+        burst(local.x + Math.cos(ang) * 30, local.y + Math.sin(ang) * 30, 2, ['#ffd84d', '#ffffff'], 130, 4, 0.12);
       }
     }, 30);
 
@@ -1544,7 +1658,8 @@ export default function PartyPage() {
       ctx.globalAlpha = 0.3;
       ctx.fillStyle = col;
       ctx.beginPath();
-      ctx.roundRect(-r * 4.5, -r * 0.55, r * 4.5, r * 1.1, r * 0.55);
+      const tail = Math.max(r * 4.5, Math.hypot(vx, vy) * 0.035); // 빠를수록 길게
+      ctx.roundRect(-tail, -r * 0.55, tail, r * 1.1, r * 0.55);
       ctx.fill();
       ctx.restore();
       if (kind === 1) {
@@ -1878,6 +1993,8 @@ export default function PartyPage() {
             f.life -= dt;
           }
           fx.floaters = fx.floaters.filter((f) => f.life > 0);
+          for (const tr of fx.tracers) tr.life -= dt;
+          fx.tracers = fx.tracers.filter((tr) => tr.life > 0);
           for (const l of fx.lasers) l.life -= dt;
           fx.lasers = fx.lasers.filter((l) => l.life > 0);
           for (const r of fx.rings) r.life -= dt;
@@ -1977,7 +2094,37 @@ export default function PartyPage() {
           drawBoss(ctx, s, t, frozen);
 
           // 플레이어 탄
-          for (const [x, y, r, kind, vx, vy, ji] of s.shots) drawShot(ctx, x + vx * sinceState, y + vy * sinceState, r, kind, vx, vy, ji, t);
+          // 내 총알은 아래 myShots 로 이미 그리므로 서버 것은 건너뜀 (유도탄은 서버 것)
+          for (const [x, y, r, kind, vx, vy, ji, oi] of s.shots) {
+            if (kind !== 3 && oi != null && s.players[oi]?.id === socket.id) continue;
+            drawShot(ctx, x + vx * sinceState, y + vy * sinceState, r, kind, vx, vy, ji, t);
+          }
+          if (playing) stepMyShots(dt);
+          else {
+            fx.myShots.length = 0;
+            skillReadyAt.q = skillReadyAt.e = 0;
+          }
+          for (const m of fx.myShots) drawShot(ctx, m.x, m.y, m.r, m.kind, m.vx, m.vy, m.ji, t);
+          // 총 궤적
+          for (const tr of fx.tracers) {
+            const a = tr.life / TRACER_LIFE;
+            ctx.globalAlpha = a;
+            ctx.lineCap = 'round';
+            for (const [lw, c] of [
+              [7 * a + 2, INK],
+              [5 * a + 0.5, tr.color],
+              [2 * a, '#ffffff'],
+            ] as const) {
+              ctx.lineWidth = lw;
+              ctx.strokeStyle = c;
+              ctx.beginPath();
+              ctx.moveTo(tr.x, tr.y);
+              ctx.lineTo(tr.x2, tr.y2);
+              ctx.stroke();
+            }
+            ctx.lineCap = 'butt';
+            ctx.globalAlpha = 1;
+          }
 
           // 대시 잔상
           for (const tr of fx.trails) {
@@ -2381,9 +2528,9 @@ export default function PartyPage() {
               const yS = H - 84;
               drawSlot(ctx, x, yS + (R - S), S, '자동', BASIC_ICON[myJob.id] || 'star', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
               x += S + gap;
-              drawSlot(ctx, x, yS + (R - S), S, 'Q', myJob.q.type || 'star', myJob.q.name, myS.cdQ, myJob.q.cd, myJob.color);
+              drawSlot(ctx, x, yS + (R - S), S, 'Q', myJob.q.type || 'star', myJob.q.name, Math.max(myS.cdQ, skillReadyAt.q - nowMs), myJob.q.cd, myJob.color);
               x += S + gap;
-              drawSlot(ctx, x, yS + (R - S), S, 'E', myJob.e.type || 'star', myJob.e.name, myS.cdE, myJob.e.cd, myJob.color);
+              drawSlot(ctx, x, yS + (R - S), S, 'E', myJob.e.type || 'star', myJob.e.name, Math.max(myS.cdE, skillReadyAt.e - nowMs), myJob.e.cd, myJob.color);
               x += S + gap;
               const uf = clampN(myS.ult / (myS.ultMax || 200), 0, 1);
               const ready = uf >= 1 && myS.beam <= 0;

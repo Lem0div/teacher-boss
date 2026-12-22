@@ -27,7 +27,7 @@ const C = {
 
   // 보스
   BOSS_R: 40,
-  BOSS_HP_UNIT: 10,
+  BOSS_HP_UNIT: 11,
   BOSS_HP_PER_EXTRA: 0.65, // 인원 1명 늘 때마다 체력 +65%
   BOSS_RATE_PER_EXTRA: 0.08, // 인원 1명 늘 때마다 행동 빈도 +8%
   BOSS_RATE_MAX: 1.75,
@@ -83,9 +83,9 @@ const publicJob = (j) => ({
   hp: j.hp,
   move: j.move,
   desc: j.desc,
-  basic: { name: j.basic.name, cd: j.basic.cd, dmg: j.basic.dmg, count: j.basic.count || 1 },
-  q: { name: j.q.name, cd: j.q.cd, type: j.q.type },
-  e: { name: j.e.name, cd: j.e.cd, type: j.e.type },
+  basic: { name: j.basic.name, cd: j.basic.cd, dmg: j.basic.dmg, count: j.basic.count || 1, speed: j.basic.speed, r: j.basic.r, spread: j.basic.spread || 0, hitscan: !!j.basic.hitscan },
+  q: j.q,
+  e: j.e,
   ult: { name: j.ult.name, desc: j.ult.desc, type: j.ult.type, max: j.ult.max },
 });
 const publicDiff = (d) => ({
@@ -207,6 +207,7 @@ function resetPlayer(p, i, n) {
   p.ult = 0;
   p.dealt = 0;
   p.revives = 0;
+  p.lag = p.lag || 0; // 왕복 지연(초). 클라이언트가 1초마다 알려줌
 }
 
 function resetToWaiting(party) {
@@ -215,6 +216,8 @@ function resetToWaiting(party) {
   party.bullets = [];
   party.shots = [];
   party.hazards = [];
+  party.late = [];
+  party.trail = [];
   party.minions = [];
   party.seal = null;
   party.hid = 0;
@@ -385,7 +388,44 @@ function addShot(party, p, angle, spec, kind) {
     homing: false,
     ji: jobIndex(p.job),
     owner: p.id,
+    oi: [...party.players.keys()].indexOf(p.id),
   });
+}
+
+// 총처럼 쏘는 순간 맞는 공격. 궤적은 이벤트(hs)로 다른 사람에게도 보여준다
+function hitscan(party, p, angle, spec, now) {
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  // 원(x, y, r)에 처음 닿는 거리. 안 닿으면 Infinity
+  const reach = (x, y, r) => {
+    const along = (x - p.x) * dx + (y - p.y) * dy;
+    const side = Math.abs((x - p.x) * dy - (y - p.y) * dx);
+    return along <= 0 || side >= r ? Infinity : Math.max(0, along - Math.sqrt(r * r - side * side));
+  };
+  let len = 1000;
+  let mob = null;
+  let boss = false;
+  for (const m of party.minions) {
+    const d = m.dead ? Infinity : reach(m.x - m.vx * p.lag, m.y - m.vy * p.lag, m.r + spec.r);
+    if (d < len) {
+      len = d;
+      mob = m;
+    }
+  }
+  const b = bossAgo(party, p.lag);
+  const d = b.air > 0 ? Infinity : reach(b.x, b.y, C.BOSS_R + spec.r);
+  if (d < len) {
+    len = d;
+    boss = true;
+  }
+  const hx = p.x + dx * len;
+  const hy = p.y + dy * len;
+  party.events.push(['hs', p.id, Math.round(p.x), Math.round(p.y), Math.round(hx), Math.round(hy)]);
+  if (boss) dealDamage(party, p, spec.dmg, hx, hy, now);
+  else if (mob) {
+    hitMinion(party, mob, spec.dmg, p, now);
+    party.events.push(['mh', Math.round(hx), Math.round(hy), jobIndex(p.job), p.id]);
+  }
 }
 
 function fan(party, p, angle, spec, kind) {
@@ -564,7 +604,7 @@ function dealDamage(party, owner, baseDmg, x, y, now) {
     // 궁극기 쓰는 중(레이저)에는 게이지가 안 참
     if (now >= owner.beamUntil) owner.ult = Math.min(owner.job.ult.max, owner.ult + dmg * C.ULT_GAIN);
   }
-  party.events.push(['bh', Math.round(x), Math.round(y), dmg, owner ? jobIndex(owner.job) : 0]);
+  party.events.push(['bh', Math.round(x), Math.round(y), dmg, owner ? jobIndex(owner.job) : 0, owner ? owner.id : '']);
   checkPhase(party);
 }
 
@@ -583,6 +623,7 @@ function enterPhase(party) {
   b.phase++;
   party.bullets = [];
   party.hazards = [];
+  party.late = [];
   party.minions = [];
   b.streams = [];
   b.act = null;
@@ -643,6 +684,7 @@ function updateSeal(party, dt, now) {
     b.act = null;
     party.bullets = [];
     party.hazards = [];
+    party.late = [];
     party.minions = [];
     party.events.push(['brk', Math.round(b.x), Math.round(b.y)]);
   } else if (party.bt >= s.until) {
@@ -665,6 +707,7 @@ function pushBullet(party, x, y, ang, sp, a, extra) {
     dmg: a.dmg || 1,
     sh: a.shape || 0,
     co: a.color || 0,
+    born: party.bt,
   };
   if (extra) Object.assign(bl, extra);
   party.bullets.push(bl);
@@ -1277,7 +1320,7 @@ function updateMinions(party, now, dt) {
       m.y = clamp(m.y, m.r, C.H - m.r);
     }
     for (const p of alive) {
-      if (Math.hypot(p.x - m.x, p.y - m.y) < m.r + C.HIT_R) {
+      if (Math.hypot(p.x - (m.x - m.vx * p.lag), p.y - (m.y - m.vy * p.lag)) < m.r + C.HIT_R) {
         const hit = hurt(party, p, m.dmg, now, 'minion');
         // 쫓아오는 녀석은 부딪히면 터짐
         if (hit && m.kind === 0) {
@@ -1304,10 +1347,52 @@ function hurt(party, p, dmg, now, src) {
   return true;
 }
 
+// ---------- 내 화면 기준 피격 판정 ----------
+// 플레이어 화면에 보이는 보스 쪽은 "조금 과거"이고, 그걸 보고 움직인 입력은 또 늦게 도착한다. 합치면 왕복 지연(p.lag)만큼 어긋난다.
+// 그래서 지금 도착한 플레이어 위치를, p.lag 만큼 과거의 탄·광역기와 비교한다. 화면에서 피했으면 안 맞는다.
+const LAG_MAX = 0.3;
+function setLag(party, id, ms) {
+  const p = getP(party, id);
+  if (p && typeof ms === 'number' && isFinite(ms)) p.lag = clamp(ms / 1000, 0, LAG_MAX);
+}
+const maxLag = (party) => alivePlayers(party).reduce((m, p) => Math.max(m, p.lag), 0);
+
+// lag 초 전의 보스 위치
+function bossAgo(party, lag) {
+  const b = party.boss;
+  if (!lag || !party.trail.length) return b;
+  const want = party.bt - lag;
+  for (let i = party.trail.length - 1; i >= 0; i--) if (party.trail[i].bt <= want) return party.trail[i];
+  return party.trail[0];
+}
+
+// 한 번에 터지는 공격: 플레이어마다 자기 지연만큼 뒤에 판정
+function strike(party, dmg, src, inside) {
+  for (const p of alivePlayers(party)) party.late.push({ at: party.bt + p.lag, id: p.id, dmg, src, inside });
+}
+function updateLate(party, now) {
+  const wait = [];
+  const due = [];
+  for (const l of party.late) (party.bt >= l.at ? due : wait).push(l);
+  party.late = wait;
+  for (const l of due) {
+    const p = party.players.get(l.id);
+    if (p && p.state === 'alive' && l.inside(p)) hurt(party, p, l.dmg, now, l.src);
+  }
+}
+
 function updateHazards(party, now) {
   const bt = party.bt;
   const alive = () => alivePlayers(party);
+  const extra = maxLag(party); // 지연이 있는 사람의 판정이 끝날 때까지 조금 더 남겨둠 (화면에는 안 보냄)
   const keep = [];
+  // 지속되는 공격: 플레이어마다 "그 사람 화면의 시각"(at)으로 판정
+  const each = (h, fn) => {
+    for (const p of alive()) {
+      const at = bt - p.lag;
+      if (at >= h.t1 && (h.t2 == null || at < h.t2)) fn(p, at);
+    }
+  };
   for (const h of party.hazards) {
     // 대상 따라다니기
     if (h.target && bt < h.t1) {
@@ -1321,7 +1406,7 @@ function updateHazards(party, now) {
       case 'circle':
       case 'land':
         if (bt >= h.t1) {
-          for (const p of alive()) if (Math.hypot(p.x - h.x, p.y - h.y) < h.r + C.HIT_R) hurt(party, p, h.dmg, now, h.k);
+          strike(party, h.dmg, h.k, (p) => Math.hypot(p.x - h.x, p.y - h.y) < h.r + C.HIT_R);
           party.events.push(['boom', Math.round(h.x), Math.round(h.y), h.r, h.k === 'land' ? 1 : 0]);
           continue;
         }
@@ -1332,67 +1417,65 @@ function updateHazards(party, now) {
             h.fired = true;
             party.events.push(['lzr', Math.round(h.x), Math.round(h.y), Math.round(h.x2), Math.round(h.y2)]);
           }
-          for (const p of alive()) {
-            if (h.hit.has(p.id)) continue;
+          each(h, (p) => {
+            if (h.hit.has(p.id)) return;
             if (segDist(p.x, p.y, h.x, h.y, h.x2, h.y2) < h.w / 2 + C.HIT_R && hurt(party, p, h.dmg, now, 'line')) h.hit.add(p.id);
-          }
-          if (bt >= h.t2) continue;
+          });
+          if (bt >= h.t2 + extra) continue;
         }
         break;
       case 'dash':
         break;
       case 'ring':
         if (bt >= h.t1) {
-          const r = (bt - h.t1) * h.speed;
-          for (const p of alive()) {
-            if (h.hit.has(p.id) || inGap(h, p.x, p.y)) continue;
+          each(h, (p, at) => {
+            if (h.hit.has(p.id) || inGap(h, p.x, p.y)) return;
+            const r = (at - h.t1) * h.speed;
             if (Math.abs(Math.hypot(p.x - h.x, p.y - h.y) - r) < h.thick / 2 + C.HIT_R && hurt(party, p, h.dmg, now, 'ring')) h.hit.add(p.id);
-          }
-          if (r > 1100) continue;
+          });
+          if ((bt - h.t1 - extra) * h.speed > 1100) continue;
         }
         break;
       case 'sweep':
         if (bt >= h.t1) {
-          const base = h.a0 + h.rot * (bt - h.t1);
-          for (const p of alive()) {
+          each(h, (p, at) => {
+            const base = h.a0 + h.rot * (at - h.t1);
             for (let k = 0; k < h.arms; k++) {
               const ang = base + (k / h.arms) * Math.PI * 2;
-              const ex = h.x + Math.cos(ang) * h.len;
-              const ey = h.y + Math.sin(ang) * h.len;
-              if (segDist(p.x, p.y, h.x, h.y, ex, ey) < h.w / 2 + C.HIT_R) {
+              if (segDist(p.x, p.y, h.x, h.y, h.x + Math.cos(ang) * h.len, h.y + Math.sin(ang) * h.len) < h.w / 2 + C.HIT_R) {
                 hurt(party, p, h.dmg, now, 'sweep');
                 break;
               }
             }
-          }
-          if (bt >= h.t2) continue;
+          });
+          if (bt >= h.t2 + extra) continue;
         }
         break;
       case 'pool':
         if (bt >= h.t1) {
-          for (const p of alive()) if (Math.hypot(p.x - h.x, p.y - h.y) < h.r) hurt(party, p, h.dmg, now, 'pool');
-          if (bt >= h.t2) continue;
+          each(h, (p) => {
+            if (Math.hypot(p.x - h.x, p.y - h.y) < h.r) hurt(party, p, h.dmg, now, 'pool');
+          });
+          if (bt >= h.t2 + extra) continue;
         }
         break;
       case 'tiles':
         if (bt >= h.t1) {
-          for (const p of alive()) if (!tileSafe(h, p.x, p.y)) hurt(party, p, h.dmg, now, 'tiles');
+          strike(party, h.dmg, 'tiles', (p) => !tileSafe(h, p.x, p.y));
           party.events.push(['tiles', h.style]);
           continue;
         }
         break;
-      case 'wave': {
-        if (bt >= h.t2) continue;
-        if (bt < h.t1) break;
-        const wx = waveX(h, bt);
-        for (const p of alive()) {
-          if (h.hit.has(p.id) || Math.abs(p.x - wx) > h.w / 2 + C.HIT_R || Math.abs(p.y - h.y) < h.gap / 2) continue;
+      case 'wave':
+        if (bt >= h.t2 + extra) continue;
+        each(h, (p, at) => {
+          if (h.hit.has(p.id) || Math.abs(p.x - waveX(h, at)) > h.w / 2 + C.HIT_R || Math.abs(p.y - h.y) < h.gap / 2) return;
           if (hurt(party, p, h.dmg, now, 'wave')) h.hit.add(p.id);
-        }
+        });
         break;
-      }
       case 'share':
-        if (bt >= h.t1) {
+        // 막 뛰어 들어온 사람도 세어 주려고 제일 느린 사람의 지연만큼 기다렸다가 판정
+        if (bt >= h.t1 + extra) {
           // 필요한 인원이 다 들어오면 성공(피해 없음), 모자라면 안에 있는 사람끼리 총 피해를 나눠 받음
           const inside = alive().filter((p) => Math.hypot(p.x - h.x, p.y - h.y) < h.r);
           const ok = inside.length >= h.need;
@@ -1406,10 +1489,7 @@ function updateHazards(party, now) {
         break;
       case 'spread':
         if (bt >= h.t1) {
-          for (const p of alive()) {
-            if (p.id === h.target) continue;
-            if (Math.hypot(p.x - h.x, p.y - h.y) < h.r) hurt(party, p, h.dmg, now, 'spread');
-          }
+          strike(party, h.dmg, 'spread', (p) => p.id !== h.target && Math.hypot(p.x - h.x, p.y - h.y) < h.r);
           party.events.push(['spread', Math.round(h.x), Math.round(h.y), h.r]);
           continue;
         }
@@ -1418,6 +1498,7 @@ function updateHazards(party, now) {
     keep.push(h);
   }
   party.hazards = keep;
+  updateLate(party, now);
 }
 
 // ---------- 쓰러짐 / 목숨 ----------
@@ -1502,7 +1583,8 @@ function update(party, now, dt) {
     if (since < cd) continue;
     // 틱 간격(33ms) 때문에 연사 속도가 깎이지 않도록 쿨타임 단위로 누적
     p.lastShot = since < cd * 2 ? p.lastShot + cd : now;
-    fan(party, p, p.shootAngle, basic, SHOT.basic);
+    if (basic.hitscan) hitscan(party, p, p.shootAngle, basic, now);
+    else fan(party, p, p.shootAngle, basic, SHOT.basic);
   }
 
   // 올나이트 레이저 (벼락치기 궁극기): 마우스 방향, 닿는 보스 탄 삭제, 보스에 닿으면 지속 피해
@@ -1555,6 +1637,8 @@ function update(party, now, dt) {
     }
 
     moveBoss(party, dt);
+    party.trail.push({ bt, x: b.x, y: b.y, air: b.air, run: !!b.act && b.act.type === 'charge' && b.act.stage === 'run' ? b.act.a.dmg || 2 : 0 });
+    while (party.trail.length && party.trail[0].bt < bt - LAG_MAX - 0.1) party.trail.shift();
 
     // 행동 고르기
     const busy = bt < b.trans || bt < b.stun || !!b.act;
@@ -1619,11 +1703,9 @@ function update(party, now, dt) {
     updateMinions(party, now, dt);
 
     // 보스 몸에 닿으면 (돌진 중에는 더 아픔)
-    if (b.air <= 0) {
-      const dmg = b.act && b.act.type === 'charge' && b.act.stage === 'run' ? b.act.a.dmg || 2 : C.CONTACT_DMG;
-      for (const p of alivePlayers(party)) {
-        if (Math.hypot(p.x - b.x, p.y - b.y) < C.BOSS_R * 0.85 + C.HIT_R) hurt(party, p, dmg, now, 'body');
-      }
+    for (const p of alivePlayers(party)) {
+      const o = p.lag ? bossAgo(party, p.lag) : party.trail[party.trail.length - 1];
+      if (o && o.air <= 0 && Math.hypot(p.x - o.x, p.y - o.y) < C.BOSS_R * 0.85 + C.HIT_R) hurt(party, p, o.run || C.CONTACT_DMG, now, 'body');
     }
 
     // 플레이어 피격
@@ -1631,7 +1713,8 @@ function update(party, now, dt) {
       if (p.state !== 'alive' || now < p.invUntil || now < p.dinvUntil) continue;
       for (let i = 0; i < party.bullets.length; i++) {
         const bl = party.bullets[i];
-        if (Math.hypot(bl.x - p.x, bl.y - p.y) < bl.r + C.HIT_R) {
+        if (bt - bl.born < p.lag) continue; // 아직 그 사람 화면에는 없는 탄
+        if (Math.hypot(bl.x - bl.vx * p.lag - p.x, bl.y - bl.vy * p.lag - p.y) < bl.r + C.HIT_R) {
           party.bullets.splice(i, 1);
           hurt(party, p, bl.dmg || 1, now, 'bullet');
           break;
@@ -1652,27 +1735,35 @@ function update(party, now, dt) {
       s.vx += (Math.cos(a) * C.HOMING_SPEED - s.vx) * k;
       s.vy += (Math.sin(a) * C.HOMING_SPEED - s.vy) * k;
     }
+    s.px = s.x; // 빠른 탄이 한 틱에 뛰어넘지 않게, 지나온 길 전체로 판정
+    s.py = s.y;
     s.x += s.vx * dt;
     s.y += s.vy * dt;
   }
   party.minions = party.minions.filter((m) => !m.dead);
   party.shots = party.shots.filter((s) => {
-    if (s.x < -30 || s.x > C.W + 30 || s.y < -30 || s.y > C.H + 30) return false;
-    if (s.breaker) party.bullets = party.bullets.filter((bl) => Math.hypot(bl.x - s.x, bl.y - s.y) > s.r + bl.r);
+    const owner = party.players.get(s.owner);
+    const lag = owner ? owner.lag : 0;
+    const near = (x, y) => segDist(x, y, s.px, s.py, s.x, s.y);
+    if (s.breaker) party.bullets = party.bullets.filter((bl) => near(bl.x, bl.y) > s.r + bl.r);
     if (!s.homing) {
       for (const m of party.minions) {
-        if (!m.dead && Math.hypot(s.x - m.x, s.y - m.y) < m.r + s.r) {
-          hitMinion(party, m, s.dmg, party.players.get(s.owner), now);
-          party.events.push(['mh', Math.round(s.x), Math.round(s.y), s.ji]);
+        if (!m.dead && !(s.hit && s.hit.has(m.id)) && near(m.x - m.vx * lag, m.y - m.vy * lag) < m.r + s.r) {
+          hitMinion(party, m, s.dmg, owner, now);
+          if (s.breaker) (s.hit = s.hit || new Set()).add(m.id);
+          party.events.push(['mh', Math.round(m.x), Math.round(m.y), s.ji, s.owner]);
           if (!s.breaker) return false;
         }
       }
     }
-    if (b.air <= 0 && Math.hypot(s.x - b.x, s.y - b.y) < C.BOSS_R + s.r) {
-      dealDamage(party, party.players.get(s.owner), s.dmg, s.x, s.y, now);
+    const o = s.homing ? b : bossAgo(party, lag);
+    if (o.air <= 0 && near(o.x, o.y) < C.BOSS_R + s.r) {
+      // 맞은 자리는 보스 가장자리로
+      const a = Math.atan2(s.py - o.y, s.px - o.x);
+      dealDamage(party, owner, s.dmg, o.x + Math.cos(a) * C.BOSS_R * 0.7, o.y + Math.sin(a) * C.BOSS_R * 0.7, now);
       return false;
     }
-    return true;
+    return s.x > -30 && s.x < C.W + 30 && s.y > -30 && s.y < C.H + 30;
   });
 
   // 승패
@@ -1727,6 +1818,7 @@ function endBattle(party, now) {
   party.bullets = [];
   party.shots = [];
   party.hazards = [];
+  party.late = [];
   party.minions = [];
   party.seal = null;
   party.wave = null;
@@ -1882,7 +1974,7 @@ function snapshot(party, now) {
       left: r1(Math.max(0, party.seal.until - bt)),
       need: Math.min(party.seal.pads.length, Math.max(1, inGame(party).length)),
     },
-    hazards: party.hazards.filter((h) => h.t1 - bt <= h.tot + 0.01).map((h) => hazardView(h, bt)),
+    hazards: party.hazards.filter((h) => h.t1 - bt <= h.tot + 0.01 && !(h.t2 != null && bt >= h.t2) && !(h.k === 'share' && bt >= h.t1)).map((h) => hazardView(h, bt)),
     minions: party.minions.filter((m) => !m.dead).map((m) => [Math.round(m.x), Math.round(m.y), m.r, m.kind, Math.round((m.hp / m.maxHp) * 100), m.id, m.look]),
     bullets: party.bullets.map((bl) => [
       Math.round(bl.x),
@@ -1894,7 +1986,7 @@ function snapshot(party, now) {
       bl.sh,
       bl.co,
     ]),
-    shots: party.shots.map((s) => [Math.round(s.x), Math.round(s.y), s.r, s.kind, Math.round(s.vx), Math.round(s.vy), s.ji]),
+    shots: party.shots.map((s) => [Math.round(s.x), Math.round(s.y), s.r, s.kind, Math.round(s.vx), Math.round(s.vy), s.ji, s.oi]),
     ev: party.events,
     bt: r1(bt),
   };
@@ -1902,6 +1994,7 @@ function snapshot(party, now) {
 
 module.exports = {
   C,
+  setLag,
   tileSafe,
   nearestSafe,
   waveX,
