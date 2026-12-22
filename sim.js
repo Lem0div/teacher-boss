@@ -10,7 +10,7 @@ const M = require('./shared/movement');
 
 const LEVELS = {
   //        see: 탄을 볼 확률, noise: 위치 오차(px), think: 몇 틱마다 판단, mistake: 판단 실수 확률, coop: 기믹 이해도
-  // newbie = 게임을 잘 안 하는 사람. 반응이 느리고(0.4초) 조준도 자주 빗나감. 난이도는 이 봇 기준으로 맞춘다
+  // newbie = 게임을 잘 안 하는 사람. 반응이 느리고(0.4초) 조준도 자주 빗나감. 쪽지시험은 이 봇도 절반 넘게 이겨야 함. 중간·기말은 casual 기준
   newbie: { see: 0.22, noise: 40, think: 12, mistake: 0.4, dashSkill: 0.06, aimNoise: 0.32, look: 0.35, coop: 0.4 },
   casual: { see: 0.5, noise: 18, think: 5, mistake: 0.1, dashSkill: 0.45, aimNoise: 0.12, look: 0.6, coop: 0.7 },
   mid: { see: 0.8, noise: 8, think: 3, mistake: 0.035, dashSkill: 0.8, aimNoise: 0.06, look: 0.7, coop: 0.9 },

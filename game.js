@@ -31,7 +31,7 @@ const C = {
   BOSS_HP_PER_EXTRA: 0.65, // 인원 1명 늘 때마다 체력 +65%
   BOSS_RATE_PER_EXTRA: 0.08, // 인원 1명 늘 때마다 행동 빈도 +8%
   BOSS_RATE_MAX: 1.75,
-  BOSS_SPEED: 155, // 기본 이동 속도 (선생님 speed 가 곱해짐)
+  BOSS_SPEED: 180, // 기본 이동 속도 (선생님 speed 가 곱해짐)
   CONTACT_DMG: 1, // 보스 몸에 닿으면
   TRANS_S: 2.2, // 페이즈 전환 연출 (무적)
   STUN_S: 3.5, // 봉인을 풀면 보스 그로기
@@ -801,46 +801,34 @@ const AOE = new Set(['graph', 'bomb', 'hide', 'mugung', 'slam', 'line', 'shockwa
 
 // 선생님 전용 전범위 패턴
 const SIG = new Set(['tiles', 'wave', 'graph']);
-// 수학: y = ax 그래프. a 가 keys 순서대로 조금씩 바뀌며 직선이 돈다 (모두 정비례)
-const SLOPES = [-3, -2, -1.5, -1, -0.5, 0.5, 1, 1.5, 2, 3];
-const GRAPH_TURN = 0.4; // 도는 빠르기 (라디안/초)
+// 수학: y = ax 그래프. 원점을 지나는 직선이 멈추지 않고 한 번에 쫙 돈다 (a 가 계속 바뀜)
 function castGraph(party, a) {
   const W = party.diff.warn;
-  let i = pick(a.two ? [5, 6, 7] : [3, 4, 5, 6]);
-  let dir = Math.random() < 0.5 ? 1 : -1;
   const t1 = party.bt + a.warn * W;
-  const keys = [{ from: 0, to: t1 + a.hold * W, a: SLOPES[i] }];
-  for (let n = 0; n < a.steps; n++) {
-    if (Math.random() < 0.25) dir = -dir; // 가끔 되돌아옴
-    // 두 줄(y = ax, y = -ax)일 때는 0을 지나면 겹치므로 양수 안에서만
-    if (!SLOPES[i + dir] || (a.two && SLOPES[i + dir] < 0)) dir = -dir;
-    const turn = Math.abs(Math.atan(SLOPES[i + dir]) - Math.atan(SLOPES[i])) / GRAPH_TURN;
-    i += dir;
-    const from = keys[n].to + turn; // 여기서부터 to 까지 이 기울기로 멈춰 있음
-    keys.push({ from, to: from + a.hold * W, a: SLOPES[i] });
-  }
-  addHz(party, { k: 'graph', keys, two: !!a.two, w: a.width, t1, tot: a.warn * W, t2: keys[keys.length - 1].to, dmg: a.dmg || 2 });
-}
-// at 시각의 기울기(수학 좌표 기준 각도)와 다음 식
-function graphAt(h, at) {
-  const K = h.keys;
-  for (let n = 0; n < K.length; n++) {
-    if (at < K[n].to || n === K.length - 1) {
-      if (at >= K[n].from || !n) return { ang: Math.atan(K[n].a), a: K[n].a, next: K[n + 1] ? K[n + 1].a : null };
-      const p = K[n - 1];
-      const k = (at - p.to) / (K[n].from - p.to);
-      const ang = Math.atan(p.a) + (Math.atan(K[n].a) - Math.atan(p.a)) * k;
-      return { ang, a: Math.tan(ang), next: K[n].a };
+  const rot = a.rot * party.diff.bullet * (Math.random() < 0.5 ? 1 : -1);
+  // 시작할 때 아무도 선 위에 있지 않은 기울기로
+  const alive = alivePlayers(party);
+  let a0 = 0.5;
+  let best = -1;
+  for (let i = 0; i < 16; i++) {
+    const ang = rand(0, Math.PI);
+    const near = Math.min(999, ...alive.map((p) => graphDist({ a0: ang, rot: 0, t1: 0, two: a.two }, 0, p.x, p.y)));
+    if (near > best) {
+      best = near;
+      a0 = ang;
     }
   }
+  addHz(party, { k: 'graph', a0, rot, two: !!a.two, w: a.width, t1, tot: a.warn * W, t2: t1 + (a.turns * Math.PI) / Math.abs(rot), dmg: a.dmg || 2 });
 }
-// 직선까지의 거리 (원점은 화면 가운데, y 는 위쪽이 +)
+// at 시각의 직선 각도 (수학 좌표 기준)
+const graphAng = (h, at) => h.a0 + h.rot * Math.max(0, at - h.t1);
+// 직선까지의 거리 (원점은 화면 가운데, y 는 위쪽이 +). two 면 수직인 직선 하나 더
 function graphDist(h, at, x, y) {
-  const { ang } = graphAt(h, at);
+  const ang = graphAng(h, at);
   const X = x - C.W / 2;
   const Y = C.H / 2 - y;
   const d = Math.abs(X * Math.sin(ang) - Y * Math.cos(ang));
-  return h.two ? Math.min(d, Math.abs(X * Math.sin(-ang) - Y * Math.cos(ang))) : d;
+  return h.two ? Math.min(d, Math.abs(X * Math.cos(ang) + Y * Math.sin(ang))) : d;
 }
 
 // 제한 시간 안에 부숴야 하는 것. 못 부수면 전원 피해, 부수면 선생님이 잠깐 기절
@@ -1560,6 +1548,7 @@ function updateMinions(party, now, dt) {
 // src: 무엇에 맞았는지 (bullet, body, circle, land, line, ring, tiles, wave, share, spread)
 function hurt(party, p, dmg, now, src) {
   if (p.state !== 'alive' || now < p.invUntil || now < p.dinvUntil || dmg <= 0) return false;
+  dmg = Math.max(1, Math.round(dmg * party.diff.dmg));
   p.hp -= dmg;
   p.invUntil = now + C.HIT_INV_MS;
   party.events.push(['ph', p.id, Math.round(p.x), Math.round(p.y), dmg, src || 'bullet']);
@@ -1897,10 +1886,10 @@ function update(party, now, dt) {
         if (a) {
           doAction(party, a);
           // 부수기·그래프 중에는 탄막을 뜸하게
-          const calm = b.shield || hasHazard(party, ['graph']) || party.minions.some((m) => m.kind === 2);
+          const calm = b.shield || hasHazard(party, ['graph', 'tiles', 'mugung']) || party.minions.some((m) => m.kind === 2);
           b.cd = ((calm ? Math.max(1.8, a.cd) * 1.7 : a.cd) * party.diff.cd) / fireRate(party.players.size);
-          // 전용 패턴(전범위)이 끝날 때까지는 다른 공격을 쉬어서 거기에 집중하게
-          if (b.sigUntil > bt) b.cd = b.sigUntil - bt + 0.5;
+          // (overlap 이 없는 난이도) 전용 패턴이나, 움직이면 안 되는 무궁화가 끝날 때까지는 다른 공격을 쉬어서 거기에 집중하게
+          if (b.sigUntil > bt && (!party.diff.overlap || a.type === 'mugung')) b.cd = b.sigUntil - bt + 0.5;
         } else b.cd = 0.3;
       }
       if (party.coop && bt >= b.mechAt && !b.shield && !b.act && !hasHazard(party, ['tiles', 'wave', 'share', 'spread', 'mugung', 'graph']) && !party.minions.some((m) => m.kind === 2)) {
@@ -2134,10 +2123,8 @@ function hazardView(h, bt) {
       o.y = Math.round(h.y);
       break;
     case 'graph': {
-      const g = graphAt(h, bt);
-      o.a = Math.round(g.ang * 1000) / 1000;
-      o.v = r2(g.a);
-      o.nx = g.next;
+      o.a = Math.round(graphAng(h, bt) * 1000) / 1000;
+      o.rot = r2(h.rot);
       o.n = h.two ? 2 : 1;
       o.w = h.w;
       o.end = r2(h.t2 - bt);

@@ -20,7 +20,7 @@
 // 머리 쓰는 패턴 (벽 = 책장. 보스 탄과 시선을 막는다)
 //   hide(steps 번 노려봄. 벽 그림자에 숨어야 안전, 쓴 벽은 부서짐)   mugung(무궁화 꽃이: 돌아본 stop 초 동안 움직이면 걸림)
 //   charge 에 walls 를 넣으면 벽이 생기고 track 초 동안 조준이 따라다님 → 벽 쪽으로 유인하면 박치기하고 기절
-//   graph(수학: y = ax. a 가 steps 번 바뀌며 직선이 돎, hold 초씩 멈춤, two 면 y = -ax 도)   tiles style: map(대륙) / compass(방위)
+//   graph(수학: y = ax. 직선이 rot 라디안/초로 쉬지 않고 돎. turns 1 = 반 바퀴, two 면 수직인 직선 하나 더)   tiles style: map(대륙) / compass(방위)
 //   bomb(life 초 안에 못 부수면 전원 dmg 피해. look 은 겉에 쓰는 글자)
 //   side(옆에서 줄지어 날아오는 탄 n개)
 // 탄 모양 shape: 0 구슬, 1 쌀알(길쭉), 2 별, 3 큰 구슬, 4 마름모, 5 지구본
@@ -79,12 +79,12 @@ module.exports = [
     color: '#4c9bff',
     hp: 250,
     speed: 0.8,
-    desc: '[y = ax 그래프] a가 바뀔 때마다 직선이 돌아요. 다음 식을 보고 미리 피해요! [어려운 문제] 시간 안에 부숴요!',
+    desc: '[y = ax 그래프] 직선이 쉬지 않고 쫙 돌아요. 도는 방향으로 같이 움직여요! [어려운 문제] 시간 안에 부숴요!',
     phases: [
       {
         name: '일차방정식',
         actions: [
-          { type: 'graph', name: 'y = ax 그래프', steps: 4, warn: 2.2, hold: 0.8, width: 20, dmg: 1, cd: 1 },
+          { type: 'graph', name: 'y = ax 그래프', turns: 1.5, rot: 0.5, warn: 2.2, width: 20, dmg: 1, cd: 1 },
           { type: 'bomb', name: '어려운 문제', look: '문제', hp: 80, life: 10, dmg: 2, cd: 1.5 },
           { type: 'line', name: '자로 쭉!', mode: 'aim', count: 1, warn: 1.2, width: 24, dmg: 1, active: 0.35, cd: 2.0 },
           { type: 'summon', name: '숫자 친구들', kind: 'bounce', look: 'num', count: 2, hp: 30, speed: 120, life: 7, r: 11, dmg: 1, cd: 2.4 },
@@ -93,7 +93,7 @@ module.exports = [
       {
         name: '좌표평면',
         actions: [
-          { type: 'graph', name: 'y = ax 그래프', steps: 6, warn: 2.2, hold: 0.8, width: 20, dmg: 1, cd: 1 },
+          { type: 'graph', name: 'y = ax 그래프', turns: 2.2, rot: 0.62, warn: 2.2, width: 20, dmg: 1, cd: 1 },
           { type: 'bomb', name: '어려운 문제', look: '문제', hp: 95, life: 10, dmg: 2, cd: 1.5 },
           { type: 'cross', name: '더하기 빼기', arms: 4, dur: 2.0, interval: 0.14, speed: 170, rotSpeed: 1.1, r: 5, shape: 4, color: 2, cd: 2.8 },
           { type: 'line', name: '자로 쭉!', mode: 'aim', count: 2, warn: 1.1, width: 24, dmg: 1, active: 0.35, cd: 2.2 },
@@ -103,7 +103,7 @@ module.exports = [
       {
         name: '도형의 습격',
         actions: [
-          { type: 'graph', name: 'y = ax 그래프', steps: 7, warn: 2.2, hold: 0.8, width: 20, dmg: 2, two: true, cd: 1 },
+          { type: 'graph', name: 'y = ax 그래프', turns: 2.5, rot: 0.5, warn: 2.2, width: 20, dmg: 2, two: true, cd: 1 },
           { type: 'bomb', name: '서술형 문제', look: '문제', hp: 110, life: 10, dmg: 2, cd: 1.5 },
           { type: 'line', name: '격자 무늬', mode: 'grid', count: 4, warn: 1.2, width: 22, dmg: 1, active: 0.35, cd: 2.6 },
           { type: 'shockwave', name: '동그라미 그리기', speed: 180, thick: 18, dmg: 1, gaps: 3, warn: 0.9, count: 2, gap: 0.9, cd: 2.8 },
@@ -210,7 +210,7 @@ module.exports = [
       {
         name: 'Hello!',
         actions: [
-          { type: 'mugung', name: 'Red Light, Green Light', steps: 2, stop: 1.1, n: 12, speed: 125, dmg: 2, cd: 1 },
+          { type: 'mugung', name: 'Red Light, Green Light', steps: 2, stop: 1.1, n: 8, speed: 125, dmg: 2, cd: 1 },
           { type: 'bomb', name: '알람 시계', look: '알람', hp: 80, life: 10, dmg: 2, cd: 1.5 },
           { type: 'tiles', name: '객관식 시험', style: 'english', steps: 1, warn: 3.4, dmg: 2, cd: 1 },
           { type: 'fan', n: 7, speed: 190, spread: 0.3, r: 6, shape: 2, color: 7, cd: 1.7 },
@@ -220,7 +220,7 @@ module.exports = [
       {
         name: 'Word Test',
         actions: [
-          { type: 'mugung', name: 'Red Light, Green Light', steps: 3, stop: 1.1, n: 12, speed: 125, dmg: 2, cd: 1 },
+          { type: 'mugung', name: 'Red Light, Green Light', steps: 3, stop: 1.1, n: 8, speed: 125, dmg: 2, cd: 1 },
           { type: 'bomb', name: '알람 시계', look: '알람', hp: 95, life: 10, dmg: 2, cd: 1.5 },
           { type: 'tiles', name: '객관식 시험', style: 'english', steps: 2, warn: 3.4, next: 3.2, dmg: 2, cd: 1 },
           { type: 'spiral', count: 28, arms: 2, speed: 150, r: 5, shape: 2, color: 3, interval: 0.09, step: 0.36, cd: 3.0 },
@@ -230,10 +230,10 @@ module.exports = [
       {
         name: 'Speaking Time',
         actions: [
-          { type: 'mugung', name: 'Red Light, Green Light', steps: 4, stop: 1.1, n: 12, speed: 125, dmg: 2, cd: 1 },
+          { type: 'mugung', name: 'Red Light, Green Light', steps: 4, stop: 1.1, n: 8, speed: 125, dmg: 2, cd: 1 },
           { type: 'bomb', name: '알람 시계', look: '알람', hp: 110, life: 10, dmg: 2, cd: 1.5 },
           { type: 'tiles', name: '깜짝 단어 시험', style: 'english', steps: 3, warn: 3.4, next: 3.0, dmg: 2, cd: 1 },
-          { type: 'spiral', name: 'ABC 회오리', count: 34, arms: 3, speed: 155, r: 5, shape: 2, color: 3, interval: 0.1, step: 0.33, cd: 3.0 },
+          { type: 'spiral', name: 'ABC 회오리', count: 26, arms: 3, speed: 155, r: 5, shape: 2, color: 3, interval: 0.1, step: 0.33, cd: 3.0 },
           { type: 'summon', name: '알파벳 친구들', kind: 'bounce', look: 'abc', count: 4, hp: 35, speed: 135, life: 7, r: 11, dmg: 1, cd: 2.4 },
         ],
       },

@@ -85,8 +85,6 @@ type Hz = {
   a?: number;
   rot?: number;
   obj?: string;
-  v?: number;
-  nx?: number | null;
 };
 type Boss = {
   x: number;
@@ -1337,8 +1335,12 @@ export default function PartyPage() {
       ctx.closePath();
     };
 
-    // 수학: y = ax 그래프. 지금 직선(빨강)과 다음 직선(점선)
-    const eq = (v: number) => (v === 1 ? 'y = x' : v === -1 ? 'y = -x' : `y = ${Math.round(v * 10) / 10}x`);
+    // 수학: y = ax 그래프. 쉬지 않고 도는 직선 + 도는 방향 화살표
+    // a 가 계속 바뀌므로 기울기는 0.1 단위로. 거의 세로일 때는 아주 큰 값이라 ±로 표시
+    const eq = (ang: number) => {
+      const v = Math.round(Math.tan(ang) * 10) / 10;
+      return Math.abs(v) > 20 ? 'y = (아주 큰 수)x' : `y = ${v.toFixed(1)}x`;
+    };
     const drawGraph = (ctx: Ctx, s: PartyState, t: number) => {
       const h = s.hazards.find((q) => q.k === 'graph');
       if (!h) return;
@@ -1369,26 +1371,23 @@ export default function PartyPage() {
       txt(ctx, 'x', W - 16, H / 2 - 12, 22, INK, 'center', '#fff', 'title', 5);
       txt(ctx, 'y', W / 2 + 18, 142, 22, INK, 'center', '#fff', 'title', 5);
       txt(ctx, 'O', W / 2 - 16, H / 2 + 24, 18, INK, 'center', '#fff', 'title', 4);
-      const signs = h.n === 2 ? [1, -1] : [1];
+      // 스냅샷 사이에도 부드럽게 돌도록 각도를 이어서 계산
+      const ang = (h.a ?? 0) + (live ? (h.rot ?? 0) * Math.min(0.15, (performance.now() - stateAt) / 1000) : 0);
+      const lines = h.n === 2 ? [ang, ang + Math.PI / 2] : [ang];
       const along = (ang: number, w: number) => {
         const dx = Math.cos(ang) * 520;
         const dy = -Math.sin(ang) * 520;
         bandPath(ctx, W / 2 - dx, H / 2 - dy, W / 2 + dx, H / 2 + dy, w);
       };
-      for (const g of signs) {
-        if (h.nx != null) {
-          along(Math.atan(h.nx) * g, 4);
-          ctx.fillStyle = 'rgba(76,155,255,0.7)';
-          ctx.fill();
-        }
-        along((h.a ?? 0) * g, h.w ?? 20);
+      for (const g of lines) {
+        along(g, h.w ?? 20);
         if (live) {
           ctx.fillStyle = Math.sin(t * 40) > 0 ? RED : '#ff6b81';
           ctx.fill();
           ctx.lineWidth = 3;
           ctx.strokeStyle = INK;
           ctx.stroke();
-          along((h.a ?? 0) * g, 5);
+          along(g, 5);
           ctx.fillStyle = '#fff';
           ctx.fill();
         } else {
@@ -1400,6 +1399,27 @@ export default function PartyPage() {
           ctx.stroke();
           dashed(ctx, false);
         }
+      }
+      // 도는 방향 화살표
+      const dir = (h.rot ?? 1) > 0 ? -1 : 1; // 화면은 y 가 아래로 커서 반대
+      for (const g of h.n === 2 ? [0, 1, 2, 3] : [0, 2]) {
+        const st = -ang + (g * Math.PI) / 2 + dir * 0.12;
+        const en = st + dir * 0.4;
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#4c9bff';
+        ctx.beginPath();
+        ctx.arc(W / 2, H / 2, 190, st, en, dir < 0);
+        ctx.stroke();
+        const ex = W / 2 + Math.cos(en) * 190;
+        const ey = H / 2 + Math.sin(en) * 190;
+        const tx = en + (dir * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.moveTo(ex - Math.cos(tx - 0.6) * 16, ey - Math.sin(tx - 0.6) * 16);
+        ctx.lineTo(ex, ey);
+        ctx.lineTo(ex - Math.cos(tx + 0.6) * 16, ey - Math.sin(tx + 0.6) * 16);
+        ctx.stroke();
+        ctx.lineCap = 'butt';
       }
     };
 
@@ -1702,9 +1722,7 @@ export default function PartyPage() {
       }
       const gr = s.hazards.find((h) => h.k === 'graph');
       if (gr) {
-        const f = (v: number) => (gr.n === 2 ? eq(v).replace('= ', '= ±') : eq(v));
-        const now = f(gr.v ?? 1);
-        return { text: gr.nx != null ? `${now} → ${f(gr.nx)}` : now, rem: gr.rem > 0 ? gr.rem : gr.end ?? 0 };
+        return { text: eq(gr.a ?? 0), rem: gr.rem > 0 ? gr.rem : gr.end ?? 0 };
       }
       const bm = (s.minions || []).find((m) => m[3] === 2);
       if (bm) return { text: '시간 안에 부숴!', rem: bm[7], hot: bm[7] < 4 };
