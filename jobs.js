@@ -51,7 +51,7 @@ module.exports = [
     role: '컨트롤',
     level: 2,
     color: '#b388ff',
-    hp: 10,
+    hp: 11,
     move: 1.0,
     desc: '탄을 지우고 판을 정리한다. 위기 때 파티를 구하는 직업.',
     basic: { name: '포스트잇 3연발', cd: 370, dmg: 4, speed: 620, r: 4, count: 3, spread: 0.07 },

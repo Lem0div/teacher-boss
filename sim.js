@@ -107,13 +107,19 @@ function hazardDanger(party, p, d, look, frozen) {
         else if (Math.hypot(end.x - h.x, end.y - h.y) < h.r + 6) score += 300;
         break;
       }
-      case 'quiz': {
-        const tt = clamp(rem, 0.05, look);
-        const q = posAt(p, d, tt);
-        const safe = h.safes.some((s) => Math.hypot(q.x - s[0], q.y - s[1]) < s[2] - 10);
-        if (!safe) score += rem <= look + 0.2 ? 3000 : 120;
+      case 'tiles': {
+        if (rem > h.tot) break; // 아직 화면에 안 보임
+        const q = posAt(p, d, clamp(rem, 0.05, look));
+        if (!G.tileSafe(h, q.x, q.y)) score += rem <= look + 0.2 ? 3000 : 120;
         break;
       }
+      case 'wave':
+        for (let t = 0.1; t <= look + 1e-9; t += 0.1) {
+          if (bt + t < h.t1) continue;
+          const q = posAt(p, d, t);
+          if (Math.abs(q.x - G.waveX(h, bt + t)) < h.w / 2 + 14 && Math.abs(q.y - h.y) > h.gap / 2 - 6) score += 900;
+        }
+        break;
     }
   }
   // 보스 몸
@@ -165,13 +171,16 @@ function goalOf(party, p, bot) {
     return { x: best.x, y: best.y, w: 3, tight: best.r * 0.5 };
   }
 
-  // 정답 구역
-  const quiz = party.hazards.find((h) => h.k === 'quiz');
-  if (quiz) {
-    let best = quiz.safes[0];
-    for (const s of quiz.safes) if (Math.hypot(s[0] - p.x, s[1] - p.y) < Math.hypot(best[0] - p.x, best[1] - p.y)) best = s;
-    return { x: best[0], y: best[1], w: 3, tight: best[2] * 0.5 };
+  // 전용 패턴: 안전한 칸 / 파도 사이의 섬
+  const tiles = party.hazards.find((h) => h.k === 'tiles' && h.t1 - party.bt <= h.tot);
+  if (tiles) {
+    // 정답이 드러나기 전에는 못 움직임
+    if (1 - (tiles.t1 - party.bt) / tiles.tot < tiles.reveal) return null;
+    const s = G.nearestSafe(tiles, p.x, p.y);
+    return { x: s.x, y: s.y, w: 3, tight: 6 };
   }
+  const wave = party.hazards.find((h) => h.k === 'wave' && h.t1 - party.bt <= h.tot && (G.waveX(h, party.bt) - p.x) * h.dir < h.w);
+  if (wave) return { x: p.x, y: wave.y, w: 3, tight: wave.gap * 0.2 };
 
   // 흩어져!: 동료에게서 멀어지기
   if (party.hazards.some((h) => h.k === 'spread')) return { spread: true };

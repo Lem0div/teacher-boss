@@ -37,7 +37,7 @@ const C = {
   STUN_S: 3.5, // 봉인을 풀면 보스 그로기
   STUN_DMG_MUL: 1.3, // 그로기 중 받는 피해 배율
 
-  // 협동 (중간고사 / 기말고사)
+  // 협동 (2명 이상)
   DOWN_MS: 7000, // 쓰러진 뒤 이 시간 안에 동료가 살려주면 목숨이 안 줄어듦
   REVIVE_MS: 2000, // 옆에 서 있으면 이 시간 만에 부활
   REVIVE_R: 44,
@@ -705,6 +705,15 @@ function firePattern(party, a) {
       for (let i = 0; i < a.n; i++)
         pushBullet(party, Math.random() * C.W, -10, Math.PI / 2 + (Math.random() - 0.5) * 0.25, sp * rand(0.85, 1.15), a);
       break;
+    case 'side': {
+      // 옆에서 줄지어 날아옴 (한쪽 → 반대쪽)
+      const dir = Math.random() < 0.5 ? 1 : -1;
+      const y0 = 150 + Math.random() * 40;
+      const gapY = (C.H - 60 - y0) / a.n;
+      for (let i = 0; i < a.n; i++)
+        pushBullet(party, dir > 0 ? -20 - (i % 2) * 70 : C.W + 20 + (i % 2) * 70, y0 + (i + 0.5) * gapY, dir > 0 ? 0 : Math.PI, sp, a);
+      break;
+    }
     case 'homing': {
       const base = aimAt(b, pickAlive(party));
       for (let i = 0; i < a.count; i++)
@@ -756,7 +765,109 @@ function streamFire(party, s) {
 }
 
 // ---------- 광역기 ----------
-const AOE = new Set(['slam', 'line', 'shockwave', 'quiz', 'charge', 'jump', 'sweep', 'pool', 'summon']);
+const AOE = new Set(['slam', 'line', 'shockwave', 'tiles', 'wave', 'charge', 'jump', 'sweep', 'pool', 'summon']);
+
+// 선생님 전용 전범위 패턴
+const SIG = new Set(['tiles', 'wave']);
+const waveX = (h, bt) => {
+  const d = Math.max(0, bt - h.t1) * h.speed - h.w;
+  return h.dir > 0 ? d : C.W - d;
+};
+const tileAt = (h, x, y) =>
+  clamp(Math.floor((y / C.H) * h.rows), 0, h.rows - 1) * h.cols + clamp(Math.floor((x / C.W) * h.cols), 0, h.cols - 1);
+const tileSafe = (h, x, y) => h.safe.includes(tileAt(h, x, y));
+// (x, y)에서 가장 가까운 안전한 칸까지 거리와 그 칸 안쪽 지점
+function nearestSafe(h, x, y) {
+  let best = null;
+  const w = C.W / h.cols;
+  const hh = C.H / h.rows;
+  for (const i of h.safe) {
+    const cx = (i % h.cols) * w;
+    const cy = Math.floor(i / h.cols) * hh;
+    const m = 24;
+    const px = clamp(x, cx + m, cx + w - m);
+    const py = clamp(y, cy + m, cy + hh - m);
+    const d = Math.hypot(px - x, py - y);
+    if (!best || d < best.d) best = { x: px, y: py, d };
+  }
+  return best;
+}
+
+// 화면을 칸으로 나누고 안전한 칸만 빼고 전부 터진다. style 에 따라 문제와 칸 모양이 다르다.
+//   korean  원고지: 맞춤법이 맞는 칸   math 좌표평면: 조건에 맞는 사분면
+//   science 산·염기: 바둑판이 번갈아 터짐   english 객관식: 정답 세로줄
+const SPELL = [
+  ['며칠', '몇일'], ['설거지', '설겆이'], ['됐다', '됬다'], ['왠지', '웬지'], ['금세', '금새'], ['깨끗이', '깨끗히'], ['베개', '배게'],
+];
+const WORDS = [
+  ['사과', 'apple'], ['학교', 'school'], ['친구', 'friend'], ['책', 'book'], ['물', 'water'], ['고양이', 'cat'], ['선생님', 'teacher'], ['의자', 'chair'],
+];
+const QUAD = ['x < 0,  y > 0', 'x > 0,  y > 0', 'x < 0,  y < 0', 'x > 0,  y < 0']; // 왼위, 오위, 왼아래, 오아래
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+function castTiles(party, a) {
+  const b = party.boss;
+  const W = party.diff.warn;
+  const warn = a.warn * W;
+  const next = (a.next || a.warn) * W;
+  const alive = alivePlayers(party);
+  // 다음 칸까지 갈 수 있는 거리만 고른다
+  let from = alive.map((p) => ({ x: p.x, y: p.y }));
+  let prev = -1;
+  const parity = Math.random() < 0.5 ? 0 : 1;
+  for (let step = 0; step < (a.steps || 1); step++) {
+    const h = { k: 'tiles', style: a.style, dmg: a.dmg || 1, q: '', labels: [], reveal: 0 };
+    let make;
+    if (a.style === 'math') {
+      h.cols = h.rows = 2;
+      make = () => [pick([0, 1, 2, 3].filter((i) => i !== prev && i !== 3 - prev))];
+    } else if (a.style === 'science') {
+      h.cols = 4;
+      h.rows = 3;
+      make = () => Array.from({ length: 12 }, (_, i) => i).filter((i) => ((i % 4) + Math.floor(i / 4) + step + parity) % 2 === 0);
+    } else if (a.style === 'english') {
+      h.cols = 4;
+      h.rows = 1;
+      make = () => [pick([0, 1, 2, 3].filter((i) => i !== prev))];
+    } else {
+      h.cols = 5;
+      h.rows = 4;
+      // 맨 윗줄은 점수판에 가려서 정답으로 쓰지 않음
+      make = () => Array.from({ length: 15 }, (_, i) => i + 5).sort(() => Math.random() - 0.5).slice(0, a.safe || 1);
+    }
+    let best = null;
+    for (let t = 0; t < 24; t++) {
+      h.safe = make();
+      const d = Math.max(0, ...from.map((p) => nearestSafe(h, p.x, p.y).d));
+      if (!best || d < best.d) best = { d, safe: h.safe };
+      if (d < 330) break;
+    }
+    h.safe = best.safe;
+    prev = h.safe[0];
+    from = from.map((p) => nearestSafe(h, p.x, p.y));
+
+    if (a.style === 'math') {
+      h.q = QUAD[prev];
+    } else if (a.style === 'science') {
+      h.q = step ? '이번엔 반대쪽 칸!' : '초록 칸으로!';
+    } else if (a.style === 'english') {
+      const w = pick(WORDS);
+      const wrong = WORDS.filter((x) => x !== w).sort(() => Math.random() - 0.5);
+      h.labels = [0, 1, 2, 3].map((i) => (i === prev ? w[1] : wrong[i][1]));
+      h.q = `'${w[0]}'은(는) 영어로?`;
+      h.reveal = party.diff.reveal ?? 0;
+    } else {
+      const w = pick(SPELL);
+      h.labels = w;
+      h.q = '맞춤법이 맞는 칸은?';
+      h.reveal = party.diff.reveal ?? 0;
+    }
+    h.tot = step ? next : warn;
+    h.t1 = party.bt + warn + step * next;
+    addHz(party, h);
+    b.sigUntil = h.t1;
+  }
+}
 
 function addHz(party, h) {
   h.id = ++party.hid;
@@ -880,25 +991,26 @@ function doAction(party, a) {
     case 'summon':
       spawnMinions(party, a);
       break;
-    case 'quiz': {
-      const safes = [];
-      for (let k = 0; k < a.safe; k++) {
-        let best = null;
-        let bestD = -Infinity;
-        for (let t = 0; t < 30; t++) {
-          const x = rand(110, C.W - 110);
-          const y = rand(200, C.H - 90);
-          let d = Math.hypot(x - b.x, y - b.y) - 150;
-          for (const s of safes) d = Math.min(d, Math.hypot(x - s[0], y - s[1]) - 260);
-          if (d > bestD) {
-            bestD = d;
-            best = [x, y];
-          }
-          if (d > 0) break;
-        }
-        safes.push([Math.round(best[0]), Math.round(best[1]), a.r]);
+    case 'tiles':
+      castTiles(party, a);
+      break;
+    case 'wave': {
+      // 화면을 가로지르는 파도. 한 칸(섬)만 안전. 다음 파도는 반대쪽에서 온다
+      let dir = Math.random() < 0.5 ? 1 : -1;
+      const sp = a.speed * party.diff.bullet;
+      const cross = (C.W + a.w * 2) / sp;
+      let y = clamp((pickAlive(party) || { y: 400 }).y, 190, C.H - 110);
+      for (let i = 0; i < a.count; i++) {
+        // 섬은 이전 섬에서 너무 멀지 않게
+        const lo = Math.max(180, y - a.shift);
+        const hi = Math.min(C.H - 100, y + a.shift);
+        y = rand(lo, hi);
+        const tot = a.warn * W;
+        const t1 = bt + tot + i * (cross * 0.75);
+        addHz(party, { k: 'wave', dir, y: Math.round(y), gap: a.gap, w: a.w, speed: sp, t1, tot, t2: t1 + cross, dmg: a.dmg || 1, hit: new Set() });
+        dir = -dir;
+        b.sigUntil = t1 + cross * 0.8;
       }
-      addHz(party, { k: 'quiz', safes, t1: bt + a.warn * W, tot: a.warn * W, dmg: a.dmg || 3 });
       break;
     }
     case 'charge':
@@ -1182,7 +1294,7 @@ function updateMinions(party, now, dt) {
   party.minions = party.minions.filter((m) => !m.dead);
 }
 
-// src: 무엇에 맞았는지 (bullet, body, circle, land, line, ring, quiz, share, spread)
+// src: 무엇에 맞았는지 (bullet, body, circle, land, line, ring, tiles, wave, share, spread)
 function hurt(party, p, dmg, now, src) {
   if (p.state !== 'alive' || now < p.invUntil || now < p.dinvUntil || dmg <= 0) return false;
   p.hp -= dmg;
@@ -1262,16 +1374,23 @@ function updateHazards(party, now) {
           if (bt >= h.t2) continue;
         }
         break;
-      case 'quiz':
+      case 'tiles':
         if (bt >= h.t1) {
-          for (const p of alive()) {
-            const safe = h.safes.some((s) => Math.hypot(p.x - s[0], p.y - s[1]) < s[2]);
-            if (!safe) hurt(party, p, h.dmg, now, 'quiz');
-          }
-          party.events.push(['quiz', h.safes.length]);
+          for (const p of alive()) if (!tileSafe(h, p.x, p.y)) hurt(party, p, h.dmg, now, 'tiles');
+          party.events.push(['tiles', h.style]);
           continue;
         }
         break;
+      case 'wave': {
+        if (bt >= h.t2) continue;
+        if (bt < h.t1) break;
+        const wx = waveX(h, bt);
+        for (const p of alive()) {
+          if (h.hit.has(p.id) || Math.abs(p.x - wx) > h.w / 2 + C.HIT_R || Math.abs(p.y - h.y) < h.gap / 2) continue;
+          if (hurt(party, p, h.dmg, now, 'wave')) h.hit.add(p.id);
+        }
+        break;
+      }
       case 'share':
         if (bt >= h.t1) {
           // 필요한 인원이 다 들어오면 성공(피해 없음), 모자라면 안에 있는 사람끼리 총 피해를 나눠 받음
@@ -1446,9 +1565,11 @@ function update(party, now, dt) {
         if (a) {
           doAction(party, a);
           b.cd = (a.cd * party.diff.cd * (b.shield ? 1.7 : 1)) / fireRate(party.players.size);
+          // 전용 패턴(전범위)이 끝날 때까지는 다른 공격을 쉬어서 거기에 집중하게
+          if (b.sigUntil > bt) b.cd = b.sigUntil - bt + 0.5;
         } else b.cd = 0.3;
       }
-      if (party.coop && bt >= b.mechAt && !b.shield && !hasHazard(party, ['quiz', 'share', 'spread'])) {
+      if (party.coop && bt >= b.mechAt && !b.shield && !hasHazard(party, ['tiles', 'wave', 'share', 'spread'])) {
         startMech(party);
         b.mechAt = bt + rand(party.diff.mech[0], party.diff.mech[1]);
       }
@@ -1574,11 +1695,17 @@ function nextAction(party) {
   const ph = party.teacher.phases[Math.min(b.phase, party.teacher.phases.length - 1)];
   const acts = ph.actions;
   // 모여!/흩어져!/퀴즈 경고 중에는 탄막만, 봉인 중에는 큰 광역기 금지
-  const mech = hasHazard(party, ['quiz', 'share', 'spread']);
+  const mech = hasHazard(party, ['tiles', 'wave', 'share', 'spread']);
   for (let tries = 0; tries < acts.length * 2; tries++) {
     if (!b.bag.length) {
       b.bag = acts.map((_, i) => i).sort(() => Math.random() - 0.5);
       if (b.bag.length > 1 && b.bag[0] === b.last) b.bag.push(b.bag.shift());
+      // 페이즈가 시작되면 그 선생님의 전용 패턴을 두 번째에 꼭 보여준다
+      if (b.sigPhase !== b.phase) {
+        b.sigPhase = b.phase;
+        const s = b.bag.findIndex((i) => SIG.has(acts[i].type));
+        if (s > 1) b.bag.splice(1, 0, b.bag.splice(s, 1)[0]);
+      }
     }
     const i = b.bag.shift();
     const a = acts[i];
@@ -1670,8 +1797,22 @@ function hazardView(h, bt) {
       o.g = h.gaps.map(r2);
       o.gw = h.gw;
       break;
-    case 'quiz':
-      o.s = h.safes;
+    case 'tiles':
+      o.c = h.cols;
+      o.n = h.rows;
+      o.sf = h.safe;
+      o.st = h.style;
+      o.q = h.q;
+      o.lb = h.labels;
+      o.rv = h.reveal;
+      break;
+    case 'wave':
+      o.x = Math.round(waveX(h, bt));
+      o.y = h.y;
+      o.r = h.gap / 2;
+      o.w = h.w;
+      o.a = h.dir;
+      o.rot = Math.round(h.speed);
       break;
   }
   return o;
@@ -1741,7 +1882,7 @@ function snapshot(party, now) {
       left: r1(Math.max(0, party.seal.until - bt)),
       need: Math.min(party.seal.pads.length, Math.max(1, inGame(party).length)),
     },
-    hazards: party.hazards.map((h) => hazardView(h, bt)),
+    hazards: party.hazards.filter((h) => h.t1 - bt <= h.tot + 0.01).map((h) => hazardView(h, bt)),
     minions: party.minions.filter((m) => !m.dead).map((m) => [Math.round(m.x), Math.round(m.y), m.r, m.kind, Math.round((m.hp / m.maxHp) * 100), m.id, m.look]),
     bullets: party.bullets.map((bl) => [
       Math.round(bl.x),
@@ -1761,6 +1902,9 @@ function snapshot(party, now) {
 
 module.exports = {
   C,
+  tileSafe,
+  nearestSafe,
+  waveX,
   JOBS,
   TEACHERS,
   DIFFS,

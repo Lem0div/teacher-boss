@@ -13,6 +13,7 @@ import {
   PLAYER_BOX,
   bossArt,
   bulletArt,
+  font,
   card,
   drawArt,
   drawDrop,
@@ -73,7 +74,12 @@ type Hz = {
   th?: number;
   g?: number[];
   gw?: number;
-  s?: [number, number, number][];
+  c?: number;
+  sf?: number[];
+  st?: string;
+  q?: string;
+  lb?: string[];
+  rv?: number;
   n?: number;
   t?: string;
   a?: number;
@@ -563,10 +569,13 @@ export default function PartyPage() {
           fx.shake = Math.max(fx.shake, 16);
           sfx('boom', 0.8);
           break;
-        case 'quiz':
-          bigText('깜짝 퀴즈!', '초록 정답 구역으로 들어가!', '#3dbf6e', 1.1);
-          sfx('warn', 1.6);
+        case 'tiles': {
+          const c = TILE_COLOR[String(e[1])] || RED;
+          fx.shake = Math.max(fx.shake, 12);
+          for (let i = 0; i < 7; i++) burst(60 + i * 113, 170 + Math.random() * 380, 7, [c, '#ffd84d', '#ffffff'], 260, 5, 0.5, 200);
+          sfx('boom', 1.1);
           break;
+        }
         case 'share':
           if (n(5)) {
             ring(n(1), n(2), n(3), '#f59f2a', 0.6, 0.5, 6);
@@ -1180,35 +1189,166 @@ export default function PartyPage() {
       }
     };
 
-    // 퀴즈: 정답 구역만 빼고 화면 전체가 빨갛게
-    const drawQuiz = (ctx: Ctx, s: PartyState, t: number) => {
-      const q = s.hazards.find((h) => h.k === 'quiz' && h.rem > 0);
-      if (!q || !q.s) return;
+    // 선생님 전용 전범위 패턴: 화면을 칸으로 나누고 안전한 칸만 초록색
+    const TILE_COLOR: Record<string, string> = { korean: '#e8475f', math: '#4c9bff', science: '#9b6bff', english: '#9b6bff' };
+    const drawTiles = (ctx: Ctx, s: PartyState, t: number) => {
+      const q = s.hazards.find((h) => h.k === 'tiles' && h.rem > 0);
+      if (!q || !q.sf || !q.c || !q.n) return;
       const prog = clampN(1 - q.rem / q.tot, 0, 1);
-      ctx.beginPath();
-      ctx.rect(0, 0, W, H);
-      for (const [x, y, r] of q.s) {
-        ctx.moveTo(x + r, y);
-        ctx.arc(x, y, r, 0, Math.PI * 2, true);
+      const shown = prog >= (q.rv || 0);
+      const cw = W / q.c;
+      const ch = H / q.n;
+      const main = TILE_COLOR[q.st || ''] || RED;
+      ctx.save();
+      for (let i = 0; i < q.c * q.n; i++) {
+        const x = (i % q.c) * cw;
+        const y = Math.floor(i / q.c) * ch;
+        const mx = x + cw / 2;
+        const my = y + ch / 2;
+        const ok = q.sf.includes(i);
+        if (!shown) ctx.fillStyle = 'rgba(255,216,77,0.16)';
+        else if (ok) ctx.fillStyle = 'rgba(61,191,110,0.24)';
+        else ctx.fillStyle = `rgba(232,71,95,${0.12 + prog * 0.24 + (prog > 0.75 ? Math.sin(t * 30) * 0.06 : 0)})`;
+        ctx.fillRect(x, y, cw, ch);
+        const lc = !shown ? INK : ok ? '#2b8a4f' : '#b8324a';
+        if (q.st === 'korean') {
+          // 원고지 칸 (붉은 겹선)
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = 'rgba(232,71,95,0.55)';
+          ctx.strokeRect(x + 4, y + 4, cw - 8, ch - 8);
+          txt(ctx, (ok ? q.lb?.[0] : q.lb?.[1]) || '', mx, my + 10, 28, lc, 'center', '#fff', 'title', 5);
+        } else if (q.st === 'english') {
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = 'rgba(43,34,51,0.35)';
+          dashed(ctx, true, 0, 10);
+          ctx.strokeRect(x, y, cw, ch);
+          dashed(ctx, false);
+          txt(ctx, 'ABCD'[i], mx, 290, 74, lc, 'center', '#fff', 'title', 9);
+          txt(ctx, q.lb?.[i] || '', mx, 340, 28, lc, 'center', '#fff', 'title', 5);
+        } else if (q.st === 'science' && !ok) {
+          // 터질 칸은 부글부글
+          for (let k = 0; k < 5; k++) {
+            const f = (t * 0.9 + k * 0.23 + i * 0.37) % 1;
+            circlePath(ctx, x + cw * (0.15 + ((k * 0.37 + i * 0.13) % 0.7)), y + ch * (0.95 - f * 0.8), 4 + k * 2 * prog + 2);
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = `rgba(155,107,255,${0.8 * (1 - f)})`;
+            ctx.stroke();
+          }
+        }
+        if (shown && ok) {
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = '#3dbf6e';
+          dashed(ctx, true, t, 10);
+          ctx.strokeRect(x + 5, y + 5, cw - 10, ch - 10);
+          dashed(ctx, false);
+        }
       }
-      ctx.fillStyle = `rgba(232,71,95,${0.1 + prog * 0.2 + Math.sin(t * 12) * 0.03})`;
-      ctx.fill('evenodd');
-      for (const [x, y, r] of q.s) {
-        circlePath(ctx, x, y, r);
-        ctx.fillStyle = 'rgba(61,191,110,0.16)';
-        ctx.fill();
+      if (q.st === 'math') {
+        // 좌표축
         ctx.lineWidth = 4;
+        ctx.strokeStyle = INK;
+        ctx.beginPath();
+        ctx.moveTo(0, H / 2);
+        ctx.lineTo(W, H / 2);
+        ctx.moveTo(W / 2, 0);
+        ctx.lineTo(W / 2, H);
+        for (let i = 1; i < 16; i++) {
+          ctx.moveTo(i * 50, H / 2 - 6);
+          ctx.lineTo(i * 50, H / 2 + 6);
+          if (i < 12) {
+            ctx.moveTo(W / 2 - 6, i * 50);
+            ctx.lineTo(W / 2 + 6, i * 50);
+          }
+        }
+        ctx.stroke();
+        txt(ctx, 'x', W - 16, H / 2 - 12, 24, main, 'center', '#fff', 'title', 5);
+        txt(ctx, 'y', W / 2 + 18, 92, 24, main, 'center', '#fff', 'title', 5);
+        txt(ctx, 'O', W / 2 - 16, H / 2 + 24, 18, INK, 'center', '#fff', 'title', 4);
+        ['제2사분면', '제1사분면', '제3사분면', '제4사분면'].forEach((n, i) =>
+          txt(ctx, n, W * (i % 2 ? 0.75 : 0.25), H * (i > 1 ? 0.7 : 0.4), 22, 'rgba(43,34,51,0.5)', 'center', '#fff', 'title', 4)
+        );
+      }
+      ctx.restore();
+    };
+
+    // 전용 패턴의 문제 + 남은 시간 (맨 위에 그림)
+    const drawQuestion = (ctx: Ctx, s: PartyState) => {
+      const q = s.hazards.find((h) => h.k === 'tiles' && h.rem > 0);
+      const w = q ? null : s.hazards.find((h) => h.k === 'wave' && h.rem > 0);
+      const h = q || w;
+      if (!h) return;
+      const text = q ? q.q || '' : '섬이 있는 줄로!';
+      ctx.font = font(24, 'title');
+      const tw = Math.max(200, ctx.measureText(text).width + 84);
+      card(ctx, W / 2 - tw / 2, 76, tw, 44, '#fff7d6', 12);
+      txt(ctx, text, W / 2 - 18, 106, 24, INK, 'center');
+      const cx = W / 2 + tw / 2 - 26;
+      circlePath(ctx, cx, 98, 15);
+      ctx.fillStyle = h.rem < 1 ? RED : INK;
+      ctx.fill();
+      txt(ctx, String(Math.ceil(h.rem)), cx, 105, 19, '#fff', 'center');
+    };
+
+    // 사회 전용: 화면을 가로지르는 파도 (섬이 있는 줄만 안전)
+    const drawWaves = (ctx: Ctx, s: PartyState, t: number, eb: number) => {
+      for (const h of s.hazards) {
+        if (h.k !== 'wave') continue;
+        const { x: wx = 0, y = 0, r = 60, w = 60, a: dir = 1, rot: sp = 0 } = h;
+        const come = h.rem > 0;
+        // 안전한 줄
+        ctx.fillStyle = 'rgba(61,191,110,0.2)';
+        ctx.fillRect(0, y - r, W, r * 2);
+        ctx.lineWidth = 3;
         ctx.strokeStyle = '#3dbf6e';
         dashed(ctx, true, t, 10);
+        ctx.beginPath();
+        ctx.moveTo(0, y - r);
+        ctx.lineTo(W, y - r);
+        ctx.moveTo(0, y + r);
+        ctx.lineTo(W, y + r);
         ctx.stroke();
         dashed(ctx, false);
-        ctx.lineWidth = 5;
-        ctx.strokeStyle = 'rgba(61,191,110,0.55)';
-        circlePath(ctx, x, y, r * 0.42);
-        ctx.stroke();
-        txt(ctx, '정답', x, y + 6, 17, '#2b8a4f', 'center', '#fff', 'title', 4);
+        if (come) {
+          // 오는 방향 화살표
+          const ex = dir > 0 ? 34 : W - 34;
+          for (let k = 0; k < 3; k++) {
+            const px = ex + dir * (k * 22 + Math.sin(t * 8) * 5);
+            ctx.beginPath();
+            ctx.moveTo(px, y - 13);
+            ctx.lineTo(px + dir * 13, y);
+            ctx.lineTo(px, y + 13);
+            ctx.lineWidth = 6;
+            ctx.strokeStyle = '#4c9bff';
+            ctx.stroke();
+          }
+          continue;
+        }
+        const x = wx + dir * sp * eb;
+        const wall = (y0: number, y1: number) => {
+          if (y1 <= y0) return;
+          const f = x + (dir * w) / 2;
+          const bk = x - (dir * w) / 2;
+          ctx.beginPath();
+          ctx.moveTo(bk, y0);
+          for (let yy = y0; yy < y1; yy += 12) ctx.lineTo(f + dir * Math.sin(yy * 0.09 + t * 9) * 6, yy);
+          ctx.lineTo(f, y1);
+          ctx.lineTo(bk, y1);
+          ctx.closePath();
+          ctx.fillStyle = '#5ab8ff';
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = INK;
+          ctx.stroke();
+          // 물거품
+          ctx.beginPath();
+          for (let yy = y0 + 4; yy < y1; yy += 12) ctx.lineTo(f - dir * 13 + dir * Math.sin(yy * 0.09 + t * 9) * 6, yy);
+          ctx.lineWidth = 6;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+        };
+        wall(-6, y - r);
+        wall(y + r, H + 6);
       }
-      txt(ctx, String(Math.ceil(q.rem)), W / 2, 150, 60, RED, 'center', '#fff', 'title', 10);
     };
 
     // 봉인 발판
@@ -1804,6 +1944,9 @@ export default function PartyPage() {
             ctx.stroke();
           }
 
+          drawTiles(ctx, s, t);
+          drawWaves(ctx, s, t, eb);
+
           // 부하
           for (const m of s.minions || []) {
             const r = rmin.get(m[5]) ?? { x: m[0], y: m[1] };
@@ -1929,6 +2072,10 @@ export default function PartyPage() {
           // 보스 탄 (속도로 외삽해서 부드럽게)
           ctx.globalAlpha = frozen ? 0.6 : 1;
           for (const [x, y, r, vx, vy, , sh, co] of s.bullets) {
+            if (sh === 5) {
+              drawDrop(ctx, 'globe', x + vx * eb, y + vy * eb, r, (x + vx * eb) / r);
+              continue;
+            }
             const art = bulletArt(sh || 0, co || 0, r);
             const cxy = (art.w - art.ox * 2) / 2;
             const rot = sh === 1 || sh === 4 ? Math.atan2(vy, vx) : sh === 2 ? t * 4 + x * 0.05 : 0;
@@ -1954,7 +2101,7 @@ export default function PartyPage() {
           }
           ctx.globalAlpha = 1;
 
-          drawQuiz(ctx, s, t);
+          drawQuestion(ctx, s);
 
           // 원형 이펙트
           for (const r of fx.rings) {

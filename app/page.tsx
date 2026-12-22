@@ -197,7 +197,7 @@ function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs:
             <b>탄막</b>: 동글동글 잉크 방울, 쌀알, 별, 마름모. 큰 탄은 더 아파.
           </p>
           <p>
-            <b>낙하</b>: 바닥에 <span style={{ color: '#e8475f' }}>빨간 원</span>이 차오르면 하늘에서 사전·지구본이 떨어져. 원 밖으로!
+            <b>낙하</b>: 바닥에 <span style={{ color: '#e8475f' }}>빨간 원</span>이 차오르면 하늘에서 사전이 떨어져. 원 밖으로!
           </p>
           <p>
             <b>레이저</b>: 줄이 그어지면 곧 발사. 선생님한테서 뻗은 레이저가 <b>빙글 돌며</b> 쓸고 지나가기도 해.
@@ -212,7 +212,7 @@ function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs:
             <b>웅덩이 · 부하</b>: 빨간 잉크 웅덩이는 한동안 남아 있어. 쫓아오는 공책, 튕겨 다니는 숫자·알파벳은 쏴서 없앨 수 있어.
           </p>
           <p>
-            <b>퀴즈</b>: <span style={{ color: '#3dbf6e' }}>초록 정답 구역</span> 밖은 전부 터져. 빨리 들어가!
+            <b>전용 패턴</b>: 선생님마다 화면 전체를 쓰는 기술이 하나씩 있어. <span style={{ color: '#3dbf6e' }}>초록 칸</span>만 안전! 국어=맞춤법, 수학=사분면, 사회=파도, 과학=바둑판, 영어=객관식.
           </p>
         </>
       ),
