@@ -10,6 +10,10 @@ node sim.js --diff mid --size 3 --level mid     # 중간고사 3인
 node sim.js --diff quiz --size 1                # 쪽지시험 솔로, 직업별
 node sim.js --jobs honor,leader --teacher math --diff final --level pro
 
+## 리더보드 DB
+
+Postgres 주소를 환경변수 `DATABASE_URL` 로 넣으면 기록이 계속 남는다. 안 넣으면 `data/` 폴더에 저장된다(Render 에서는 재시작하면 지워짐).
+
 ## Render 배포
 Build Command: npm install --include=dev && npm run build
 Start Command: npm start

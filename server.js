@@ -15,6 +15,7 @@ const TICK_MS = 1000 / 30;
 const DT = TICK_MS / 1000;
 
 app.prepare().then(() => {
+  LB.load(); // 기다리지 않음: DB 가 느려도 게임은 바로 켜진다
   const httpServer = createServer((req, res) => handle(req, res));
   const io = new Server(httpServer);
 
