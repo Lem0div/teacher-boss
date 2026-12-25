@@ -574,13 +574,13 @@ b {
 .fit .side {
   min-height: 0;
   position: relative;
-  padding-left: 66px; /* 왼쪽 메뉴 자리 */
+  padding-right: 66px; /* 오른쪽 메뉴 자리 */
   gap: 0;
 }
 .tabs {
   position: absolute;
   top: 14px;
-  left: 0;
+  right: 0;
   width: 66px;
   display: flex;
   flex-direction: column;
@@ -598,8 +598,8 @@ b {
   color: var(--ink);
   background: #efe6d2;
   border: 2.5px solid var(--ink);
-  border-right: 0;
-  border-radius: 14px 0 0 14px;
+  border-left: 0;
+  border-radius: 0 14px 14px 0;
   cursor: pointer;
   transition: background 0.15s;
 }
