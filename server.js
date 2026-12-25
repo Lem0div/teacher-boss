@@ -135,6 +135,9 @@ app.prepare().then(() => {
       if (party && (key === 'q' || key === 'e' || key === 'r')) G.skill(party, socket.id, key, angle, Date.now());
     });
 
+    // Spelling Bee: 키보드로 친 글자 하나
+    socket.on('type', (ch) => G.typeKey(partyOf(socket), socket.id, ch));
+
     socket.on('startParty', (cb) => {
       const party = partyOf(socket);
       if (!party || party.hostId !== socket.id || party.status !== 'waiting') return;

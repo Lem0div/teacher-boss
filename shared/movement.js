@@ -16,6 +16,10 @@ const DASH_SPEED = DASH_DIST / DASH_TIME;
 const DASH_CD = 2000; // ms
 const DASH_INV = 650; // ms (대시 무적, 이동이 끝난 뒤에도 0.5초 넘게 유지. 피격 무적과 별도)
 
+// 중력 실험 (과학 선생님 특별 능력): 옆에서 본 화면. env = { floor }
+const GRAVITY = 1500;
+const JUMP = 570;
+
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 function bezier(t) {
@@ -48,9 +52,29 @@ function pushOut(m, walls) {
 }
 
 // 대시 중에는 벽을 뛰어넘고, 끝난 자리가 벽 안이면 밀려난다
-function step(m, input, dt, mul, walls) {
+function step(m, input, dt, mul, walls, env) {
+  if (env) return fall(m, input, dt, mul, env.floor);
+  m.vy = 0;
   move(m, input, dt, mul);
   if (walls && walls.length && !(m.dashLeft > 0)) pushOut(m, walls);
+}
+
+// 좌우로만 걷고, 위 = 점프, 아래 = 빨리 떨어지기
+function fall(m, input, dt, mul, floor) {
+  if (m.dashLeft > 0) {
+    move(m, input, dt, mul);
+    m.vy = 0;
+  } else {
+    move(m, { left: input && input.left, right: input && input.right }, dt, mul);
+    if (input && input.up && m.y >= floor - 0.5) m.vy = -JUMP;
+    const g = GRAVITY * (input && input.down ? 2 : 1);
+    m.y += (m.vy || 0) * dt + (g * dt * dt) / 2;
+    m.vy = (m.vy || 0) + g * dt;
+  }
+  if (m.y >= floor) {
+    m.y = floor;
+    m.vy = 0;
+  }
 }
 
 // m: { x, y, moveT, dashLeft, dashDx, dashDy } 를 직접 바꾼다

@@ -596,6 +596,24 @@ function drawIcon(ctx: Ctx, name: string) {
         path(ctx, c, 2.2);
       }
       break;
+    case 'haste':
+      // 쉬는 시간 종 + 바람줄
+      ctx.beginPath();
+      ctx.moveTo(6, 17);
+      ctx.quadraticCurveTo(8, 14, 8, 10);
+      ctx.quadraticCurveTo(8, 4, 13, 4);
+      ctx.quadraticCurveTo(18, 4, 18, 10);
+      ctx.quadraticCurveTo(18, 14, 20, 17);
+      ctx.closePath();
+      path(ctx, '#ffd84d', 2.2);
+      circle(ctx, 13, 19.5, 2.2, '#ff8a3d', 1.8);
+      ctx.beginPath();
+      ctx.moveTo(1, 7);
+      ctx.lineTo(5, 7);
+      ctx.moveTo(0, 11);
+      ctx.lineTo(5, 11);
+      path(ctx, null, 2.2, '#2e9fe0');
+      break;
     case 'timeStop':
       circle(ctx, 12, 13, 9.5, '#d7f1ff', 2.4);
       ctx.beginPath();

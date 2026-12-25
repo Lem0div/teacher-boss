@@ -25,6 +25,7 @@ import { BULLET_COLORS, ball, skillIcon,
   spiky,
   txt,
 } from '@/lib/art';
+import { drawNumber, drawShow, drawShowPanel, type Show } from '@/lib/shows';
 import { BossSprite, Icon, PlayerSprite } from '@/components/Art';
 import { DIFF_COLOR, type Config, type Diff, type Job, type ShotSpec, type Teacher } from '@/lib/types';
 
@@ -48,6 +49,8 @@ type PPlayer = {
   cdE: number;
   dash: number;
   rapid: number;
+  haste: number;
+  mul: number; // 지금 이동 속도 배율
   beam: number;
   whirl: number;
   buff: number;
@@ -118,13 +121,14 @@ type PartyState = {
   players: PPlayer[];
   boss: Boss | null;
   seal: Seal | null;
+  show: Show | null; // 선생님 특별 능력
   hazards: Hz[];
   // 벽(책장): id, 가운데 x, y, 폭, 높이, 단단해졌는지
   walls: [number, number, number, number, number, number][];
   // 산타 선물: x, y, vx, vy, 종류(B C D E, 0 = 0점, - = 감점), id
   gifts: [number, number, number, number, string, number][];
   santa: [number, number, number] | null; // x, y, vx
-  // x, y, r, kind(0 쫓아옴 1 튕김 2 부숴야 하는 것), 체력%, id, 모양, 남은 시간
+  // x, y, r, kind(0 쫓아옴 1 튕김 2 부숴야 하는 것 3 암산 숫자), 체력%, id, 모양, 남은 시간
   minions: [number, number, number, number, number, number, string, number][];
   // x, y, r, vx, vy, 피해, 모양, 색
   bullets: [number, number, number, number, number, number, number, number][];
@@ -233,7 +237,7 @@ export default function PartyPage() {
     const dashCd = () => configRef.current?.DASH_CD ?? Movement.DASH_CD;
 
     // ---------- 클라이언트 상태 ----------
-    const local = { x: W / 2, y: H - 130, moveT: 0, dashLeft: 0, dashDx: 0, dashDy: 0, init: false, dashCdAt: 0 };
+    const local = { x: W / 2, y: H - 130, moveT: 0, dashLeft: 0, dashDx: 0, dashDy: 0, vy: 0, init: false, dashCdAt: 0 };
     // 서버 위치는 왕복 지연(RTT)만큼 늦게 도착한다. 그래서 "지금 내 위치"가 아니라
     // "RTT 전의 내 위치"와 비교해야 대시처럼 빠르게 움직일 때 뒤로 끌려가지 않는다.
     const hist: { t: number; x: number; y: number }[] = [];
@@ -562,6 +566,43 @@ export default function PartyPage() {
         case 'gd':
           ring(n(2), n(3), 24, '#ffd84d', 0.5, 0.4, 5);
           break;
+        case 'hs':
+          ring(n(2), n(3), 20, '#56c2f5', 0.5, 1.2, 5);
+          floater(n(2), n(3) - 34, '빨라졌다!', '#2e9fe0', 20, 1);
+          if (String(e[1]) === socket.id) sfx('dash');
+          break;
+        case 'show':
+          bigText(`${e[2]}!`, String(e[3]), teacherRef.current?.color || '#4c9bff', 2);
+          sfx('ult');
+          break;
+        case 'showok':
+          bigText('성공!', '선생님 기절! 지금 추가 피해', '#3dbf6e', 1.8);
+          boom(n(1), n(2), 90, '빙글~', '#ffd84d', 0.7);
+          fx.shake = Math.max(fx.shake, 12);
+          sfx('win');
+          break;
+        case 'showno':
+          bigText('실패…', '다음엔 꼭!', RED, 1.4);
+          sfx('boom');
+          break;
+        case 'ans':
+          if (n(3)) {
+            burst(n(1), n(2), 20, ['#3dbf6e', '#ffffff', '#ffd84d'], 240, 6, 0.6);
+            floater(n(1), n(2) - 24, '딩동댕!', '#3dbf6e', 26, 0.9);
+            sfx('heal');
+          } else {
+            floater(n(1), n(2) - 24, '땡!', RED, 28, 0.9);
+            sfx('hurt');
+          }
+          break;
+        case 'ty':
+          if (String(e[1]) !== socket.id) break;
+          if (n(2)) sfx('pop', 1.4);
+          else {
+            fx.shake = Math.max(fx.shake, 5);
+            sfx('hit', 0.5);
+          }
+          break;
         case 'hl':
           floater(n(2), n(3) - 20, `+${e[4]}`, '#3dbf6e', 24);
           burst(n(2), n(3), 12, ['#3dbf6e', '#ffffff'], 120, 4, 0.6);
@@ -870,6 +911,7 @@ export default function PartyPage() {
       socket.emit('dash');
     };
 
+    let typedAt = 0;
     const onKeyDown = (e: KeyboardEvent) => {
       const code = e.code;
       const s = stateRef.current;
@@ -887,6 +929,23 @@ export default function PartyPage() {
           return;
         }
       }
+
+      // Spelling Bee: 이동·스킬 키 대신 글자를 친다
+      if (s?.show?.k === 'type' && s.status === 'playing' && me?.state === 'alive' && !e.ctrlKey && !e.metaKey) {
+        if (/^Key[A-Z]$/.test(code)) {
+          e.preventDefault();
+          typedAt = Date.now();
+          if (!e.repeat) socket.emit('type', code[3]);
+          return;
+        }
+        if (code === 'Space' || moveMap[code]) {
+          e.preventDefault();
+          return;
+        }
+      }
+
+      // 단어를 다 치고 남은 글자가 스킬로 나가지 않게
+      if (skillMap[code] && Date.now() - typedAt < 700) return;
 
       if (code === 'Space') {
         e.preventDefault();
@@ -1797,6 +1856,7 @@ export default function PartyPage() {
 
     // 전용 패턴의 문제 + 남은 시간 (맨 위에 그림)
     const drawQuestion = (ctx: Ctx, s: PartyState) => {
+      if (s.show) return;
       const q = s.hazards.find((h) => h.k === 'tiles' && h.rem > 0);
       const w = q ? null : s.hazards.find((h) => h.k === 'wave' && h.rem > 0);
       const hint = q || w ? null : hintOf(s);
@@ -2428,10 +2488,11 @@ export default function PartyPage() {
             } else {
               Movement.step(
                 local,
-                keys,
+                s.show?.k === 'type' ? null : keys,
                 dt,
-                myJob?.move ?? 1,
-                (s.walls || []).filter((q) => q[5]).map((q) => ({ x: q[1], y: q[2], w: q[3], h: q[4] }))
+                myS.mul ?? myJob?.move ?? 1,
+                (s.walls || []).filter((q) => q[5]).map((q) => ({ x: q[1], y: q[2], w: q[3], h: q[4] })),
+                s.show?.k === 'gravity' ? { floor: s.show.floor ?? 470 } : null
               );
 
               // 새 스냅샷이 오면: RTT 전 내 위치와 서버 위치의 차이만 보정
@@ -2592,6 +2653,7 @@ export default function PartyPage() {
           const sinceState = Math.min(0.06, (performance.now() - stateAt) / 1000);
           const eb = frozen ? 0 : sinceState;
 
+          if (s.show) drawShow(ctx, s.show, t, eb);
           drawSeal(ctx, s, t);
           drawGroundHazards(ctx, s, t, eb, posOf);
 
@@ -2626,6 +2688,10 @@ export default function PartyPage() {
             const r = rmin.get(m[5]) ?? { x: m[0], y: m[1] };
             if (m[3] === 2) {
               drawBomb(ctx, m[6], m[0], m[1], m[2], t, m[4] / 100, m[7]);
+              continue;
+            }
+            if (m[3] === 3) {
+              drawNumber(ctx, r.x, r.y, m[2], m[6], m[4] / 100, t);
               continue;
             }
             drawMinion(ctx, m[6] || (m[3] ? 'ball' : 'note'), r.x, r.y, m[2], t, m[5], m[4] / 100);
@@ -2696,6 +2762,17 @@ export default function PartyPage() {
               ctx.stroke();
               dashed(ctx, false);
               ctx.restore();
+            }
+            if (p.haste > 0) {
+              // 속도 버프: 발밑 바람줄
+              ctx.lineWidth = 3;
+              ctx.strokeStyle = '#56c2f5';
+              for (let i = 0; i < 3; i++) {
+                const a = -t * 9 + (i / 3) * Math.PI * 2;
+                ctx.beginPath();
+                ctx.arc(pos.x, pos.y, 21, a, a + 1.2);
+                ctx.stroke();
+              }
             }
             if (p.buff > 0) {
               ctx.save();
@@ -2836,6 +2913,7 @@ export default function PartyPage() {
           ctx.globalAlpha = 1;
 
           drawQuestion(ctx, s);
+          if (s.show) drawShowPanel(ctx, s.show, s.players, socket.id || '', t);
 
           // 원형 이펙트
           for (const r of fx.rings) {
@@ -3042,7 +3120,8 @@ export default function PartyPage() {
                 ctx.fillStyle = INK;
                 ctx.fill();
               }
-              if (b.shield) txt(ctx, s.seal?.r ? '무적: 한 원에 모여서 풀어!' : '방패 — 발판을 밟아 깨뜨려!', 421, 51, 12, '#1d5fb8', 'center', '#fff', 'title', 3);
+              if (s.show) txt(ctx, '무적! 특별 능력을 이겨내면 기절', 421, 51, 12, INK, 'center', '#fff', 'title', 3);
+              else if (b.shield) txt(ctx, s.seal?.r ? '무적: 한 원에 모여서 풀어!' : '방패 — 발판을 밟아 깨뜨려!', 421, 51, 12, '#1d5fb8', 'center', '#fff', 'title', 3);
               else if (b.stun > 0) txt(ctx, `기절! 추가 피해 ${b.stun.toFixed(1)}`, 421, 51, 12, INK, 'center', '#fff', 'title', 3);
             }
 

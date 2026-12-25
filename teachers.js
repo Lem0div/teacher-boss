@@ -33,8 +33,9 @@ module.exports = [
     name: '국어 선생님',
     subject: '국어',
     color: '#ff6b8a',
-    hp: 230,
+    hp: 215,
     speed: 0.95,
+    show: { type: 'collect', name: '받아쓰기', how: '글자를 순서대로 밟아!' }, // 페이즈가 끝나면 나오는 특별 능력 (shows.js)
     desc: '[맞춤법 원고지] 맞춤법이 맞는 칸만 안전! [눈 마주치면 발표] 책장 뒤에 숨어요. [밀린 숙제] 시간 안에 부숴요!',
     phases: [
       {
@@ -42,7 +43,7 @@ module.exports = [
         actions: [
           { type: 'bomb', name: '밀린 숙제', look: '숙제', hp: 80, life: 10, dmg: 2, cd: 1.5 },
           { type: 'tiles', name: '맞춤법 원고지', style: 'korean', safe: 3, warn: 3.0, dmg: 2, cd: 1 },
-          { type: 'hide', name: '눈 마주치면 발표!', steps: 1, warn: 2.8, next: 2.4, dmg: 2, cd: 1 },
+          { type: 'hide', name: '눈 마주치면 발표!', steps: 1, warn: 2.8, next: 2.4, dmg: 1, cd: 1 },
           { type: 'rain', n: 10, speed: 175, r: 6, shape: 1, color: 0, cd: 1.7 },
           { type: 'slam', name: '국어사전 쿵!', obj: 'book', r: 58, warn: 1.4, dmg: 1, extra: 1, cd: 2.4 },
         ],
@@ -77,8 +78,9 @@ module.exports = [
     name: '수학 선생님',
     subject: '수학',
     color: '#4c9bff',
-    hp: 250,
+    hp: 240,
     speed: 0.8,
+    show: { type: 'solve', name: '암산 사격', how: '정답 숫자만 쏴!' }, // 페이즈가 끝나면 나오는 특별 능력 (shows.js)
     desc: '[y = ax 그래프] 직선이 쉬지 않고 쫙 돌아요. 도는 방향으로 같이 움직여요! [어려운 문제] 시간 안에 부숴요!',
     phases: [
       {
@@ -103,7 +105,7 @@ module.exports = [
       {
         name: '도형의 습격',
         actions: [
-          { type: 'graph', name: 'y = ax 그래프', turns: 2.5, rot: 0.5, warn: 2.2, width: 20, dmg: 2, two: true, cd: 1 },
+          { type: 'graph', name: 'y = ax 그래프', turns: 2.2, rot: 0.42, warn: 2.4, width: 18, dmg: 2, two: true, cd: 1 },
           { type: 'bomb', name: '서술형 문제', look: '문제', hp: 110, life: 10, dmg: 2, cd: 1.5 },
           { type: 'line', name: '격자 무늬', mode: 'grid', count: 4, warn: 1.2, width: 22, dmg: 1, active: 0.35, cd: 2.6 },
           { type: 'shockwave', name: '동그라미 그리기', speed: 180, thick: 18, dmg: 1, gaps: 3, warn: 0.9, count: 2, gap: 0.9, cd: 2.8 },
@@ -119,6 +121,7 @@ module.exports = [
     color: '#f59f2a',
     hp: 240,
     speed: 1.15,
+    show: { type: 'land', name: '땅따먹기', how: '돌아다니며 땅을 칠해!' }, // 페이즈가 끝나면 나오는 특별 능력 (shows.js)
     desc: '[세계지도] 나라가 있는 대륙으로! [나침반] 말한 방향으로! [세계 일주 돌진] 책장에 박치기 시켜요. [화산] 시간 안에 부숴요!',
     phases: [
       {
@@ -162,8 +165,9 @@ module.exports = [
     name: '과학 선생님',
     subject: '과학',
     color: '#3dbf6e',
-    hp: 240,
-    speed: 1.0,
+    hp: 260,
+    speed: 1.05,
+    show: { type: 'gravity', name: '중력 실험실', how: 'W로 점프! 굴러오는 플라스크를 피해!' }, // 페이즈가 끝나면 나오는 특별 능력 (shows.js)
     desc: '[산·염기 반응] 바둑판이 번갈아 펑! [중력 실험] 점프해서 덮쳐요. [위험한 실험] 시간 안에 부숴요!',
     phases: [
       {
@@ -189,7 +193,7 @@ module.exports = [
         name: '대폭발 실험',
         actions: [
           { type: 'bomb', name: '위험한 실험', look: '실험', hp: 110, life: 10, dmg: 2, cd: 1.5 },
-          { type: 'tiles', name: '연쇄 반응', style: 'science', steps: 5, warn: 1.9, next: 1.3, dmg: 1, cd: 1 },
+          { type: 'tiles', name: '연쇄 반응', style: 'science', steps: 4, warn: 2.0, next: 1.5, dmg: 2, cd: 1 },
           { type: 'jump', name: '연속 점프', count: 2, r: 85, warn: 1.2, dmg: 2, n: 12, speed: 180, cd: 3.0 },
           { type: 'pool', name: '부글부글 용액', count: 3, r: 50, warn: 1.1, life: 4, dmg: 1, cd: 2.4 },
           { type: 'summon', name: '플라스크 친구', kind: 'chase', look: 'flask', count: 2, hp: 35, speed: 90, life: 8, r: 12, dmg: 1, cd: 2.6 },
@@ -207,6 +211,7 @@ module.exports = [
     speed: 1.05,
     // 공격할 차례마다 chance 확률로 산타가 따로 날아와 선물을 뿌림 (그림: public/santa/)
     special: { type: 'santa', chance: 0.05 },
+    show: { type: 'type', name: 'Spelling Bee', how: '키보드로 영어 단어를 쳐!' }, // 페이즈가 끝나면 나오는 특별 능력 (shows.js)
     desc: '[산타 선생님] 하늘을 날며 지금보다 낮은 성적표와 -100점을 뿌려요. [객관식 시험] 정답 단어가 있는 줄로! [Red Light, Green Light] Red Light! 하면 멈춰요. [알람 시계] 시간 안에 부숴요!',
     phases: [
       {

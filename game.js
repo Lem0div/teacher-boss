@@ -2,6 +2,7 @@
 // 시간은 Date.now()를 직접 쓰지 않고 항상 now(ms) 인자로 받는다.
 // 보스 쪽 시간은 party.bt(초)로 따로 센다. 시간 정지 중에는 bt가 멈춰서 보스·탄·광역기가 전부 멈춘다.
 const M = require('./shared/movement');
+const SHOW = require('./shows');
 const JOBS = require('./jobs');
 const TEACHERS = require('./teachers');
 const DIFFS = require('./difficulty');
@@ -14,7 +15,7 @@ const C = {
   MAX_LIVES: 3,
   RESPAWN_MS: 3000,
   HIT_INV_MS: 1200, // 맞은 뒤 무적 (연속으로 맞지 않게)
-  PHASE_HEAL: 3, // 페이즈가 바뀌면 살아있는 사람 체력 회복
+  PHASE_HEAL: 4, // 페이즈가 바뀌면 살아있는 사람 체력 회복
   RESPAWN_INV_MS: 2000,
   MAX_PLAYERS: 6,
 
@@ -220,6 +221,7 @@ function resetPlayer(p, i, n) {
   p.eAt = 0;
   p.dashCdAt = 0;
   p.rapidUntil = 0;
+  p.hasteUntil = 0;
   p.beamUntil = 0;
   p.whirlUntil = 0;
   p.beamAcc = 0;
@@ -243,6 +245,7 @@ function resetToWaiting(party) {
   party.trail = [];
   party.minions = [];
   party.seal = null;
+  party.show = null;
   party.hid = 0;
   party.bt = 0;
   party.wave = null;
@@ -346,7 +349,10 @@ const canAct = (party, p) => !!party && !!p && party.status === 'playing' && p.s
 
 function setInput(party, id, input) {
   const p = getP(party, id);
-  if (p) p.input = sanitizeInput(input);
+  if (!p) return;
+  const up = p.input.up;
+  p.input = sanitizeInput(input);
+  if (p.input.up && !up) p.tapUp = true; // 틱 사이에 눌렀다 떼도 점프가 되게
 }
 
 // 기본 공격: 누르고 있는 동안 서버가 자동 연사. 각도가 바뀌면 shoot을 다시 보내면 된다.
@@ -364,7 +370,7 @@ function stopShoot(party, id) {
 
 function dash(party, id, now) {
   const p = getP(party, id);
-  if (!canAct(party, p) || now < p.dashCdAt || p.dashLeft > 0) return false;
+  if (!canAct(party, p) || SHOW.is(party, 'type') || now < p.dashCdAt || p.dashLeft > 0) return false;
   if (!M.startDash(p, p.input)) return false;
   p.dashCdAt = now + M.DASH_CD;
   p.dinvUntil = Math.max(p.dinvUntil, now + M.DASH_INV);
@@ -375,7 +381,7 @@ function dash(party, id, now) {
 // key: 'q' | 'e' | 'r'
 function skill(party, id, key, angle, now) {
   const p = getP(party, id);
-  if (!canAct(party, p)) return false;
+  if (!canAct(party, p) || SHOW.is(party, 'type')) return false;
   if (typeof angle !== 'number' || !isFinite(angle)) angle = -Math.PI / 2;
 
   if (key === 'q' || key === 'e') {
@@ -541,6 +547,14 @@ function useSkill(party, p, spec, angle, now) {
         party.events.push(['gd', t.id, Math.round(t.x), Math.round(t.y), spec.dur]);
       }
       break;
+    case 'haste':
+      for (const t of alivePlayers(party)) {
+        t.hasteUntil = now + spec.dur;
+        t.haste = spec.move;
+        t.invUntil = Math.max(t.invUntil, now + spec.inv);
+        party.events.push(['hs', t.id, Math.round(t.x), Math.round(t.y)]);
+      }
+      break;
   }
 }
 
@@ -626,14 +640,14 @@ function useUlt(party, p, u, angle, now) {
 // 보스가 지금 맞을 수 있는지 (페이즈 전환 중, 봉인 중, 점프로 공중에 있을 때는 안 맞음)
 const bossVulnerable = (party) => {
   const b = party.boss;
-  return !!b && !b.shield && party.bt >= b.trans && b.air <= 0;
+  return !!b && !b.shield && !party.show && party.bt >= b.trans && b.air <= 0;
 };
 
 function dealDamage(party, owner, baseDmg, x, y, now) {
   const b = party.boss;
   if (!b || b.hp <= 0 || party.status !== 'playing') return;
   if (!bossVulnerable(party)) {
-    party.events.push(['blk', Math.round(x), Math.round(y)]);
+    if (!party.show) party.events.push(['blk', Math.round(x), Math.round(y)]);
     return;
   }
   let dmg = baseDmg;
@@ -675,6 +689,8 @@ function enterPhase(party) {
   b.stun = 0;
   b.trans = party.bt + C.TRANS_S;
   b.sealPending = party.coop;
+  b.showPending = true;
+  SHOW.clear(party);
   b.bag = [];
   b.cd = C.TRANS_S + 0.6;
   b.mechAt = Math.max(b.mechAt, party.bt + C.TRANS_S + 9);
@@ -1517,9 +1533,9 @@ function moveBoss(party, dt) {
   let tx = b.tx;
   let ty = b.ty;
   let spd = C.BOSS_SPEED * party.teacher.speed * (1 + 0.15 * b.phase) * (b.shield ? 0.8 : 1);
-  if (bt < b.trans || b.shield) {
+  if (bt < b.trans || b.shield || party.show) {
     tx = C.W / 2;
-    ty = b.shield ? 110 : 150;
+    ty = b.shield ? 110 : 160;
     spd = 220;
   } else if (bt < b.stun || bt < b.hold) {
     tx = b.x;
@@ -1601,6 +1617,10 @@ function spawnMinions(party, a) {
 function hitMinion(party, m, dmg, owner, now) {
   if (m.dead) return;
   m.hp -= dmg;
+  if (m.kind === 3) {
+    if (m.hp <= 0) SHOW.answer(party, m, owner, HELP, now);
+    return;
+  }
   if (owner) owner.ult = Math.min(owner.job.ult.max, owner.ult + dmg * C.ULT_GAIN * 0.5);
   if (m.hp <= 0) {
     m.dead = true;
@@ -1617,6 +1637,10 @@ function updateMinions(party, now, dt) {
   const alive = alivePlayers(party);
   for (const m of party.minions) {
     if (m.dead) continue;
+    if (m.kind === 3) {
+      m.x += m.vx * dt;
+      continue;
+    }
     if (m.kind === 0 && alive.length) {
       let t = alive[0];
       let td = Infinity;
@@ -1683,6 +1707,7 @@ function hurt(party, p, dmg, now, src) {
 // 플레이어 화면에 보이는 보스 쪽은 "조금 과거"이고, 그걸 보고 움직인 입력은 또 늦게 도착한다. 합치면 왕복 지연(p.lag)만큼 어긋난다.
 // 그래서 지금 도착한 플레이어 위치를, p.lag 만큼 과거의 탄·광역기와 비교한다. 화면에서 피했으면 안 맞는다.
 const LAG_MAX = 0.3;
+const HELP = { hurt, HIT_R: C.HIT_R, SCORE_MUL: C.SCORE_MUL };
 function setLag(party, id, ms) {
   const p = getP(party, id);
   if (p && typeof ms === 'number' && isFinite(ms)) p.lag = clamp(ms / 1000, 0, LAG_MAX);
@@ -1913,6 +1938,9 @@ function updateDown(party, now, dt) {
   }
 }
 
+// 지금 이동 속도 배율 (직업 x 속도 버프)
+const moveMul = (p, now) => p.job.move * (now < p.hasteUntil ? p.haste : 1);
+
 // ---------- 한 틱 ----------
 function update(party, now, dt) {
   // 부활 + 이동
@@ -1927,7 +1955,12 @@ function update(party, now, dt) {
       p.dashLeft = 0;
       p.moveT = 0;
     }
-    if (p.state === 'alive') M.step(p, p.input, dt, p.job.move, solidWalls(party));
+    if (p.state === 'alive') {
+      const env = SHOW.is(party, 'gravity') ? { floor: SHOW.FLOOR } : null;
+      const input = SHOW.is(party, 'type') ? null : env && p.tapUp ? { ...p.input, up: true } : p.input;
+      M.step(p, input, dt, moveMul(p, now), solidWalls(party), env);
+    }
+    p.tapUp = false;
   }
 
   if (party.status !== 'playing') return;
@@ -1994,8 +2027,14 @@ function update(party, now, dt) {
   }
 
   if (!frozen && party.status === 'playing') {
-    // 페이즈 전환이 끝나면 봉인
-    if (b.sealPending && bt >= b.trans) {
+    // 페이즈 전환이 끝나면 선생님의 특별 능력 → (여럿이면) 봉인
+    if (b.showPending && bt >= b.trans) {
+      b.showPending = false;
+      SHOW.start(party);
+    }
+    SHOW.update(party, dt, HELP, now);
+    if (party.show) b.mechAt = Math.max(b.mechAt, bt + 6);
+    if (b.sealPending && !party.show && bt >= b.trans && bt >= b.stun) {
       b.sealPending = false;
       createSeal(party);
     }
@@ -2005,7 +2044,7 @@ function update(party, now, dt) {
     while (party.trail.length && party.trail[0].bt < bt - LAG_MAX - 0.1) party.trail.shift();
 
     // 행동 고르기
-    const busy = bt < b.trans || bt < b.stun || !!b.act;
+    const busy = !!party.show || bt < b.trans || bt < b.stun || !!b.act;
     if (!busy) {
       b.cd -= dt;
       if (b.cd <= 0) {
@@ -2075,7 +2114,7 @@ function update(party, now, dt) {
     // 보스 몸에 닿으면 (돌진 중에는 더 아픔)
     for (const p of alivePlayers(party)) {
       const o = p.lag ? bossAgo(party, p.lag) : party.trail[party.trail.length - 1];
-      if (o && o.air <= 0 && bt >= b.stun && Math.hypot(p.x - o.x, p.y - o.y) < C.BOSS_R * 0.85 + C.HIT_R) hurt(party, p, o.run || C.CONTACT_DMG, now, 'body');
+      if (o && o.air <= 0 && !party.show && bt >= b.stun && Math.hypot(p.x - o.x, p.y - o.y) < C.BOSS_R * 0.85 + C.HIT_R) hurt(party, p, o.run || C.CONTACT_DMG, now, 'body');
     }
 
     // 플레이어 피격
@@ -2221,6 +2260,7 @@ function endBattle(party, now) {
   party.santa = null;
   party.walls = [];
   party.minions = [];
+  party.show = null;
   party.seal = null;
   party.wave = null;
   party.freezeUntil = 0;
@@ -2382,6 +2422,8 @@ function snapshot(party, now) {
       cdE: Math.max(0, p.eAt - now),
       dash: Math.max(0, p.dashCdAt - now),
       rapid: Math.max(0, p.rapidUntil - now),
+      haste: Math.max(0, p.hasteUntil - now),
+      mul: moveMul(p, now),
       beam: Math.max(0, p.beamUntil - now),
       whirl: Math.max(0, p.whirlUntil - now),
       buff: Math.max(0, p.buffUntil - now),
@@ -2410,6 +2452,7 @@ function snapshot(party, now) {
       act: b.act ? b.act.type + ':' + b.act.stage : '',
       spin: spinView(b),
     },
+    show: SHOW.view(party),
     seal: party.seal && {
       pads: party.seal.pads.map((p) => [Math.round(p.x), Math.round(p.y), p.on ? 1 : 0]),
       prog: r2(party.seal.prog / C.SEAL_S),
@@ -2442,6 +2485,9 @@ function snapshot(party, now) {
 module.exports = {
   C,
   setLag,
+  typeKey: SHOW.type,
+  moveMul,
+  SHOW,
   sheltered,
   graphDist,
   solidWalls,

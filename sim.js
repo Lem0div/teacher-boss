@@ -31,7 +31,7 @@ const MAX_MS = 360000; // 6분 안에 못 잡으면 패배 처리
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const posAt = (p, d, t) => {
-  const sp = M.BASE_SPEED * p.job.move;
+  const sp = M.BASE_SPEED * p.job.move * (p.hasteOn ? p.haste : 1);
   return {
     x: clamp(p.x + (d ? d.x * sp * t : 0), 10, C.W - 10),
     y: clamp(p.y + (d ? d.y * sp * t : 0), 10, C.H - 10),
@@ -148,6 +148,20 @@ function goalOf(party, p, bot) {
   const alive = G.alivePlayers(party);
   if (Math.random() > lv.coop) return null; // 이번 판단에서는 기믹을 깜빡함
 
+  // 특별 능력: 글자 밟기 / 땅 칠하기
+  const show = party.show;
+  if (show && party.bt >= show.t0) {
+    if (show.k === 'collect') {
+      const q = show.items.find((o) => !o.hit && o.ch === show.word[show.got]);
+      // 틀린 글자는 돌아서 간다
+      if (q) return { x: q.x, y: q.y, w: 3, tight: 5, avoid: show.items.filter((o) => !o.hit && o !== q) };
+    }
+    if (show.k === 'land') {
+      const q = G.SHOW.nearestCell(show, 0, p.x, p.y);
+      if (q) return { x: q.x, y: q.y, w: 3, tight: 5 };
+    }
+  }
+
   // 봉인 발판: 파티 순서대로 왼쪽 발판부터 하나씩 (미리 정해둔 약속)
   if (party.seal) {
     const pads = party.seal.pads.slice().sort((a, b) => a.x - b.x);
@@ -225,12 +239,15 @@ function prefer(party, p, d, goal) {
   } else if (goal) {
     const dd = Math.hypot(goal.x - q.x, goal.y - q.y);
     s += Math.max(0, dd - goal.tight) * goal.w;
+    for (const o of goal.avoid || []) if (G.segDist(o.x, o.y, p.x, p.y, q.x, q.y) < 38) s += 200;
     return s;
   }
   s += Math.abs(q.y - (C.H - 140)) * 0.2; // 아래쪽에 머물기
   if (b) {
     const db = Math.hypot(q.x - b.x, q.y - b.y);
     s += db < 170 ? (170 - db) * 1.2 : 0; // 보스와 거리 두기
+    const num = party.minions.find((m) => m.kind === 3);
+    if (num && p.job.basic.range) return s + Math.abs(q.y - 420) + Math.abs(q.x - 400) * 0.3;
     const far = p.job.basic.range ? db - p.job.basic.range + 10 : 0; // 중거리 직업은 사거리 안으로
     if (far > 0) s += far * 1.5;
     s += Math.abs(q.x - b.x) * 0.04;
@@ -241,7 +258,7 @@ function prefer(party, p, d, goal) {
 }
 
 function makeBot(level) {
-  return { lv: LEVELS[level], dir: null, mistakeTicks: 0, tick: Math.floor(Math.random() * 5) };
+  return { level, lv: LEVELS[level], dir: null, mistakeTicks: 0, tick: Math.floor(Math.random() * 5) };
 }
 
 function botAct(party, p, bot, now) {
@@ -249,13 +266,34 @@ function botAct(party, p, bot, now) {
   const lv = bot.lv;
   const b = party.boss;
   const frozen = now < party.freezeUntil;
+  p.hasteOn = now < p.hasteUntil;
+
+  const show = party.show && party.bt >= party.show.t0 ? party.show : null;
+  if (show && show.k === 'type') {
+    // 사람 타자 속도 흉내 (초당 글자 수)
+    const cps = { newbie: 0.9, casual: 2, mid: 3.5, pro: 6 }[bot.level];
+    if (Math.random() < cps * DT) G.typeKey(party, p.id, Math.random() < 0.1 ? '?' : show.text[show.pos.get(p.id) || 0] || '?');
+    return;
+  }
+  if (show && show.k === 'gravity') {
+    bot.seenObs = bot.seenObs || new Map();
+    let up = false;
+    for (const o of show.obs) {
+      const key = show.t0 + ':' + o.id;
+      if (!bot.seenObs.has(key)) bot.seenObs.set(key, Math.random() < 0.3 + lv.coop * 0.65);
+      const eta = (p.x - o.x) / o.vx;
+      if (!o.high && eta > 0 && eta < 0.32 && bot.seenObs.get(key)) up = true;
+    }
+    G.setInput(party, p.id, { up, down: false, left: false, right: false });
+    return;
+  }
 
   // 조준 + 기본 공격 (꾹 누르고 있음)
   const ang = Math.atan2(b.y - p.y, b.x - p.x) + (Math.random() - 0.5) * 2 * lv.aimNoise;
-  if (!party.minions.some((m) => m.kind === 2)) G.shoot(party, p.id, ang);
+  if (!party.minions.some((m) => m.kind >= 2)) G.shoot(party, p.id, ang);
 
   bot.tick++;
-  if (bot.tick % lv.think !== 0) return;
+  if (bot.tick % (show ? Math.min(4, lv.think) : lv.think) !== 0) return; // 특별 능력 중에는 탄이 없어서 덜 헤맴
 
   // 일부 탄만 보고, 위치는 조금 틀리게
   const seen = [];
@@ -280,7 +318,15 @@ function botAct(party, p, bot, now) {
   // 가까이 붙은 부하부터 처리
   let near = null;
   const bomb = party.minions.find((m) => m.kind === 2);
-  if (bomb) near = bomb;
+  const nums = party.minions.filter((m) => m.kind === 3);
+  if (nums.length) {
+    // 가끔 계산을 틀림
+    if (bot.q !== show?.q) {
+      bot.q = show?.q;
+      bot.pickNum = Math.random() < 0.6 + lv.coop * 0.38 ? null : nums[Math.floor(Math.random() * nums.length)].look;
+    }
+    near = nums.find((m) => m.look === (bot.pickNum || show?.a)) || nums[0];
+  } else if (bomb) near = bomb;
   else for (const m of party.minions) if (Math.hypot(m.x - p.x, m.y - p.y) < 170 && (!near || Math.hypot(m.x - p.x, m.y - p.y) < Math.hypot(near.x - p.x, near.y - p.y))) near = m;
   if (near) G.shoot(party, p.id, Math.atan2(near.y - p.y, near.x - p.x) + (Math.random() - 0.5) * 2 * lv.aimNoise);
 
@@ -332,7 +378,7 @@ function botAct(party, p, bot, now) {
     if (now < p[key === 'q' ? 'qAt' : 'eAt']) continue;
     let use = true;
     if (spec.type === 'heal') use = hurtAlly;
-    else if (spec.type === 'guard' || spec.type === 'shield' || spec.type === 'barrier') use = scared;
+    else if (spec.type === 'guard' || spec.type === 'shield' || spec.type === 'haste' || spec.type === 'barrier') use = scared;
     if (use) G.skill(party, p.id, key, ang, now);
   }
   // 궁극기: 직업마다 쓰기 좋은 타이밍에

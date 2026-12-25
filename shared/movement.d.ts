@@ -1,6 +1,6 @@
 // shared/movement.js (CommonJS) 를 클라이언트 TS에서 쓰기 위한 타입
 export type MoveInput = { up: boolean; down: boolean; left: boolean; right: boolean };
-export type Mover = { x: number; y: number; moveT: number; dashLeft: number; dashDx: number; dashDy: number };
+export type Mover = { x: number; y: number; moveT: number; dashLeft: number; dashDx: number; dashDy: number; vy?: number };
 
 declare const Movement: {
   W: number;
@@ -15,7 +15,7 @@ declare const Movement: {
   DASH_INV: number;
   speedFactor(moveT: number): number;
   inputDir(input: MoveInput): { x: number; y: number } | null;
-  step(m: Mover, input: MoveInput, dt: number, mul?: number, walls?: { x: number; y: number; w: number; h: number }[]): void;
+  step(m: Mover, input: MoveInput | null, dt: number, mul?: number, walls?: { x: number; y: number; w: number; h: number }[], env?: { floor: number } | null): void;
   startDash(m: Mover, input: MoveInput): boolean;
 };
 
