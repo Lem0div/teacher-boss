@@ -1,4 +1,5 @@
 // 선생님 특별 능력(shows.js)을 그리는 곳. 바닥 그림(drawShow)과 맨 위 안내판·단어판(drawShowPanel)
+import Movement from '../shared/movement';
 import { INK, card, drawDrop, font, gauge, spiky, txt } from './art';
 
 type Ctx = CanvasRenderingContext2D;
@@ -22,13 +23,16 @@ export type Show = {
   pos?: Record<string, number>;
 };
 
+// 화면 크기와 맵 크기
 const W = 800;
 const H = 600;
+const MW = Movement.W;
+const MH = Movement.H;
 const RED = '#e8475f';
 const GREEN = '#3dbf6e';
-const CELL = 80;
+const CELL = 120;
 const COLS = 10;
-const LAND_Y = 120;
+const LAND_Y = 180;
 
 const circle = (ctx: Ctx, x: number, y: number, r: number) => {
   ctx.beginPath();
@@ -71,6 +75,7 @@ export function drawShow(ctx: Ctx, s: Show, t: number, ahead: number) {
       ctx.save();
       ctx.translate(x, y + (hit ? 0 : Math.sin(t * 3 + x) * 3));
       ctx.rotate(Math.sin(x) * 0.12);
+      ctx.scale(1.45, 1.45);
       ctx.globalAlpha = hit ? 0.25 : 1;
       ctx.beginPath();
       ctx.roundRect(-21, -18, 46, 46, 6);
@@ -110,47 +115,47 @@ export function drawShow(ctx: Ctx, s: Show, t: number, ahead: number) {
       const [x, y] = s.pawn;
       ctx.fillStyle = 'rgba(43,34,51,0.2)';
       ctx.beginPath();
-      ctx.ellipse(x, y + 20, 22, 7, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, y + 32, 34, 10, 0, 0, Math.PI * 2);
       ctx.fill();
-      drawDrop(ctx, 'globe', x, y, 20, t * 4);
-      txt(ctx, '지우개!', x, y - 28, 13, RED, 'center', '#fff', 'title', 4);
+      drawDrop(ctx, 'globe', x, y, 32, t * 4);
+      txt(ctx, '지우개!', x, y - 42, 20, RED, 'center', '#fff', 'title', 4);
     }
   }
 
   if (s.k === 'gravity') {
-    const f = (s.floor ?? 470) + 10;
+    const f = (s.floor ?? 705) + 10;
     ctx.fillStyle = '#e4f6ea';
-    ctx.fillRect(0, 0, W, f);
+    ctx.fillRect(0, 0, MW, f);
     // 실험실 타일 벽
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = 'rgba(61,191,110,0.22)';
     ctx.beginPath();
-    for (let x = 0; x <= W; x += 50) {
+    for (let x = 0; x <= MW; x += 50) {
       ctx.moveTo(x, 0);
       ctx.lineTo(x, f);
     }
     for (let y = f % 50; y <= f; y += 50) {
       ctx.moveTo(0, y);
-      ctx.lineTo(W, y);
+      ctx.lineTo(MW, y);
     }
     ctx.stroke();
     // 아래로 끌리는 화살표
     ctx.globalAlpha = 0.35;
     for (let i = 0; i < 6; i++) {
-      const y = 200 + ((t * 120 + i * 47) % 220);
-      txt(ctx, '↓', 70 + i * 132, y, 34, '#3dbf6e', 'center');
+      const y = 300 + ((t * 150 + i * 71) % 330);
+      txt(ctx, '↓', 100 + i * 200, y, 50, '#3dbf6e', 'center');
     }
     ctx.globalAlpha = 1;
     // 바닥
     ctx.fillStyle = '#c98d4f';
-    ctx.fillRect(0, f, W, H - f);
+    ctx.fillRect(0, f, MW, MH - f);
     ctx.fillStyle = '#e0ab6c';
-    ctx.fillRect(0, f, W, 12);
+    ctx.fillRect(0, f, MW, 12);
     ctx.lineWidth = 4;
     ctx.strokeStyle = INK;
     ctx.beginPath();
     ctx.moveTo(0, f);
-    ctx.lineTo(W, f);
+    ctx.lineTo(MW, f);
     ctx.stroke();
     for (const [x, y, r, vx] of s.obs || []) {
       const px = x + vx * ahead;
@@ -170,8 +175,8 @@ export function drawNumber(ctx: Ctx, x: number, y: number, r: number, v: string,
   ctx.lineWidth = 2.5;
   ctx.strokeStyle = INK;
   ctx.stroke();
-  txt(ctx, v, 0, 10, 28, INK, 'center');
-  if (hp < 1) gauge(ctx, -22, r + 9, 44, 7, hp, hp, '#4c9bff');
+  txt(ctx, v, 0, r * 0.36, r, INK, 'center');
+  if (hp < 1) gauge(ctx, -32, r + 12, 64, 10, hp, hp, '#4c9bff');
   ctx.restore();
 }
 

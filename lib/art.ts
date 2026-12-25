@@ -796,6 +796,80 @@ export function paper(w: number, h: number, tint = 0) {
   return c;
 }
 
+// 넓은 맵 바닥: 공책 종이 + 가장자리 나무 + 색연필 낙서 (움직이는 게 느껴지도록)
+export function arena(w: number, h: number, tint = 0) {
+  const key = `arena:${w}x${h}:${tint}`;
+  let c = paperCache.get(key);
+  if (c) return c;
+  c = newCanvas(w, h);
+  const ctx = c.getContext('2d')!;
+  ctx.drawImage(paper(w, h, tint), 0, 0);
+  let seed = 41;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.globalAlpha = 0.4;
+  for (let i = 0; i < 90; i++) {
+    const x = 60 + rnd() * (w - 120);
+    const y = 60 + rnd() * (h - 120);
+    const k = i % 5;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (k < 3) {
+      // 풀
+      ctx.strokeStyle = '#6fae5a';
+      for (const d of [-5, 0, 5]) {
+        ctx.moveTo(x + d * 0.5, y);
+        ctx.lineTo(x + d, y - 9 - (d ? 0 : 3));
+      }
+      ctx.stroke();
+    } else if (k === 3) {
+      // 꽃
+      ctx.fillStyle = ['#ff9ec0', '#ffd84d', '#8fc4ff'][Math.floor(rnd() * 3)];
+      for (let j = 0; j < 5; j++) {
+        const a = (j / 5) * Math.PI * 2;
+        ctx.moveTo(x + Math.cos(a) * 4 + 3.4, y + Math.sin(a) * 4);
+        ctx.arc(x + Math.cos(a) * 4, y + Math.sin(a) * 4, 3.4, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    } else {
+      // 돌멩이
+      ctx.ellipse(x, y, 7 + rnd() * 5, 5, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#c9c2b6';
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+  // 가장자리 나무 줄
+  const greens = tint === 2 ? ['#d98a6a', '#c9755c', '#e5a07c'] : ['#7fbf6a', '#6aad58', '#94cf7e'];
+  const tree = (x: number, y: number) => {
+    ctx.beginPath();
+    ctx.arc(x, y, 17 + rnd() * 6, 0, Math.PI * 2);
+    ctx.fillStyle = greens[Math.floor(rnd() * 3)];
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x - 5, y - 5, 6, Math.PI, Math.PI * 1.6);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+    ctx.stroke();
+  };
+  for (let x = 0; x <= w; x += 27) {
+    tree(x, -6 + rnd() * 5);
+    tree(x, h + 6 - rnd() * 5);
+  }
+  for (let y = 0; y <= h; y += 27) {
+    tree(-6 + rnd() * 5, y);
+    tree(w + 6 - rnd() * 5, y);
+  }
+  paperCache.set(key, c);
+  return c;
+}
+
 // ---------- 캔버스 UI ----------
 // 카툰 카드: 하얀 종이 + 두꺼운 잉크 테두리 + 딱 떨어지는 그림자
 export function card(ctx: Ctx, x: number, y: number, w: number, h: number, fill = '#fffdf7', r = 10, lw = 2.5) {

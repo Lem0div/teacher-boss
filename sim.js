@@ -206,8 +206,8 @@ function goalOf(party, p, bot) {
     let best = null;
     for (const q of party.walls) {
       const a = Math.atan2(q.y - gaze.y, q.x - gaze.x);
-      const x = clamp(q.x + Math.cos(a) * 68, 14, C.W - 14);
-      const y = clamp(q.y + Math.sin(a) * 60, 14, C.H - 14);
+      const x = clamp(q.x + Math.cos(a) * 95, 14, C.W - 14);
+      const y = clamp(q.y + Math.sin(a) * 78, 14, C.H - 14);
       const d = Math.hypot(x - p.x, y - p.y);
       if (!best || d < best.d) best = { x, y, d, w: 3, tight: 10 };
     }
@@ -239,16 +239,16 @@ function prefer(party, p, d, goal) {
   } else if (goal) {
     const dd = Math.hypot(goal.x - q.x, goal.y - q.y);
     s += Math.max(0, dd - goal.tight) * goal.w;
-    for (const o of goal.avoid || []) if (G.segDist(o.x, o.y, p.x, p.y, q.x, q.y) < 38) s += 200;
+    for (const o of goal.avoid || []) if (G.segDist(o.x, o.y, p.x, p.y, q.x, q.y) < 48) s += 200;
     return s;
   }
-  s += Math.abs(q.y - (C.H - 140)) * 0.2; // 아래쪽에 머물기
+  s += Math.abs(q.y - (C.H - 210)) * 0.14; // 아래쪽에 머물기
   if (b) {
     const db = Math.hypot(q.x - b.x, q.y - b.y);
-    s += db < 170 ? (170 - db) * 1.2 : 0; // 보스와 거리 두기
+    s += db < 260 ? (260 - db) * 1.2 : 0; // 보스와 거리 두기
     const num = party.minions.find((m) => m.kind === 3);
-    if (num && p.job.basic.range) return s + Math.abs(q.y - 420) + Math.abs(q.x - 400) * 0.3;
-    const far = p.job.basic.range ? db - p.job.basic.range + 10 : 0; // 중거리 직업은 사거리 안으로
+    if (num && p.job.basic.range) return s + Math.abs(q.y - 620) + Math.abs(q.x - 600) * 0.3;
+    const far = p.job.basic.range ? db - p.job.basic.range - C.BOSS_R + 20 : 0; // 중거리 직업은 사거리 안으로
     if (far > 0) s += far * 1.5;
     s += Math.abs(q.x - b.x) * 0.04;
   }
@@ -298,7 +298,7 @@ function botAct(party, p, bot, now) {
   // 일부 탄만 보고, 위치는 조금 틀리게
   const seen = [];
   for (const bl of party.bullets) {
-    if (Math.hypot(bl.x - p.x, bl.y - p.y) > 260) continue;
+    if (Math.hypot(bl.x - p.x, bl.y - p.y) > 330) continue;
     if (Math.random() > lv.see) continue;
     seen.push({
       x: bl.x + (Math.random() - 0.5) * 2 * lv.noise,
@@ -310,9 +310,9 @@ function botAct(party, p, bot, now) {
     });
   }
 
-  for (const q of party.gifts) if (Math.hypot(q.x - p.x, q.y - p.y) < 260 && Math.random() < lv.see) seen.push({ x: q.x, y: q.y, vx: q.vx, vy: q.vy, r: q.r, dmg: 0.5 });
+  for (const q of party.gifts) if (Math.hypot(q.x - p.x, q.y - p.y) < 330 && Math.random() < lv.see) seen.push({ x: q.x, y: q.y, vx: q.vx, vy: q.vy, r: q.r, dmg: 0.5 });
   for (const m of party.minions) {
-    if (Math.hypot(m.x - p.x, m.y - p.y) > 260 || Math.random() > lv.see) continue;
+    if (Math.hypot(m.x - p.x, m.y - p.y) > 330 || Math.random() > lv.see) continue;
     seen.push({ x: m.x, y: m.y, vx: m.vx, vy: m.vy, r: m.r, dmg: m.dmg });
   }
   // 가까이 붙은 부하부터 처리

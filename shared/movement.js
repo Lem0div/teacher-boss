@@ -1,24 +1,25 @@
 // 이동 / 대시 계산. 서버(game.js)와 클라이언트(전투 화면 예측 이동)가 같은 파일을 사용한다.
 // 시간은 dt(초) 기준으로만 계산해서 서버 틱(30Hz)과 화면 프레임(60Hz)에서 같은 결과가 나온다.
 
-const W = 800;
-const H = 600;
+// 맵 크기. 화면(800x600)보다 넓어서 카메라가 따라다닌다
+const W = 1200;
+const H = 900;
 const PLAYER_R = 10;
 
-const BASE_SPEED = 220; // 최고 속도 (직업 이동 배율이 곱해짐)
+const BASE_SPEED = 275; // 최고 속도 (직업 이동 배율이 곱해짐)
 const ACCEL_TIME = 0.35; // 최고 속도까지 걸리는 시간(초)
 // 1차원 3차 베지어 (시작 0.3 → 0.3 → 1 → 1): 처음 느리게, 중간에 빨라지고, 끝에서 최고속도에 붙는다
 const BEZ = [0.3, 0.3, 1, 1];
 
-const DASH_DIST = 180; // 짧고
+const DASH_DIST = 225; // 짧고
 const DASH_TIME = 0.12; // 순식간에
 const DASH_SPEED = DASH_DIST / DASH_TIME;
 const DASH_CD = 2000; // ms
 const DASH_INV = 650; // ms (대시 무적, 이동이 끝난 뒤에도 0.5초 넘게 유지. 피격 무적과 별도)
 
 // 중력 실험 (과학 선생님 특별 능력): 옆에서 본 화면. env = { floor }
-const GRAVITY = 1500;
-const JUMP = 570;
+const GRAVITY = 1700;
+const JUMP = 690;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 

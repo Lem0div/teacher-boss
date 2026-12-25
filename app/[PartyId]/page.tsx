@@ -20,6 +20,7 @@ import { BULLET_COLORS, ball, skillIcon,
   drawMinion,
   gauge,
   iconArt,
+  arena,
   paper,
   playerArt,
   spiky,
@@ -163,10 +164,15 @@ type Callout = { text: string; life: number };
 type Trail = { x: number; y: number; job: string; color: string; ang: number; life: number };
 type Ghost = { v: number; last: number; hold: number };
 
+// 화면(카메라) 크기와 맵 크기. 맵은 shared/movement.js 와 같다
 const W = 800;
 const H = 600;
+const MW = Movement.W;
+const MH = Movement.H;
+const BOSS_HIT_R = 75; // game.js 의 BOSS_R
+const BIG = BOSS_HIT_R / 40; // 선생님 그림 배율
+const PS = 0.95; // 플레이어 그림 배율 (작게)
 const PLAYER_R = 10;
-const ZOOM = 1.7;
 const BANNER_LIFE = 1.5;
 const RED = '#e8475f';
 const RANK_COLORS: Record<string, string> = { E: '#e8475f', D: '#ff9f1c', C: '#e0b400', B: '#3dbf6e', A: '#4c9bff' };
@@ -237,7 +243,7 @@ export default function PartyPage() {
     const dashCd = () => configRef.current?.DASH_CD ?? Movement.DASH_CD;
 
     // ---------- 클라이언트 상태 ----------
-    const local = { x: W / 2, y: H - 130, moveT: 0, dashLeft: 0, dashDx: 0, dashDy: 0, vy: 0, init: false, dashCdAt: 0 };
+    const local = { x: MW / 2, y: MH - 200, moveT: 0, dashLeft: 0, dashDx: 0, dashDy: 0, vy: 0, init: false, dashCdAt: 0 };
     // 서버 위치는 왕복 지연(RTT)만큼 늦게 도착한다. 그래서 "지금 내 위치"가 아니라
     // "RTT 전의 내 위치"와 비교해야 대시처럼 빠르게 움직일 때 뒤로 끌려가지 않는다.
     const hist: { t: number; x: number; y: number }[] = [];
@@ -247,7 +253,7 @@ export default function PartyPage() {
     let newSnap = false;
     const rp = new Map<string, { x: number; y: number }>();
     const anim = new Map<string, { moving: number; lx: number; ly: number }>();
-    const rboss = { x: W / 2, y: 110, init: false };
+    const rboss = { x: MW / 2, y: 200, init: false };
     const rmin = new Map<number, { x: number; y: number }>();
     const ringV = new Map<number, { r: number; at: number; v: number }>();
     const ghosts = new Map<string, Ghost>();
@@ -386,7 +392,6 @@ export default function PartyPage() {
     };
 
     // ---------- 내 총알 (즉시 표시) ----------
-    const BOSS_HIT_R = 40;
     const hitFx = (x: number, y: number, job: Job | undefined, boss: boolean) => {
       burst(x, y, boss ? 5 : 3, [job?.color || '#4cc9f0', '#ffffff'], 170, 3, 0.35);
       if (job?.id === 'notes') burst(x, y, 2, POSTIT, 120, 5, 0.5, 300);
@@ -452,7 +457,7 @@ export default function PartyPage() {
             return false;
           }
         }
-        return s.x > -30 && s.x < W + 30 && s.y > -30 && s.y < H + 30;
+        return s.x > -30 && s.x < MW + 30 && s.y > -30 && s.y < MH + 30;
       });
     };
 
@@ -652,16 +657,16 @@ export default function PartyPage() {
           const y = n(3);
           const c = BULLET_COLORS[n(4)] || RED;
           if (type === 'rain') {
-            for (let i = 0; i < 7; i++) burst(((i + 0.5) / 7) * W, 6, 4, [c, INK], 170, 6, 0.6, 420);
+            for (let i = 0; i < 7; i++) burst(((i + 0.5) / 7) * MW, 6, 4, [c, INK], 170, 6, 0.6, 420);
             sfx('warn', 1.3);
           } else if (type === 'side') {
-            const x0 = n(5) > 0 ? 8 : W - 8;
-            for (let i = 0; i < 7; i++) burst(x0, 160 + i * 60, 4, [c, '#ffffff'], 220, 5, 0.45);
+            const x0 = n(5) > 0 ? 8 : MW - 8;
+            for (let i = 0; i < 7; i++) burst(x0, 140 + i * 110, 4, [c, '#ffffff'], 220, 5, 0.45);
             sfx('warn', 1.1);
           } else {
             const a = n(5);
-            ring(x, y, 34, c, 0.35, 1.6, 6);
-            burst(x + Math.cos(a) * 44, y + Math.sin(a) * 44, 14, [c, '#ffffff', '#ffd84d'], 260, 6, 0.4);
+            ring(x, y, 70, c, 0.35, 1.6, 6);
+            burst(x + Math.cos(a) * 80, y + Math.sin(a) * 80, 14, [c, '#ffffff', '#ffd84d'], 260, 6, 0.4);
             fx.bossHit = Math.max(fx.bossHit, 0.7);
             sfx('pop', 0.6);
           }
@@ -885,13 +890,18 @@ export default function PartyPage() {
       mouse.x = ((e.clientX - r.left) / r.width) * W;
       mouse.y = ((e.clientY - r.top) / r.height) * H;
     };
-    const aimAngle = () => Math.atan2(mouse.y - local.y, mouse.x - local.x);
+    // 카메라: 내 캐릭터(또는 관전 중인 친구)를 가운데에 두고, 맵 밖은 보이지 않게
+    const cam = { x: MW / 2, y: MH - H / 2, z: 1, init: false };
+    const aimAngle = () => Math.atan2((mouse.y - H / 2) / cam.z + cam.y - local.y, (mouse.x - W / 2) / cam.z + cam.x - local.x);
+    // 문제를 읽거나 맵 전체를 써야 하는 순간에는 카메라가 뒤로 물러나 다 보여준다
+    const wideView = (s: PartyState) =>
+      (!!s.show && s.show.k !== 'type') || s.hazards.some((h) => (h.k === 'tiles' && h.rem > 0) || h.k === 'graph' || h.k === 'wave' || h.k === 'gaze');
     const meNow = () => stateRef.current?.players.find((p) => p.id === socket.id);
 
     const cycleSpec = (dir: number) => {
       const s = stateRef.current;
       if (!s) return;
-      const t = s.players.filter((p) => p.state !== 'out');
+      const t = s.players.filter((p) => p.state !== 'out' && p.id !== socket.id);
       if (!t.length) return;
       const i = t.findIndex((p) => p.id === specIdRef.current);
       specIdRef.current = t[(i + dir + t.length) % t.length].id;
@@ -928,6 +938,11 @@ export default function PartyPage() {
           if (!e.repeat) cycleSpec(1);
           return;
         }
+      }
+
+      if (me?.state === 'respawning' && !e.repeat) {
+        if (code === 'ArrowLeft') cycleSpec(-1);
+        if (code === 'ArrowRight') cycleSpec(1);
       }
 
       // Spelling Bee: 이동·스킬 키 대신 글자를 친다
@@ -975,7 +990,7 @@ export default function PartyPage() {
             if (type === 'spread') fireLocal(job, spec, ang, 4);
             else if (type === 'breaker') fireLocal(job, spec, ang, 1);
             else if (type === 'big') fireLocal(job, spec, ang, 2);
-            else if (type === 'laser') fx.lasers.push({ x: local.x, y: local.y, ang, len: 1000, color: job.color, life: 0.32, w: 22 });
+            else if (type === 'laser') fx.lasers.push({ x: local.x, y: local.y, ang, len: 1600, color: job.color, life: 0.32, w: 22 });
             else if (type === 'barrier') ring(local.x, local.y, spec.radius || 100, '#b388ff', 0.45, 0.25, 5);
           }
           sfx(type === 'laser' ? 'laser' : 'skill');
@@ -1013,7 +1028,7 @@ export default function PartyPage() {
       if (e.button !== 0) return;
       toCanvas(e);
       const me = meNow();
-      if (me && me.state === 'out') cycleSpec(1);
+      if (me && (me.state === 'out' || me.state === 'respawning')) cycleSpec(1);
     };
     const mm = (e: MouseEvent) => toCanvas(e);
     const mEnter = () => {
@@ -1280,7 +1295,7 @@ export default function PartyPage() {
             const w = h.w ?? 20;
             for (let k = 0; k < n; k++) {
               const ang = (h.a ?? 0) + (k / n) * Math.PI * 2;
-              bandPath(ctx, x, y, x + Math.cos(ang) * 1000, y + Math.sin(ang) * 1000, w);
+              bandPath(ctx, x, y, x + Math.cos(ang) * 1600, y + Math.sin(ang) * 1600, w);
               ctx.fillStyle = `rgba(155,107,255,${0.08 + prog * 0.16})`;
               ctx.fill();
               ctx.lineWidth = 2;
@@ -1294,11 +1309,11 @@ export default function PartyPage() {
             ctx.lineWidth = 4;
             ctx.strokeStyle = '#9b6bff';
             ctx.beginPath();
-            ctx.arc(x, y, 70, -Math.PI / 2, -Math.PI / 2 + dir * 1.6, dir < 0);
+            ctx.arc(x, y, 110, -Math.PI / 2, -Math.PI / 2 + dir * 1.6, dir < 0);
             ctx.stroke();
             const ea = -Math.PI / 2 + dir * 1.6;
-            const ex = x + Math.cos(ea) * 70;
-            const ey = y + Math.sin(ea) * 70;
+            const ex = x + Math.cos(ea) * 110;
+            const ey = y + Math.sin(ea) * 110;
             ctx.beginPath();
             ctx.moveTo(ex + Math.cos(ea) * 9, ey + Math.sin(ea) * 9);
             ctx.lineTo(ex - Math.cos(ea) * 9, ey - Math.sin(ea) * 9);
@@ -1310,7 +1325,7 @@ export default function PartyPage() {
           }
           case 'ring':
             if (h.rem > 0) {
-              const pr = 46 + prog * 20;
+              const pr = 85 + prog * 30;
               circlePath(ctx, x, y, pr);
               ctx.fillStyle = 'rgba(255,159,28,0.12)';
               ctx.fill();
@@ -1381,7 +1396,7 @@ export default function PartyPage() {
               const base = (h.a ?? 0) + (h.rot ?? 0) * eb;
               for (let k = 0; k < n; k++) {
                 const ang = base + (k / n) * Math.PI * 2;
-                beam(ctx, x, y, x + Math.cos(ang) * 1000, y + Math.sin(ang) * 1000, h.w ?? 20, '#b388ff', t);
+                beam(ctx, x, y, x + Math.cos(ang) * 1600, y + Math.sin(ang) * 1600, h.w ?? 20, '#b388ff', t);
               }
             }
             break;
@@ -1444,7 +1459,7 @@ export default function PartyPage() {
       [[572, 440], [620, 402], [662, 410], [688, 392], [742, 455], [728, 510], [680, 528], [630, 505], [582, 512]],
     ];
     const landPath = (ctx: Ctx, i: number) => {
-      const p = LAND[i];
+      const p = LAND[i].map(([x, y]) => [x * 1.5, y * 1.5]);
       ctx.beginPath();
       for (let k = 0; k <= p.length; k++) {
         const a = p[k % p.length];
@@ -1459,6 +1474,12 @@ export default function PartyPage() {
 
     // 수학: y = ax 그래프. 쉬지 않고 도는 직선 + 도는 방향 화살표
     // a 가 계속 바뀌므로 기울기는 0.1 단위로. 거의 세로일 때는 아주 큰 값이라 ±로 표시
+    const big = (...a: Parameters<typeof txt>) => {
+      // 카메라가 물러난 만큼 글씨를 키움
+      a[4] *= 1.5;
+      if (a[9]) a[9] *= 1.5;
+      txt(...a);
+    };
     const eq = (ang: number) => {
       const v = Math.round(Math.tan(ang) * 10) / 10;
       return Math.abs(v) > 20 ? 'y = (아주 큰 수)x' : `y = ${v.toFixed(1)}x`;
@@ -1469,37 +1490,37 @@ export default function PartyPage() {
       const live = h.rem <= 0;
       const prog = clampN(1 - h.rem / h.tot, 0, 1);
       ctx.fillStyle = 'rgba(76,155,255,0.07)';
-      ctx.fillRect(0, 0, W, H);
+      ctx.fillRect(0, 0, MW, MH);
       ctx.lineWidth = 1;
       ctx.strokeStyle = 'rgba(76,155,255,0.35)';
       ctx.beginPath();
-      for (let x = 0; x <= W; x += 50) {
+      for (let x = 0; x <= MW; x += 50) {
         ctx.moveTo(x, 0);
-        ctx.lineTo(x, H);
+        ctx.lineTo(x, MH);
       }
-      for (let y = 0; y <= H; y += 50) {
+      for (let y = 0; y <= MH; y += 50) {
         ctx.moveTo(0, y);
-        ctx.lineTo(W, y);
+        ctx.lineTo(MW, y);
       }
       ctx.stroke();
       ctx.lineWidth = 3;
       ctx.strokeStyle = INK;
       ctx.beginPath();
-      ctx.moveTo(0, H / 2);
-      ctx.lineTo(W, H / 2);
-      ctx.moveTo(W / 2, 0);
-      ctx.lineTo(W / 2, H);
+      ctx.moveTo(0, MH / 2);
+      ctx.lineTo(MW, MH / 2);
+      ctx.moveTo(MW / 2, 0);
+      ctx.lineTo(MW / 2, MH);
       ctx.stroke();
-      txt(ctx, 'x', W - 16, H / 2 - 12, 22, INK, 'center', '#fff', 'title', 5);
-      txt(ctx, 'y', W / 2 + 18, 142, 22, INK, 'center', '#fff', 'title', 5);
-      txt(ctx, 'O', W / 2 - 16, H / 2 + 24, 18, INK, 'center', '#fff', 'title', 4);
+      big(ctx, 'x', MW - 16, MH / 2 - 12, 22, INK, 'center', '#fff', 'title', 5);
+      big(ctx, 'y', MW / 2 + 26, 190, 22, INK, 'center', '#fff', 'title', 5);
+      big(ctx, 'O', MW / 2 - 16, MH / 2 + 24, 18, INK, 'center', '#fff', 'title', 4);
       // 스냅샷 사이에도 부드럽게 돌도록 각도를 이어서 계산
       const ang = (h.a ?? 0) + (live ? (h.rot ?? 0) * Math.min(0.15, (performance.now() - stateAt) / 1000) : 0);
       const lines = h.n === 2 ? [ang, ang + Math.PI / 2] : [ang];
       const along = (ang: number, w: number) => {
-        const dx = Math.cos(ang) * 520;
-        const dy = -Math.sin(ang) * 520;
-        bandPath(ctx, W / 2 - dx, H / 2 - dy, W / 2 + dx, H / 2 + dy, w);
+        const dx = Math.cos(ang) * 800;
+        const dy = -Math.sin(ang) * 800;
+        bandPath(ctx, MW / 2 - dx, MH / 2 - dy, MW / 2 + dx, MH / 2 + dy, w);
       };
       for (const g of lines) {
         along(g, h.w ?? 20);
@@ -1531,10 +1552,10 @@ export default function PartyPage() {
         ctx.lineCap = 'round';
         ctx.strokeStyle = '#4c9bff';
         ctx.beginPath();
-        ctx.arc(W / 2, H / 2, 190, st, en, dir < 0);
+        ctx.arc(MW / 2, MH / 2, 285, st, en, dir < 0);
         ctx.stroke();
-        const ex = W / 2 + Math.cos(en) * 190;
-        const ey = H / 2 + Math.sin(en) * 190;
+        const ex = MW / 2 + Math.cos(en) * 285;
+        const ey = MH / 2 + Math.sin(en) * 285;
         const tx = en + (dir * Math.PI) / 2;
         ctx.beginPath();
         ctx.moveTo(ex - Math.cos(tx - 0.6) * 16, ey - Math.sin(tx - 0.6) * 16);
@@ -1609,8 +1630,8 @@ export default function PartyPage() {
       if (!q || !q.sf || !q.c || !q.n) return;
       const prog = clampN(1 - q.rem / q.tot, 0, 1);
       const shown = prog >= (q.rv || 0);
-      const cw = W / q.c;
-      const ch = H / q.n;
+      const cw = MW / q.c;
+      const ch = MH / q.n;
       const main = TILE_COLOR[q.st || ''] || RED;
       ctx.save();
       for (let i = 0; i < q.c * q.n; i++) {
@@ -1629,7 +1650,7 @@ export default function PartyPage() {
           ctx.lineWidth = 2;
           ctx.strokeStyle = 'rgba(232,71,95,0.55)';
           ctx.strokeRect(x + 4, y + 4, cw - 8, ch - 8);
-          txt(ctx, (ok ? q.lb?.[0] : q.lb?.[1]) || '', mx, my + 10, 28, lc, 'center', '#fff', 'title', 5);
+          big(ctx, (ok ? q.lb?.[0] : q.lb?.[1]) || '', mx, my + 10, 28, lc, 'center', '#fff', 'title', 5);
         } else if (q.st === 'map') {
           ctx.lineWidth = 2;
           ctx.strokeStyle = 'rgba(43,34,51,0.25)';
@@ -1642,21 +1663,21 @@ export default function PartyPage() {
           ctx.lineWidth = 3;
           ctx.strokeStyle = INK;
           ctx.stroke();
-          txt(ctx, q.lb?.[i] || '', mx, my + 14, 25, lc, 'center', '#fff', 'title', 5);
+          big(ctx, q.lb?.[i] || '', mx, my + 14, 25, lc, 'center', '#fff', 'title', 5);
         } else if (q.st === 'compass') {
           ctx.lineWidth = 2;
           ctx.strokeStyle = 'rgba(43,34,51,0.3)';
           ctx.strokeRect(x, y, cw, ch);
           // 이름은 북쪽만 알려주고, 나머지는 정답이 보일 때 같이
-          if (i === 1 || (shown && i !== 4)) txt(ctx, q.lb?.[i] || '', mx, my + (i < 3 ? 34 : 14), 34, lc, 'center', '#fff', 'title', 6);
+          if (i === 1 || (shown && i !== 4)) big(ctx, q.lb?.[i] || '', mx, my + (i < 3 ? 34 : 14), 34, lc, 'center', '#fff', 'title', 6);
         } else if (q.st === 'english') {
           ctx.lineWidth = 3;
           ctx.strokeStyle = 'rgba(43,34,51,0.35)';
           dashed(ctx, true, 0, 10);
           ctx.strokeRect(x, y, cw, ch);
           dashed(ctx, false);
-          txt(ctx, 'ABCD'[i], mx, 290, 74, lc, 'center', '#fff', 'title', 9);
-          txt(ctx, q.lb?.[i] || '', mx, 340, 28, lc, 'center', '#fff', 'title', 5);
+          big(ctx, 'ABCD'[i], mx, 435, 74, lc, 'center', '#fff', 'title', 9);
+          big(ctx, q.lb?.[i] || '', mx, 510, 28, lc, 'center', '#fff', 'title', 5);
         } else if (q.st === 'science' && !ok) {
           // 터질 칸은 부글부글
           for (let k = 0; k < 5; k++) {
@@ -1677,9 +1698,9 @@ export default function PartyPage() {
       }
       if (q.st === 'compass') {
         // 가운데 나침반
-        const cx = W / 2;
-        const cy = H / 2;
-        circlePath(ctx, cx, cy, 62);
+        const cx = MW / 2;
+        const cy = MH / 2;
+        circlePath(ctx, cx, cy, 93);
         ctx.fillStyle = 'rgba(255,253,247,0.9)';
         ctx.fill();
         ctx.lineWidth = 4;
@@ -1687,9 +1708,9 @@ export default function PartyPage() {
         ctx.stroke();
         for (const [dir, c] of [[-1, RED], [1, '#4c9bff']] as const) {
           ctx.beginPath();
-          ctx.moveTo(cx, cy + dir * 50);
-          ctx.lineTo(cx - 13, cy);
-          ctx.lineTo(cx + 13, cy);
+          ctx.moveTo(cx, cy + dir * 75);
+          ctx.lineTo(cx - 20, cy);
+          ctx.lineTo(cx + 20, cy);
           ctx.closePath();
           ctx.fillStyle = c;
           ctx.fill();
@@ -1702,24 +1723,24 @@ export default function PartyPage() {
         ctx.lineWidth = 4;
         ctx.strokeStyle = INK;
         ctx.beginPath();
-        ctx.moveTo(0, H / 2);
-        ctx.lineTo(W, H / 2);
-        ctx.moveTo(W / 2, 0);
-        ctx.lineTo(W / 2, H);
+        ctx.moveTo(0, MH / 2);
+        ctx.lineTo(MW, MH / 2);
+        ctx.moveTo(MW / 2, 0);
+        ctx.lineTo(MW / 2, MH);
         for (let i = 1; i < 16; i++) {
-          ctx.moveTo(i * 50, H / 2 - 6);
-          ctx.lineTo(i * 50, H / 2 + 6);
+          ctx.moveTo(i * 75, MH / 2 - 6);
+          ctx.lineTo(i * 75, MH / 2 + 6);
           if (i < 12) {
-            ctx.moveTo(W / 2 - 6, i * 50);
-            ctx.lineTo(W / 2 + 6, i * 50);
+            ctx.moveTo(MW / 2 - 6, i * 75);
+            ctx.lineTo(MW / 2 + 6, i * 75);
           }
         }
         ctx.stroke();
-        txt(ctx, 'x', W - 16, H / 2 - 12, 24, main, 'center', '#fff', 'title', 5);
-        txt(ctx, 'y', W / 2 + 18, 92, 24, main, 'center', '#fff', 'title', 5);
-        txt(ctx, 'O', W / 2 - 16, H / 2 + 24, 18, INK, 'center', '#fff', 'title', 4);
+        big(ctx, 'x', MW - 16, MH / 2 - 12, 24, main, 'center', '#fff', 'title', 5);
+        big(ctx, 'y', MW / 2 + 26, 190, 24, main, 'center', '#fff', 'title', 5);
+        big(ctx, 'O', MW / 2 - 16, MH / 2 + 24, 18, INK, 'center', '#fff', 'title', 4);
         ['제2사분면', '제1사분면', '제3사분면', '제4사분면'].forEach((n, i) =>
-          txt(ctx, n, W * (i % 2 ? 0.75 : 0.25), H * (i > 1 ? 0.7 : 0.4), 22, 'rgba(43,34,51,0.5)', 'center', '#fff', 'title', 4)
+          big(ctx, n, MW * (i % 2 ? 0.75 : 0.25), MH * (i > 1 ? 0.7 : 0.4), 22, 'rgba(43,34,51,0.5)', 'center', '#fff', 'title', 4)
         );
       }
       ctx.restore();
@@ -1738,7 +1759,7 @@ export default function PartyPage() {
         if (a < lo[0]) lo = [a, cx, cy];
         if (a > hi[0]) hi = [a, cx, cy];
       }
-      const far = 1600;
+      const far = 2400;
       ctx.beginPath();
       ctx.moveTo(lo[1], lo[2]);
       ctx.lineTo(ox + Math.cos(mid + lo[0]) * far, oy + Math.sin(mid + lo[0]) * far);
@@ -1752,7 +1773,7 @@ export default function PartyPage() {
       if (h) {
         const prog = clampN(1 - h.rem / h.tot, 0, 1);
         ctx.fillStyle = `rgba(232,71,95,${0.06 + prog * 0.2})`;
-        ctx.fillRect(0, 0, W, H);
+        ctx.fillRect(0, 0, MW, MH);
         // 기말고사는 절반쯤 지나면 그림자 표시가 사라짐 → 외워두기
         const a = s.diff === 'final' ? clampN(1.6 - prog * 2.6, 0, 1) : 1;
         if (a > 0) {
@@ -1773,7 +1794,7 @@ export default function PartyPage() {
         }
         ctx.globalAlpha = (gazeFx.life / 0.4) * 0.6;
         ctx.fillStyle = '#ffd84d';
-        ctx.fillRect(0, 0, W, H);
+        ctx.fillRect(0, 0, MW, MH);
         for (const q of gazeFx.walls) {
           shadowPath(ctx, gazeFx.x, gazeFx.y, q);
           ctx.fillStyle = '#4a4358';
@@ -1875,6 +1896,108 @@ export default function PartyPage() {
       txt(ctx, String(Math.ceil(h.rem)), cx, 105, 19, '#fff', 'center');
     };
 
+    // ---------- 넓은 맵용 안내: 화면 밖 화살표, 미니맵, 딜량 ----------
+    const drawPointers = (ctx: Ctx, s: PartyState, posOf: (p: PPlayer) => { x: number; y: number }, t: number) => {
+      const point = (wx: number, wy: number, r: number, col: string, label: string) => {
+        const x = (wx - cam.x) * cam.z + W / 2;
+        const y = (wy - cam.y) * cam.z + H / 2;
+        // 위쪽은 체력바 뒤에 숨은 것도 '안 보임'으로 친다
+        if (x > -r * 0.4 && x < W + r * 0.4 && y > 70 - r * 0.5 && y < H + r * 0.4) return;
+        const px = clampN(x, 215, W - 215);
+        const py = clampN(y, 150, H - 130);
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(Math.atan2(y - py, x - px));
+        ctx.translate(Math.sin(t * 7) * 4, 0);
+        ctx.beginPath();
+        ctx.moveTo(20, 0);
+        ctx.lineTo(-10, -14);
+        ctx.lineTo(-3, 0);
+        ctx.lineTo(-10, 14);
+        ctx.closePath();
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+        ctx.restore();
+        txt(ctx, label, px, py + 32, 14, INK, 'center', '#fff', 'title', 5);
+      };
+      if (s.boss) point(rboss.x, rboss.y, BOSS_HIT_R, RED, '선생님');
+      for (const m of s.minions || []) if (m[3] === 2) point(m[0], m[1], m[2], '#ff9f1c', '부숴!');
+      for (const [x, y, on] of s.seal?.pads || []) if (!on) point(x, y, 40, '#4c9bff', s.seal?.r ? '모여!' : '발판');
+      for (const h of s.hazards) if (h.k === 'share' && h.rem > 0) point(h.x ?? 0, h.y ?? 0, h.r ?? 60, '#ffd84d', '같이 맞기');
+      for (const p of s.players) if (p.id !== socket.id && p.state === 'down') point(posOf(p).x, posOf(p).y, 20, '#3dbf6e', `${p.name} 도와줘!`);
+    };
+    const drawMinimap = (ctx: Ctx, s: PartyState, posOf: (p: PPlayer) => { x: number; y: number }) => {
+      const w = 144;
+      const k = w / MW;
+      const h = MH * k;
+      const x0 = W - w - 10;
+      const y0 = H - h - 10;
+      card(ctx, x0 - 3, y0 - 3, w + 6, h + 6, '#eef6dc', 8, 2);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x0, y0, w, h);
+      ctx.clip();
+      ctx.translate(x0, y0);
+      ctx.scale(k, k);
+      const dot = (x: number, y: number, r: number, c: string) => {
+        circlePath(ctx, x, y, r);
+        ctx.fillStyle = c;
+        ctx.fill();
+        ctx.lineWidth = 10;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+      };
+      for (const z of s.hazards)
+        if ((z.k === 'circle' || z.k === 'land' || z.k === 'pool') && z.r) {
+          circlePath(ctx, z.x ?? 0, z.y ?? 0, z.r);
+          ctx.fillStyle = 'rgba(232,71,95,0.35)';
+          ctx.fill();
+        }
+      ctx.fillStyle = '#c98d4f';
+      for (const [, x, y, ww, hh] of s.walls || []) ctx.fillRect(x - ww / 2, y - hh / 2, ww, hh);
+      for (const [x, y, on] of s.seal?.pads || []) dot(x, y, 45, on ? '#3dbf6e' : '#8cc4ff');
+      for (const m of s.minions || []) dot(m[0], m[1], m[3] === 2 ? 45 : 22, '#ff9f1c');
+      if (s.boss) dot(rboss.x, rboss.y, BOSS_HIT_R, RED);
+      for (const p of s.players) {
+        if (p.state !== 'alive' && p.state !== 'down') continue;
+        const q = posOf(p);
+        dot(q.x, q.y, p.id === socket.id ? 34 : 26, p.color);
+      }
+      ctx.lineWidth = 10;
+      ctx.strokeStyle = 'rgba(43,34,51,0.55)';
+      ctx.strokeRect(cam.x - W / 2 / cam.z, cam.y - H / 2 / cam.z, W / cam.z, H / cam.z);
+      ctx.restore();
+    };
+    const drawDamage = (ctx: Ctx, s: PartyState, y0: number) => {
+      const list = [...s.players].sort((a, b) => b.dealt - a.dealt);
+      const sum = Math.max(1, list.reduce((n, p) => n + p.dealt, 0));
+      const top = Math.max(1, list[0]?.dealt ?? 1);
+      card(ctx, 622, y0, 170, 28 + list.length * 27, '#fffdf7', 10, 2);
+      txt(ctx, '딜량', 632, y0 + 19, 14, INK, 'left');
+      txt(ctx, `초당 ${(sum > 1 ? sum / Math.max(1, s.time) : 0).toFixed(1)}`, 782, y0 + 19, 12, 'rgba(43,34,51,0.6)', 'right');
+      list.forEach((p, i) => {
+        const y = y0 + 27 + i * 27;
+        ctx.beginPath();
+        ctx.roundRect(630, y, 154, 21, 6);
+        ctx.fillStyle = '#eee6d6';
+        ctx.fill();
+        if (p.dealt > 0) {
+          ctx.beginPath();
+          ctx.roundRect(630, y, Math.max(12, (154 * p.dealt) / top), 21, 6);
+          ctx.globalAlpha = 0.55;
+          ctx.fillStyle = p.color;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+        const name = [...p.name].length > 5 ? `${[...p.name].slice(0, 5).join('')}…` : p.name;
+        txt(ctx, `${i + 1}. ${name}`, 636, y + 15, 12, p.id === socket.id ? RED : INK, 'left');
+        txt(ctx, list.length > 1 ? `${p.dealt.toLocaleString()} (${Math.round((p.dealt / sum) * 100)}%)` : p.dealt.toLocaleString(), 780, y + 15, 12, INK, 'right');
+      });
+    };
+
     // 사회 전용: 화면을 가로지르는 파도 (섬이 있는 줄만 안전)
     const drawWaves = (ctx: Ctx, s: PartyState, t: number, eb: number) => {
       for (const h of s.hazards) {
@@ -1883,20 +2006,20 @@ export default function PartyPage() {
         const come = h.rem > 0;
         // 안전한 줄
         ctx.fillStyle = 'rgba(61,191,110,0.2)';
-        ctx.fillRect(0, y - r, W, r * 2);
+        ctx.fillRect(0, y - r, MW, r * 2);
         ctx.lineWidth = 3;
         ctx.strokeStyle = '#3dbf6e';
         dashed(ctx, true, t, 10);
         ctx.beginPath();
         ctx.moveTo(0, y - r);
-        ctx.lineTo(W, y - r);
+        ctx.lineTo(MW, y - r);
         ctx.moveTo(0, y + r);
-        ctx.lineTo(W, y + r);
+        ctx.lineTo(MW, y + r);
         ctx.stroke();
         dashed(ctx, false);
         if (come) {
           // 오는 방향 화살표
-          const ex = dir > 0 ? 34 : W - 34;
+          const ex = dir > 0 ? 34 : MW - 34;
           for (let k = 0; k < 3; k++) {
             const px = ex + dir * (k * 22 + Math.sin(t * 8) * 5);
             ctx.beginPath();
@@ -1933,7 +2056,7 @@ export default function PartyPage() {
           ctx.stroke();
         };
         wall(-6, y - r);
-        wall(y + r, H + 6);
+        wall(y + r, MH + 6);
       }
     };
 
@@ -2013,11 +2136,11 @@ export default function PartyPage() {
       if (!s.santa) return;
       const x = s.santa[0] + s.santa[2] * ahead;
       const y = s.santa[1];
-      const w = 200;
+      const w = 320;
       const h = (w * 320) / 620;
       // 땅에 비친 그림자를 멀리 떨어뜨려서 하늘에 떠 있는 느낌
       ctx.beginPath();
-      ctx.ellipse(x, y + 92, 70, 12, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, y + 145, 110, 18, 0, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(43,34,51,0.14)';
       ctx.fill();
       // 왼쪽으로 날아가므로 뒤집어 그린다. 말풍선 그림은 글자가 뒤집히지 않게 따로 만든 왼쪽용
@@ -2030,13 +2153,13 @@ export default function PartyPage() {
       ctx.rotate(Math.sin(t * 4) * 0.05);
       ctx.drawImage(img, -w / 2, -h / 2, w, h);
       ctx.restore();
-      if (Math.random() < 0.5) burst(x + 80, y + 40, 1, ['#ffffff', '#ffd84d', '#bde6ff'], 60, 4, 0.7);
+      if (Math.random() < 0.5) burst(x + 130, y + 60, 1, ['#ffffff', '#ffd84d', '#bde6ff'], 60, 4, 0.7);
     };
     const drawGifts = (ctx: Ctx, s: PartyState, t: number, ahead: number) => {
       for (const [x, y, vx, vy, g, id] of s.gifts || []) {
         const img = santaArt.get(g === '-' ? 'proj_minus100' : `proj_card_${g}`);
         if (!img) continue;
-        const h = g === '-' ? 36 : 54;
+        const h = g === '-' ? 52 : 78;
         const w = (h * img.width) / img.height;
         ctx.save();
         ctx.translate(x + vx * ahead, y + vy * ahead);
@@ -2054,6 +2177,7 @@ export default function PartyPage() {
       const dir = Math.sign(v) || 1;
       ctx.save();
       ctx.translate(rboss.x, rboss.y);
+      ctx.scale(BIG, BIG);
       ctx.lineCap = 'round';
       // 탄이 나가는 방향과 같이 도는 바람개비 날개
       ctx.save();
@@ -2094,7 +2218,7 @@ export default function PartyPage() {
       ctx.restore();
       if (Math.random() < 0.5) {
         const a = Math.random() * Math.PI * 2;
-        burst(rboss.x + Math.cos(a) * 70, rboss.y + Math.sin(a) * 70, 1, [col, '#ffffff'], 140, 5, 0.4);
+        burst(rboss.x + Math.cos(a) * 70 * BIG, rboss.y + Math.sin(a) * 70 * BIG * BIG, 1, [col, '#ffffff'], 140, 5, 0.4);
       }
     };
 
@@ -2110,12 +2234,12 @@ export default function PartyPage() {
       const aiming = actType === 'charge' && stage === 'aim';
       const crouch = actType === 'jump' && stage === 'up' && b.air < 0.3;
       const x = rboss.x + (aiming ? Math.sin(t * 60) * 2.5 : 0) + (b.trans > 0 ? Math.sin(t * 70) * 2 : 0);
-      const feet = rboss.y + 46;
+      const feet = rboss.y + 46 * BIG;
 
       // 그림자
       const sh = 1 - b.air * 0.55;
       ctx.beginPath();
-      ctx.ellipse(rboss.x, feet, 46 * sh, 12 * sh, 0, 0, Math.PI * 2);
+      ctx.ellipse(rboss.x, feet, 46 * BIG * sh, 12 * BIG * sh, 0, 0, Math.PI * 2);
       ctx.fillStyle = `rgba(43,34,51,${0.2 - b.air * 0.08})`;
       ctx.fill();
 
@@ -2123,6 +2247,7 @@ export default function PartyPage() {
       if (b.trans > 0) {
         ctx.save();
         ctx.translate(rboss.x, rboss.y);
+        ctx.scale(BIG, BIG);
         ctx.rotate(t * 0.6);
         for (let i = 0; i < 18; i++) {
           ctx.rotate((Math.PI * 2) / 18);
@@ -2142,7 +2267,7 @@ export default function PartyPage() {
         drawSpin(ctx, b.spin, t, frozen ? 0 : spinAhead);
         // 몸통도 같이 팽이처럼 돈다
         const dir = Math.sign(b.spin[1]) || 1;
-        drawArt(ctx, bossArt(tc.id, tc.color, mood), rboss.x, rboss.y, BOSS_BOX.cx, BOSS_BOX.cy, { scale: 0.92 + Math.sin(t * 18) * 0.03, rot: frozen ? 0 : dir * t * (b.spin[4] ? 6 : 13), flash: fx.bossHit * 0.4, shadow: true });
+        drawArt(ctx, bossArt(tc.id, tc.color, mood), rboss.x, rboss.y, BOSS_BOX.cx, BOSS_BOX.cy, { scale: (0.92 + Math.sin(t * 18) * 0.03) * BIG, rot: frozen ? 0 : dir * t * (b.spin[4] ? 6 : 13), flash: fx.bossHit * 0.4, shadow: true });
       }
       const bob = running || b.air > 0 ? 0 : Math.sin(t * 3) * 3;
       const rot = running ? clampN(b.vx / 500, -0.28, 0.28) : Math.sin(t * 1.4) * 0.03;
@@ -2150,7 +2275,7 @@ export default function PartyPage() {
       const squash = crouch ? 1.15 : 1 + fx.bossHit * 0.06;
       if (!spinning)
         drawArt(ctx, bossArt(tc.id, tc.color, mood), x, feet - lift + bob, BOSS_BOX.cx, BOSS_BOX.h, {
-        scale: 0.92 * roar,
+        scale: 0.92 * BIG * roar,
         sx: squash,
         sy: 1 / squash,
         rot,
@@ -2159,23 +2284,23 @@ export default function PartyPage() {
       });
       if (running && Math.random() < 0.5) burst(rboss.x, feet, 1, ['#e8dcc4', '#c9b99a'], 80, 7, 0.4);
 
-      const headY = rboss.y - 50 - lift;
+      const headY = rboss.y - 50 * BIG - lift;
       // 기절: 머리 위로 빙빙 도는 별
       if (b.stun > 0) {
         for (let i = 0; i < 3; i++) {
           const a = t * 5 + (i * Math.PI * 2) / 3;
           ctx.save();
-          ctx.translate(rboss.x + Math.cos(a) * 36, headY - 4 + Math.sin(a) * 9);
+          ctx.translate(rboss.x + Math.cos(a) * 62, headY - 4 + Math.sin(a) * 15);
           ctx.rotate(t * 4);
-          drawArt(ctx, iconArt('star'), 0, 0, 12, 12, { scale: 0.7 });
+          drawArt(ctx, iconArt('star'), 0, 0, 12, 12, { scale: 1.2 });
           ctx.restore();
         }
       }
-      if (aiming) exclaim(ctx, rboss.x, headY - 18, 15, t);
+      if (aiming) exclaim(ctx, rboss.x, headY - 24, 24, t);
 
       // 방패 (봉인)
       if (b.shield) {
-        const pr = 66 + Math.sin(t * 4) * 2;
+        const pr = 66 * BIG + Math.sin(t * 4) * 3;
         circlePath(ctx, rboss.x, rboss.y - lift, pr);
         ctx.fillStyle = 'rgba(140,196,255,0.22)';
         ctx.fill();
@@ -2195,21 +2320,21 @@ export default function PartyPage() {
         ctx.lineWidth = 1.5;
         for (let i = -6; i <= 6; i++) {
           ctx.beginPath();
-          ctx.moveTo(rboss.x + i * 14 - 80, rboss.y - 80);
-          ctx.lineTo(rboss.x + i * 14 + 80, rboss.y + 80);
+          ctx.moveTo(rboss.x + i * 26 - 150, rboss.y - 150);
+          ctx.lineTo(rboss.x + i * 26 + 150, rboss.y + 150);
           ctx.stroke();
         }
         ctx.restore();
       }
       // 시간 정지: 얼음 막
       if (frozen) {
-        circlePath(ctx, rboss.x, rboss.y - lift, 60);
+        circlePath(ctx, rboss.x, rboss.y - lift, 60 * BIG);
         ctx.fillStyle = 'rgba(189,230,255,0.4)';
         ctx.fill();
         ctx.lineWidth = 3;
         ctx.strokeStyle = '#56c2f5';
         ctx.stroke();
-        drawArt(ctx, iconArt('timeStop'), rboss.x + 44, headY, 12, 12, { scale: 1 });
+        drawArt(ctx, iconArt('timeStop'), rboss.x + 80, headY, 12, 12, { scale: 1.6 });
       }
 
       // 말풍선: 기술 이름
@@ -2219,8 +2344,8 @@ export default function PartyPage() {
         const pop = co.life > 1.45 ? easeBack(clampN((1.6 - co.life) / 0.15, 0, 1)) : 1;
         ctx.save();
         ctx.globalAlpha = a;
-        const bx = clampN(rboss.x + 70, 90, W - 90);
-        const by = clampN(headY - 14, 40, H - 40);
+        const bx = clampN(rboss.x + 100, 100, MW - 100);
+        const by = clampN(headY + 10, 40, MH - 40);
         ctx.translate(bx, by);
         ctx.scale(pop, pop);
         ctx.font = `20px ${getComputedStyle(document.documentElement).getPropertyValue('--font-title')}`;
@@ -2448,7 +2573,11 @@ export default function PartyPage() {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.lineJoin = 'round';
         const tint = s?.boss ? Math.min(2, s.boss.phase) : 0;
-        ctx.drawImage(paper(W, H, tint), 0, 0);
+        if (!s) ctx.drawImage(paper(W, H, tint), 0, 0);
+        else {
+          ctx.fillStyle = '#8cc878';
+          ctx.fillRect(0, 0, W, H);
+        }
 
         if (s) {
           const nowMs = Date.now();
@@ -2506,7 +2635,7 @@ export default function PartyPage() {
                 const ex = myS.x - h.x;
                 const ey = myS.y - h.y;
                 const err = Math.hypot(ex, ey);
-                if (err > 220) {
+                if (err > 280) {
                   local.x += ex;
                   local.y += ey;
                   for (const e of hist) {
@@ -2526,8 +2655,8 @@ export default function PartyPage() {
               const cx = corr.x * a;
               const cy = corr.y * a;
               if (cx || cy) {
-                local.x = clampN(local.x + cx, PLAYER_R, W - PLAYER_R);
-                local.y = clampN(local.y + cy, PLAYER_R, H - PLAYER_R);
+                local.x = clampN(local.x + cx, PLAYER_R, MW - PLAYER_R);
+                local.y = clampN(local.y + cy, PLAYER_R, MH - PLAYER_R);
                 corr.x -= cx;
                 corr.y -= cy;
                 for (const e of hist) {
@@ -2630,10 +2759,10 @@ export default function PartyPage() {
           }
 
           // 관전 대상 + 카메라
-          const spectating = !!myS && myS.state === 'out' && playing;
+          const spectating = !!myS && (myS.state === 'out' || myS.state === 'respawning') && playing;
           let target: PPlayer | undefined;
           if (spectating) {
-            const tl = s.players.filter((p) => p.state !== 'out');
+            const tl = s.players.filter((p) => p.state !== 'out' && p.state !== 'respawning' && p.id !== socket.id);
             target = tl.find((p) => p.id === specIdRef.current) || tl.find((p) => p.state === 'alive') || tl[0];
             if (target) specIdRef.current = target.id;
           }
@@ -2641,13 +2770,24 @@ export default function PartyPage() {
           // ================= 월드 =================
           ctx.save();
           if (fx.shake > 0) ctx.translate((Math.random() - 0.5) * 2 * fx.shake, (Math.random() - 0.5) * 2 * fx.shake);
-          if (spectating && target) {
-            const tp = posOf(target);
-            const tx = clampN(tp.x, W / 2 / ZOOM, W - W / 2 / ZOOM);
-            const ty = clampN(tp.y, H / 2 / ZOOM, H - H / 2 / ZOOM);
+          {
+            const who = target || myS;
+            const at = who ? posOf(who) : { x: MW / 2, y: MH / 2 };
+            const wide = wideView(s);
+            const f = cam.init ? 1 - Math.exp(-dt * 5) : 1;
+            cam.z += ((wide ? W / MW : 1) - cam.z) * f;
+            const hw = W / 2 / cam.z;
+            const hh = H / 2 / cam.z;
+            const m = cam.init ? 1 - Math.exp(-dt * (spectating ? 7 : 14)) : 1;
+            cam.x = clampN(cam.x + (at.x - cam.x) * m, Math.min(hw, MW / 2), Math.max(MW - hw, MW / 2));
+            // 맵 끝에서는 점수판·스킬바에 가리지 않게 위아래로 조금 더 보여줌
+            const pad = wide ? 0 : 75;
+            cam.y = clampN(cam.y + (at.y - cam.y) * m, Math.min(hh - pad, MH / 2), Math.max(MH - hh + pad, MH / 2));
+            cam.init = true;
             ctx.translate(W / 2, H / 2);
-            ctx.scale(ZOOM, ZOOM);
-            ctx.translate(-tx, -ty);
+            ctx.scale(cam.z, cam.z);
+            ctx.translate(-cam.x, -cam.y);
+            ctx.drawImage(arena(MW, MH, tint), 0, 0);
           }
 
           const sinceState = Math.min(0.06, (performance.now() - stateAt) / 1000);
@@ -2680,7 +2820,7 @@ export default function PartyPage() {
           if (s.hazards.some((h) => h.k === 'mugung' && h.rem <= 0)) {
             ctx.lineWidth = 14;
             ctx.strokeStyle = RED;
-            ctx.strokeRect(0, 0, W, H);
+            ctx.strokeRect(0, 0, MW, MH);
           }
 
           // 부하
@@ -2712,7 +2852,7 @@ export default function PartyPage() {
             ctx.stroke();
             dashed(ctx, false);
             if (p.rev > 0) timerArc(ctx, pos.x, pos.y, R_REV, p.rev, '#3dbf6e');
-            drawArt(ctx, playerArt(p.job, p.color, 0), pos.x, pos.y, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 1.2, rot: Math.PI / 2 + Math.sin(t * 5) * 0.15, alpha: 0.55 });
+            drawArt(ctx, playerArt(p.job, p.color, 0), pos.x, pos.y, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: PS, rot: Math.PI / 2 + Math.sin(t * 5) * 0.15, alpha: 0.55 });
             const left = p.down / DOWN_MS;
             txt(ctx, `도와줘! ${Math.ceil(p.down / 1000)}`, pos.x, pos.y - 26, 14, left < 0.35 ? RED : '#2b8a4f', 'center', '#fff', 'title', 5);
           }
@@ -2738,7 +2878,7 @@ export default function PartyPage() {
 
           // 대시 잔상
           for (const tr of fx.trails) {
-            drawArt(ctx, playerArt(tr.job, tr.color, 1), tr.x, tr.y, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 1.2, rot: tr.ang, alpha: (tr.life / 0.25) * 0.35 });
+            drawArt(ctx, playerArt(tr.job, tr.color, 1), tr.x, tr.y, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: PS, rot: tr.ang, alpha: (tr.life / 0.25) * 0.35 });
           }
 
           // 플레이어
@@ -2758,7 +2898,7 @@ export default function PartyPage() {
               ctx.lineWidth = 3;
               ctx.strokeStyle = '#ff9f1c';
               dashed(ctx, true, 0, 6);
-              circlePath(ctx, 0, 0, 22);
+              circlePath(ctx, 0, 0, 19);
               ctx.stroke();
               dashed(ctx, false);
               ctx.restore();
@@ -2770,7 +2910,7 @@ export default function PartyPage() {
               for (let i = 0; i < 3; i++) {
                 const a = -t * 9 + (i / 3) * Math.PI * 2;
                 ctx.beginPath();
-                ctx.arc(pos.x, pos.y, 21, a, a + 1.2);
+                ctx.arc(pos.x, pos.y, 18, a, a + 1.2);
                 ctx.stroke();
               }
             }
@@ -2781,13 +2921,13 @@ export default function PartyPage() {
               ctx.lineWidth = 3.5;
               ctx.strokeStyle = '#ffd84d';
               dashed(ctx, true, 0, 7);
-              circlePath(ctx, 0, 0, 25);
+              circlePath(ctx, 0, 0, 22);
               ctx.stroke();
               dashed(ctx, false);
               ctx.restore();
             }
             if (p.dinv && !p.inv) {
-              circlePath(ctx, pos.x, pos.y, 22);
+              circlePath(ctx, pos.x, pos.y, 19);
               ctx.fillStyle = 'rgba(255,255,255,0.45)';
               ctx.fill();
               ctx.lineWidth = 2;
@@ -2800,15 +2940,15 @@ export default function PartyPage() {
               const breathe = walking ? 1 : 1 + Math.sin(t * 3 + pos.x) * 0.015;
               const st = dashing ? 1.15 : 1;
               drawArt(ctx, playerArt(p.job, p.color, frame), pos.x, pos.y, PLAYER_BOX.cx, PLAYER_BOX.cy, {
-                scale: 1.2 * breathe,
+                scale: PS * breathe,
                 sx: st,
                 sy: 1 / st,
                 rot: ang + (walking ? Math.sin(t * 12.5) * 0.06 : 0),
                 shadow: true,
               });
               // 조준 화살표
-              const ax = pos.x + Math.cos(ang) * 38;
-              const ay = pos.y + Math.sin(ang) * 38;
+              const ax = pos.x + Math.cos(ang) * 32;
+              const ay = pos.y + Math.sin(ang) * 32;
               ctx.save();
               ctx.translate(ax, ay);
               ctx.rotate(ang);
@@ -2833,8 +2973,8 @@ export default function PartyPage() {
             }
             // 머리 위 체력바 + 이름
             const gv = ghostOf('h:' + p.id, p.hp, p.maxHp, dt);
-            gauge(ctx, pos.x - 17, pos.y - 44, 34, 7, p.hp / p.maxHp, gv / p.maxHp, p.hp <= 3 ? RED : '#3dbf6e');
-            txt(ctx, p.name, pos.x, pos.y - 49, 13, isMe ? RED : INK, 'center', '#fff', 'title', 4);
+            gauge(ctx, pos.x - 17, pos.y - 37, 34, 7, p.hp / p.maxHp, gv / p.maxHp, p.hp <= 3 ? RED : '#3dbf6e');
+            txt(ctx, p.name, pos.x, pos.y - 42, 13, isMe ? RED : INK, 'center', '#fff', 'title', 4);
           }
 
           // 중거리 직업: 내 사거리 표시
@@ -2901,7 +3041,7 @@ export default function PartyPage() {
             if (p.state !== 'alive' || p.beam <= 0) continue;
             const pos = posOf(p);
             const ang = aimOf(p);
-            beam(ctx, pos.x, pos.y, pos.x + Math.cos(ang) * 1100, pos.y + Math.sin(ang) * 1100, 26, '#ff9f1c', t);
+            beam(ctx, pos.x, pos.y, pos.x + Math.cos(ang) * 1600, pos.y + Math.sin(ang) * 1600, 26, '#ff9f1c', t);
             if (Math.random() < 0.6) burst(pos.x + Math.cos(ang) * 16, pos.y + Math.sin(ang) * 16, 1, ['#ffd84d', '#ffffff'], 200, 4, 0.25);
           }
           // 플레이어 레이저 스킬
@@ -2911,9 +3051,6 @@ export default function PartyPage() {
             beam(ctx, l.x, l.y, l.x + Math.cos(l.ang) * l.len, l.y + Math.sin(l.ang) * l.len, l.w * a + 4, l.color, t);
           }
           ctx.globalAlpha = 1;
-
-          drawQuestion(ctx, s);
-          if (s.show) drawShowPanel(ctx, s.show, s.players, socket.id || '', t);
 
           // 원형 이펙트
           for (const r of fx.rings) {
@@ -2970,9 +3107,13 @@ export default function PartyPage() {
 
           if (frozen) {
             ctx.fillStyle = 'rgba(150,210,255,0.12)';
-            ctx.fillRect(0, 0, W, H);
+            ctx.fillRect(0, 0, MW, MH);
           }
           ctx.restore();
+          // ================= 월드 끝 (여기부터 화면 좌표) =================
+          if (playing) drawPointers(ctx, s, posOf, t);
+          drawQuestion(ctx, s);
+          if (s.show) drawShowPanel(ctx, s.show, s.players, socket.id || '', t);
 
           // ================= 화면 전체 효과 =================
           if (fx.flash > 0) {
@@ -3155,6 +3296,9 @@ export default function PartyPage() {
               txt(ctx, `시간 정지 ${(s.freeze / 1000).toFixed(1)}`, 707, 72, 15, '#1d7fb8', 'center');
             }
 
+            drawDamage(ctx, s, 50 + (s.seal ? 70 : frozen ? 40 : 0));
+            if (playing) drawMinimap(ctx, s, posOf);
+
             // 파티원
             s.players.forEach((p, i) => {
               const y = 74 + i * 46;
@@ -3184,7 +3328,7 @@ export default function PartyPage() {
 
             // 내 스킬바
             if (myS && myS.state !== 'out' && playing && myJob) {
-              const near = myS.state === 'alive' && local.y > H - 120 && Math.abs(local.x - W / 2) < 210;
+              const near = myS.state === 'alive' && (local.y - cam.y) * cam.z + H / 2 > H - 110 && Math.abs((local.x - cam.x) * cam.z) < 210;
               ctx.globalAlpha = near ? 0.28 : 1;
               const S = 50;
               const R = 60;
@@ -3224,7 +3368,7 @@ export default function PartyPage() {
 
             // 내 상태 안내
             if (myS && playing) {
-              if (myS.state === 'respawning') {
+              if (myS.state === 'respawning' && !target) {
                 card(ctx, W / 2 - 150, H / 2 - 36, 300, 72, '#fffdf7', 16);
                 txt(ctx, `${Math.ceil(myS.respawn / 1000)}초 뒤 다시 등장`, W / 2, H / 2 + 10, 28, INK);
               } else if (myS.state === 'down') {
@@ -3234,8 +3378,9 @@ export default function PartyPage() {
               }
             }
             if (spectating) {
-              card(ctx, W / 2 - 200, H - 56, 400, 40, '#fffdf7', 20);
-              txt(ctx, `관전 중: ${target ? target.name : '-'}  (클릭 / ← → 로 바꾸기)`, W / 2, H - 30, 15, INK);
+              const back = myS?.state === 'respawning' ? `${Math.ceil(myS.respawn / 1000)}초 뒤 등장 · ` : '';
+              if (target) card(ctx, W / 2 - 225, H - 56, 450, 40, '#fffdf7', 20);
+              if (target) txt(ctx, `${back}관전 중: ${target.name}  (클릭 / ← → 로 바꾸기)`, W / 2, H - 30, 15, INK);
             }
           }
 

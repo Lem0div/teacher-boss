@@ -171,7 +171,12 @@ app.prepare().then(() => {
     tickCount++;
     const now = Date.now();
 
-    for (const p of lobby.values()) M.step(p, p.input, DT, 1);
+    for (const p of lobby.values()) {
+      M.step(p, p.input, DT, 0.8);
+      // 로비 교실은 800x600
+      p.x = Math.min(p.x, 790);
+      p.y = Math.min(p.y, 590);
+    }
     io.to('lobby').emit(
       'lobbyState',
       [...lobby.values()].map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, color: p.color, job: p.job }))

@@ -24,12 +24,12 @@ const SPELL = [
   [['APPLE', '사과'], ['SCHOOL', '학교'], ['WATER', '물'], ['FRIEND', '친구'], ['HAPPY', '행복한'], ['MUSIC', '음악'], ['SMILE', '웃다']],
 ];
 
-const ITEM_R = 22;
-const CELL = 80;
+const ITEM_R = 32;
+const CELL = 120;
 const COLS = 10;
 const ROWS = 6;
-const LAND_Y = 120;
-const FLOOR = 470; // 중력 실험의 바닥 (플레이어 가운데 높이)
+const LAND_Y = 180;
+const FLOOR = 705; // 중력 실험의 바닥 (플레이어 가운데 높이)
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (l) => l[Math.floor(Math.random() * l.length)];
@@ -54,9 +54,9 @@ function start(party) {
     for (const ch of shuffle([...s.word, ...decoys])) {
       let q = null;
       for (let i = 0; i < 60; i++) {
-        q = { x: Math.round(rand(70, M.W - 70)), y: Math.round(rand(240, 480)), ch, hit: false, touch: new Set() };
-        const near = 120 - i; // 자리가 없으면 조금씩 좁게
-        if (s.items.every((o) => Math.hypot(o.x - q.x, o.y - q.y) > near) && alive(party).every((p) => Math.hypot(p.x - q.x, p.y - q.y) > 60)) break;
+        q = { x: Math.round(rand(100, M.W - 100)), y: Math.round(rand(370, 720)), ch, hit: false, touch: new Set() };
+        const near = 180 - i; // 자리가 없으면 조금씩 좁게
+        if (s.items.every((o) => Math.hypot(o.x - q.x, o.y - q.y) > near) && alive(party).every((p) => Math.hypot(p.x - q.x, p.y - q.y) > 90)) break;
       }
       s.items.push(q);
     }
@@ -69,7 +69,7 @@ function start(party) {
   }
   if (s.k === 'land') {
     s.cells = Array(COLS * ROWS).fill(0);
-    s.goal = Math.min(46, 15 + lv * 3 + 8 * (n - 1));
+    s.goal = Math.min(46, 13 + lv * 3 + 7 * (n - 1));
     s.pawn = { x: M.W / 2, y: LAND_Y + CELL };
   }
   if (s.k === 'gravity') {
@@ -131,8 +131,8 @@ function newProblem(party, s) {
   const wrong = shuffle([a - 2, a - 1, a + 1, a + 2, a + 3].filter((v) => v > 0)).slice(0, 2);
   shuffle([a, ...wrong]).forEach((v, i) => {
     const hp = Math.round(30 * s.hpMul);
-    const x = 170 + i * 230;
-    party.minions.push({ id: ++party.hid, x, y: 265, bx: x, vx: 0, vy: 0, sp: 0, hp, maxHp: hp, r: 25, kind: 3, look: String(v), until: Infinity, dmg: 0 });
+    const x = 270 + i * 330;
+    party.minions.push({ id: ++party.hid, x, y: 430, bx: x, vx: 0, vy: 0, sp: 0, hp, maxHp: hp, r: 42, kind: 3, look: String(v), until: Infinity, dmg: 0 });
   });
 }
 
@@ -209,7 +209,7 @@ function update(party, dt, H, now) {
   if (s.k === 'solve') {
     if (s.done >= s.need) return finish(party, true, H, now);
     if (!s.q && bt >= s.nextAt) newProblem(party, s);
-    for (const m of party.minions) if (m.kind === 3) m.vx = Math.cos((bt - s.t0) * 1.6 + m.bx) * 40;
+    for (const m of party.minions) if (m.kind === 3) m.vx = Math.cos((bt - s.t0) * 1.6 + m.bx) * 60;
   }
 
   if (s.k === 'land') {
@@ -220,7 +220,7 @@ function update(party, dt, H, now) {
     const w = s.pawn;
     const t = nearestCell(s, 1, w.x, w.y);
     if (t && t.d > 1) {
-      const k = Math.min(1, ((60 + 20 * s.lv) * dt) / t.d);
+      const k = Math.min(1, ((80 + 25 * s.lv) * dt) / t.d);
       w.x += (t.x - w.x) * k;
       w.y += (t.y - w.y) * k;
     }
@@ -234,8 +234,8 @@ function update(party, dt, H, now) {
       const high = Math.random() < 0.25;
       s.nextAt = bt + rand(1.15, 1.6) - 0.15 * s.lv;
       s.side = Math.random() < 0.6 ? -s.side : s.side;
-      const r = 16;
-      s.obs.push({ id: ++s.oid, x: s.side > 0 ? -20 : M.W + 20, y: high ? FLOOR - 78 : FLOOR + M.PLAYER_R - r, vx: s.side * (215 + 35 * s.lv), r, high, hit: new Set() });
+      const r = 26;
+      s.obs.push({ id: ++s.oid, x: s.side > 0 ? -20 : M.W + 20, y: high ? FLOOR - 125 : FLOOR + M.PLAYER_R - r, vx: s.side * (290 + 45 * s.lv), r, high, hit: new Set() });
     }
     for (const o of s.obs) {
       o.x += o.vx * dt;
