@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
@@ -419,8 +419,11 @@ export default function LobbyPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const jobRef = useRef('');
 
-  useEffect(() => {
-    setName(localStorage.getItem('playerName') || '');
+  // 파티에서 나오면 제목 화면을 건너뛰고 바로 홈 (inLobby: 이 탭에서 게임을 시작했는지)
+  useLayoutEffect(() => {
+    const back = sessionStorage.getItem('inLobby') === '1';
+    setName(localStorage.getItem('playerName') || (back ? '익명' : ''));
+    if (back) setEntered(true);
     const j = localStorage.getItem('playerJob') || '';
     setJob(j);
     jobRef.current = j;
@@ -638,7 +641,13 @@ export default function LobbyPage() {
     setName(n);
     localStorage.setItem('playerName', n);
     if (!localStorage.getItem('tutorialSeen')) setShowTutorial(true);
+    sessionStorage.setItem('inLobby', '1');
     setEntered(true);
+  };
+  // 게임 나가기: 제목 화면으로
+  const quit = () => {
+    sessionStorage.removeItem('inLobby');
+    setEntered(false);
   };
 
   if (!entered) {
@@ -717,6 +726,25 @@ export default function LobbyPage() {
         </header>
 
         <div className="lobby">
+          <div className="left">
+            <section className="card room">
+              <canvas ref={canvasRef} width={W} height={H} />
+              <button className="top3" onClick={() => setTab('rank')}>
+                <b>명예의 전당</b>
+                {leaders.length === 0 && <span>아직 기록이 없어. 첫 번째 주인공이 되어봐!</span>}
+                {leaders.slice(0, 3).map((r, i) => (
+                  <span key={i} className="one">
+                    <i style={{ background: MEDAL[i] }}>{i + 1}</i>
+                    <em>{namesOf(r)}</em> {r.score.toLocaleString()}
+                  </span>
+                ))}
+              </button>
+            </section>
+            <button className="btn btn-ghost quit" onClick={quit}>
+              ← 게임 나가기
+            </button>
+          </div>
+
           <aside className="side">
             <nav className="tabs">
               {(
@@ -838,27 +866,13 @@ export default function LobbyPage() {
             </div>
             <div className="go-bar">
               <span className="pick">
-                {myJob?.name} <small>으로</small> {myTeacher?.name} · {myDiff?.name}
+                {myJob?.name} · {myTeacher?.name} · {myDiff?.name}
               </span>
               <button className="btn btn-pink btn-lg" onClick={createParty}>
                 파티 만들기 →
               </button>
             </div>
           </aside>
-
-          <section className="card room">
-            <canvas ref={canvasRef} width={W} height={H} />
-            <button className="top3" onClick={() => setTab('rank')}>
-              <b>명예의 전당</b>
-              {leaders.length === 0 && <span>아직 기록이 없어. 첫 번째 주인공이 되어봐!</span>}
-              {leaders.slice(0, 3).map((r, i) => (
-                <span key={i} className="one">
-                  <i style={{ background: MEDAL[i] }}>{i + 1}</i>
-                  <em>{namesOf(r)}</em> {r.score.toLocaleString()}
-                </span>
-              ))}
-            </button>
-          </section>
         </div>
       </div>
     </main>

@@ -15,7 +15,8 @@
 //   beam     : dur(ms) 동안 마우스 방향으로 굵은 레이저 (초당 dps, 닿는 보스 탄 삭제)
 //   convert  : 화면의 보스 탄을 전부 지우고, 지운 탄을 보스를 쫓아가는 유도탄으로 바꿈 (dmgPer, maxShots)
 //   fortress : 파티 전원 invDur(ms) 무적 + 나는 buffDur(ms) 동안 데미지 dmgMul배
-//   whirl    : dur(ms) 동안 내 주변 radius 안의 보스 탄을 지우고 선생님·부하에게 초당 dps
+//   whirl    : dur(ms) 동안 던진 공이 안 사라지고 궤도를 왔다 갔다 함 (다시 지나갈 때마다 dmg, 최대 keep 개).
+//              orbit 확률로 돌아와서 내 주변을 공전하며 보스 탄을 막음 (최대 orbits 개)
 //   rally    : 파티 전원 체력 +heal, 쓰러진/부활 대기 동료 즉시 부활, 전원 invDur(ms) 무적
 // 기본 공격 speed: 탄 속도(px/초)
 // range: 사거리(px). 있으면 그만큼만 날아가고 사라진다 (없으면 화면 끝까지)
@@ -57,10 +58,10 @@ module.exports = [
     hp: 11,
     move: 1.06,
     desc: '피구공은 멀리 못 가지만 아주 세다. 선생님에게 조금 다가가서 싸우는 직업.',
-    basic: { name: '피구공', cd: 320, dmg: 13, speed: 760, r: 7, count: 1, spread: 0, range: 300 },
+    basic: { name: '피구공', cd: 320, dmg: 12, speed: 760, r: 7, count: 1, spread: 0, range: 300 },
     q: { name: '연속 패스', type: 'spread', cd: 5500, count: 5, spread: 0.2, dmg: 10, speed: 760, r: 7, range: 300 },
     e: { name: '강스파이크', type: 'big', cd: 8000, dmg: 60, speed: 800, r: 16, range: 380 },
-    ult: { name: '체육대회', desc: '2.5초 동안 공이 내 주변을 빙글빙글 돌며 탄을 지우고 가까운 선생님을 때림', type: 'whirl', max: 200, dur: 2500, dps: 80, radius: 210 },
+    ult: { name: '체육대회', desc: '20초 동안 던진 공이 그 길을 계속 왔다 갔다 함. 가끔은 내 주변을 돌며 탄을 막아줌', type: 'whirl', max: 260, dur: 20000, dmg: 3, keep: 12, orbit: 0.25, orbits: 5 },
   },
   {
     id: 'notes',

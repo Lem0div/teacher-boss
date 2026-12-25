@@ -340,7 +340,7 @@ function botAct(party, p, bot, now) {
   if (p.ult >= u.max) {
     let use = true;
     if (u.type === 'convert') use = party.bullets.length >= 25;
-    else if (u.type === 'whirl') use = Math.hypot(b.x - p.x, b.y - p.y) < u.radius + 60;
+    else if (u.type === 'whirl') use = !b.shield;
     else if (u.type === 'rally')
       use = all.some((t) => t.state === 'respawning' || t.state === 'down' || (t.state === 'alive' && t.hp <= t.maxHp - 3));
     else if (u.type === 'fortress') use = scared || party.bullets.length >= 40 || party.hazards.length >= 3;

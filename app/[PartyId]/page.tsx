@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
@@ -128,7 +128,7 @@ type PartyState = {
   minions: [number, number, number, number, number, number, string, number][];
   // x, y, r, vx, vy, 피해, 모양, 색
   bullets: [number, number, number, number, number, number, number, number][];
-  // x, y, r, kind(0 기본 1 형광펜 2 백과사전 3 유도탄 4 스킬), vx, vy, 직업 번호
+  // x, y, r, kind(0 기본 1 형광펜 2 백과사전 3 유도탄 4 스킬 5 왕복·공전하는 공), vx, vy, 직업 번호
   shots: [number, number, number, number, number, number, number, number?][];
   ev: GameEvent[];
   bt: number;
@@ -151,7 +151,7 @@ type Ring = { x: number; y: number; r: number; color: string; life: number; max:
 type Boom = { x: number; y: number; r: number; word: string; color: string; life: number; max: number; rot: number };
 type Laser = { x: number; y: number; ang: number; len: number; color: string; life: number; w: number };
 // 서버를 기다리지 않고 내 화면에서 바로 날아가는 내 총알 (피해 계산은 서버가 함)
-type MyShot = { x: number; y: number; vx: number; vy: number; r: number; kind: number; ji: number; left?: number; hit?: Set<number> };
+type MyShot = { x: number; y: number; vx: number; vy: number; r: number; kind: number; ji: number; left?: number; ball?: boolean; hit?: Set<number> };
 const SANTA_FILES = ['boss_english_sled', 'boss_english_sled_kkkk_left', 'proj_card_B', 'proj_card_C', 'proj_card_D', 'proj_card_E', 'proj_card_0', 'proj_minus100'];
 type Banner = { title: string; sub: string; job: string; color: string; life: number };
 type BigText = { text: string; sub: string; color: string; life: number; max: number };
@@ -178,6 +178,11 @@ const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).
 export default function PartyPage() {
   const { PartyId } = useParams<{ PartyId: string }>();
   const router = useRouter();
+  // 제목 화면 말고 홈으로 (초대 링크로 바로 들어온 사람도)
+  const goHome = useCallback(() => {
+    sessionStorage.setItem('inLobby', '1');
+    router.push('/');
+  }, [router]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const socketRef = useRef<Socket | null>(null);
   const stateRef = useRef<PartyState | null>(null);
@@ -209,7 +214,7 @@ export default function PartyPage() {
       socket.emit('joinParty', { partyId: PartyId, name, job: jobId }, (res: JoinRes) => {
         if (res.error) {
           alert(res.error);
-          router.push('/');
+          goHome();
           return;
         }
         setMyId(socket.id || '');
@@ -409,10 +414,11 @@ export default function PartyPage() {
     const fireLocal = (job: Job, spec: ShotSpec, ang: number, kind: number) => {
       const ji = jobsRef.current.indexOf(job);
       const c = spec.count || 1;
+      const balling = (playerOf(socket.id || '')?.whirl || 0) > 0;
       for (let i = 0; i < c; i++) {
         const a = ang + (i - (c - 1) / 2) * (spec.spread || 0);
         const sp = spec.speed || 600;
-        fx.myShots.push({ x: local.x, y: local.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: spec.r || 4, kind, ji, left: spec.range });
+        fx.myShots.push({ x: local.x, y: local.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: spec.r || 4, kind, ji, left: spec.range, ball: balling });
       }
     };
     const stepMyShots = (dt: number) => {
@@ -432,12 +438,13 @@ export default function PartyPage() {
           const a = Math.atan2(oy - y, ox - x);
           hitFx(x + Math.cos(a) * r * 0.8, y + Math.sin(a) * r * 0.8, jobsRef.current[s.ji], id === -1);
           if (id !== -1 && s.kind === 1) (s.hit = s.hit || new Set()).add(id); // 형광펜은 부하를 뚫고 지나감
+          else if (s.ball) (s.hit = s.hit || new Set()).add(id); // 체육대회 공은 뚫고 갔다가 돌아옴
           else return false;
         }
         if (s.left != null) {
           s.left -= Math.sqrt(l2);
           if (s.left <= 0) {
-            burst(s.x, s.y, 3, ['#e8dcc4', '#ffffff'], 80, 4, 0.25); // 사거리 끝: 힘이 빠지며 사라짐
+            if (!s.ball) burst(s.x, s.y, 3, ['#e8dcc4', '#ffffff'], 80, 4, 0.25); // 사거리 끝: 힘이 빠지며 사라짐
             return false;
           }
         }
@@ -2653,7 +2660,7 @@ export default function PartyPage() {
           // 플레이어 탄
           // 내 총알은 아래 myShots 로 이미 그리므로 서버 것은 건너뜀 (유도탄은 서버 것)
           for (const [x, y, r, kind, vx, vy, ji, oi] of s.shots) {
-            if (kind !== 3 && oi != null && s.players[oi]?.id === socket.id) continue;
+            if (kind !== 3 && kind !== 5 && oi != null && s.players[oi]?.id === socket.id) continue;
             drawShot(ctx, x + vx * sinceState, y + vy * sinceState, r, kind, vx, vy, ji, t);
           }
           if (playing) stepMyShots(dt);
@@ -2797,24 +2804,22 @@ export default function PartyPage() {
           // 벼락치기 궁극기 빔 (지속형)
           for (const p of s.players) {
             if (p.state === 'alive' && p.whirl > 0) {
+              // 체육대회 중: 몸 주변에 도는 불꽃 줄 + 남은 시간
               const pos = posOf(p);
-              const R = jobOf(p.job)?.ult.radius || 200;
-              circlePath(ctx, pos.x, pos.y, R);
-              ctx.fillStyle = 'rgba(255,122,107,0.13)';
-              ctx.fill();
-              ctx.lineWidth = 3;
-              ctx.strokeStyle = 'rgba(255,122,61,0.7)';
-              ctx.stroke();
-              for (let i = 0; i < 9; i++) {
-                const r = R * (i % 3 === 0 ? 0.92 : i % 3 === 1 ? 0.65 : 0.38);
-                const a = t * (i % 3 === 0 ? 6 : 8) + (i / 9) * Math.PI * 2;
+              const left = clampN(p.whirl / 20000, 0, 1);
+              for (let i = 0; i < 3; i++) {
+                const a = t * 7 + (i / 3) * Math.PI * 2;
                 ctx.beginPath();
-                ctx.arc(pos.x, pos.y, r, a - 0.5, a);
-                ctx.lineWidth = 8;
-                ctx.strokeStyle = 'rgba(255,170,90,0.45)';
+                ctx.arc(pos.x, pos.y, 26, a, a + 1.1);
+                ctx.lineWidth = 5;
+                ctx.strokeStyle = 'rgba(255,140,60,0.75)';
                 ctx.stroke();
-                ball(ctx, pos.x + Math.cos(a) * r, pos.y + Math.sin(a) * r, 11);
               }
+              ctx.beginPath();
+              ctx.arc(pos.x, pos.y, 33, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left);
+              ctx.lineWidth = 3;
+              ctx.strokeStyle = INK;
+              ctx.stroke();
             }
             if (p.state !== 'alive' || p.beam <= 0) continue;
             const pos = posOf(p);
@@ -3204,7 +3209,7 @@ export default function PartyPage() {
       canvas?.removeEventListener('mouseleave', mLeave);
       socket.disconnect();
     };
-  }, [PartyId, router]);
+  }, [PartyId, goHome]);
 
   const isHost = myId !== '' && myId === hostId;
   const jobOf = (id: string) => jobs.find((j) => j.id === id);
@@ -3247,7 +3252,7 @@ export default function PartyPage() {
             className="btn btn-ghost"
             onClick={() => {
               socketRef.current?.emit('leaveParty');
-              router.push('/');
+              goHome();
             }}
           >
             나가기

@@ -98,7 +98,7 @@ const publicJob = (j) => ({
   basic: { name: j.basic.name, cd: j.basic.cd, dmg: j.basic.dmg, count: j.basic.count || 1, speed: j.basic.speed, r: j.basic.r, spread: j.basic.spread || 0, range: j.basic.range },
   q: j.q,
   e: j.e,
-  ult: { name: j.ult.name, desc: j.ult.desc, type: j.ult.type, max: j.ult.max, radius: j.ult.radius },
+  ult: { name: j.ult.name, desc: j.ult.desc, type: j.ult.type, max: j.ult.max },
 });
 const publicDiff = (d) => ({
   id: d.id,
@@ -111,7 +111,7 @@ const publicDiff = (d) => ({
 });
 
 // 플레이어 탄 종류 (클라이언트가 모양을 다르게 그림)
-const SHOT = { basic: 0, breaker: 1, big: 2, homing: 3, skill: 4 };
+const SHOT = { basic: 0, breaker: 1, big: 2, homing: 3, skill: 4, ball: 5 };
 const jobIndex = (job) => Math.max(0, JOBS.indexOf(job));
 
 const clientConfig = () => ({
@@ -401,8 +401,56 @@ function skill(party, id, key, angle, now) {
   return false;
 }
 
+// 체육대회 공: 끝까지 날아간 뒤 되돌아온다 (왕복). 일정 확률로 던진 사람 주변을 도는 공이 된다 (공전)
+const ORBIT_R = 95;
+const ORBIT_SPEED = 420;
+function turnBall(party, s, p) {
+  const u = p.job.ult;
+  s.hit = null; // 돌아가는 길에 다시 맞힐 수 있음
+  if (s.kind !== SHOT.ball) {
+    // 첫 번째 끝에 닿음: 여기서부터 왕복하는 공
+    const mine = party.shots.filter((q) => q.owner === p.id && q.kind === SHOT.ball && !q.dead);
+    s.kind = SHOT.ball;
+    s.dmg = u.dmg;
+    s.r = Math.min(s.r, 10);
+    s.x2 = s.x;
+    s.y2 = s.y;
+    if (Math.random() < u.orbit && mine.filter((q) => q.orb).length < u.orbits) {
+      s.orb = { a: Math.atan2(s.y - p.y, s.x - p.x), r: Math.hypot(s.x - p.x, s.y - p.y), dir: Math.random() < 0.5 ? 1 : -1 };
+      return;
+    }
+    const lines = mine.filter((q) => !q.orb);
+    if (lines.length >= u.keep) lines[0].dead = true; // 제일 오래된 공부터 사라짐
+  }
+  s.back = !s.back;
+  const tx = s.back ? s.x1 : s.x2;
+  const ty = s.back ? s.y1 : s.y2;
+  const sp = Math.hypot(s.vx, s.vy);
+  const a = Math.atan2(ty - s.y, tx - s.x);
+  s.vx = Math.cos(a) * sp;
+  s.vy = Math.sin(a) * sp;
+  s.left = Math.max(40, Math.hypot(tx - s.x, ty - s.y));
+}
+function stepOrbit(party, s, p, dt) {
+  const o = s.orb;
+  o.r += (ORBIT_R - o.r) * Math.min(1, dt * 4);
+  o.a += (o.dir * ORBIT_SPEED * dt) / Math.max(ORBIT_R, o.r);
+  const x = p.x + Math.cos(o.a) * o.r;
+  const y = p.y + Math.sin(o.a) * o.r;
+  s.vx = (x - s.x) / dt;
+  s.vy = (y - s.y) / dt;
+  // 같은 상대는 0.5초에 한 번만
+  if (party.bt >= (s.again || 0)) {
+    s.again = party.bt + 0.5;
+    s.hit = null;
+  }
+}
+
 function addShot(party, p, angle, spec, kind) {
   party.shots.push({
+    ball: !!p.balling,
+    x1: p.x,
+    y1: p.y,
     x: p.x,
     y: p.y,
     vx: Math.cos(angle) * spec.speed,
@@ -519,7 +567,7 @@ function useUlt(party, p, u, angle, now) {
       break;
     case 'whirl':
       p.whirlUntil = now + u.dur;
-      p.beamAcc = 0;
+      p.balling = true;
       break;
     case 'convert': {
       const list = party.bullets;
@@ -1929,23 +1977,8 @@ function update(party, now, dt) {
     }
   }
 
-  // 체육대회 (체육부장 궁극기): 내 주변을 도는 공이 보스 탄을 지우고 가까운 선생님과 부하를 때림
-  for (const p of party.players.values()) {
-    if (p.state !== 'alive' || now >= p.whirlUntil) continue;
-    const u = p.job.ult;
-    const near = (o, r) => Math.hypot(o.x - p.x, o.y - p.y) < u.radius + r;
-    party.bullets = party.bullets.filter((bl) => !near(bl, bl.r));
-    for (const m of party.minions) if (!m.dead && near(m, m.r)) hitMinion(party, m, u.dps * dt, p, now);
-    if (b.air <= 0 && near(b, C.BOSS_R)) {
-      p.beamAcc += u.dps * dt;
-      if (p.beamAcc >= 16) {
-        const d = Math.floor(p.beamAcc);
-        p.beamAcc -= d;
-        const a = Math.atan2(p.y - b.y, p.x - b.x);
-        dealDamage(party, p, d, b.x + Math.cos(a) * C.BOSS_R * 0.7, b.y + Math.sin(a) * C.BOSS_R * 0.7, now);
-      }
-    }
-  }
+  // 체육대회 (체육부장 궁극기): 이 동안 던진 공은 stepBall 이 움직인다
+  for (const p of party.players.values()) p.balling = p.state === 'alive' && now < p.whirlUntil;
 
   // 시간정지 파동
   if (party.wave) {
@@ -2065,6 +2098,13 @@ function update(party, now, dt) {
 
   // 플레이어 공격 이동 + 보스 피격
   for (const s of party.shots) {
+    if (s.ball) {
+      const p = party.players.get(s.owner);
+      if (!p || !p.balling) {
+        if (s.kind === SHOT.ball) s.dead = true;
+        s.ball = false; // 궁극기가 끝나면 날아가던 공은 보통 공으로
+      } else if (s.orb) stepOrbit(party, s, p, dt);
+    }
     if (s.homing) {
       // 유도탄: 보스 쪽으로 서서히 방향을 틀며 가속
       const a = Math.atan2(b.y - s.y, b.x - s.x);
@@ -2079,30 +2119,43 @@ function update(party, now, dt) {
   }
   party.minions = party.minions.filter((m) => !m.dead);
   party.shots = party.shots.filter((s) => {
+    if (s.dead) return false;
     const owner = party.players.get(s.owner);
     const lag = owner ? owner.lag : 0;
     const near = (x, y) => segDist(x, y, s.px, s.py, s.x, s.y);
-    if (s.breaker) party.bullets = party.bullets.filter((bl) => near(bl.x, bl.y) > s.r + bl.r);
+    if (s.breaker || s.orb) party.bullets = party.bullets.filter((bl) => near(bl.x, bl.y) > s.r + bl.r);
     if (!s.homing) {
       for (const m of party.minions) {
         if (!m.dead && !(s.hit && s.hit.has(m.id)) && near(m.x - m.vx * lag, m.y - m.vy * lag) < m.r + s.r) {
           hitMinion(party, m, s.dmg, owner, now);
-          if (s.breaker) (s.hit = s.hit || new Set()).add(m.id);
+          if (s.breaker || s.ball) (s.hit = s.hit || new Set()).add(m.id);
           party.events.push(['mh', Math.round(m.x), Math.round(m.y), s.ji, s.owner]);
-          if (!s.breaker) return false;
+          if (!s.breaker && !s.ball) return false;
         }
       }
     }
-    const o = s.homing ? b : bossAgo(party, lag);
-    if (o.air <= 0 && near(o.x, o.y) < C.BOSS_R + s.r) {
+    const o = s.homing || s.kind === SHOT.ball ? b : bossAgo(party, lag);
+    if (o.air <= 0 && !(s.hit && s.hit.has('boss')) && near(o.x, o.y) < C.BOSS_R + s.r) {
       // 맞은 자리는 보스 가장자리로
       const a = Math.atan2(s.py - o.y, s.px - o.x);
       dealDamage(party, owner, s.dmg, o.x + Math.cos(a) * C.BOSS_R * 0.7, o.y + Math.sin(a) * C.BOSS_R * 0.7, now);
-      return false;
+      if (!s.ball) return false;
+      (s.hit = s.hit || new Set()).add('boss');
+    }
+    if (s.orb) return true;
+    // 왕복 공은 화면 끝에 닿아도 돌아온다
+    if (s.ball && (s.x < 0 || s.x > C.W || s.y < 0 || s.y > C.H) && s.kind !== SHOT.ball) {
+      s.x = clamp(s.x, 0, C.W);
+      s.y = clamp(s.y, 0, C.H);
+      s.left = 0.01;
     }
     if (s.left) {
       s.left -= Math.hypot(s.x - s.px, s.y - s.py);
-      if (s.left <= 0) return false;
+      if (s.left <= 0) {
+        const p = s.ball && party.players.get(s.owner);
+        if (!p) return false;
+        turnBall(party, s, p);
+      }
     }
     return s.x > -30 && s.x < C.W + 30 && s.y > -30 && s.y < C.H + 30;
   });
