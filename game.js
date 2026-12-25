@@ -49,6 +49,8 @@ const C = {
   REVIVE_HP: 0.4,
   PAD_R: 40, // 봉인 발판
   GATHER_R: 62, // 다 같이 모이는 원
+  SANTA_GAP_S: 30, // 산타 사이 최소 간격
+  SANTA_MINUS: 10, // 감점 선물
   BOMB_GAP_S: 28, // 부수기 패턴 사이 최소 간격
   BOMB_STUN_S: 2.5, // 제한 시간 안에 부수면 선생님 기절
   SEAL_S: 2.2, // 발판을 동시에 밟고 있어야 하는 시간
@@ -151,7 +153,12 @@ function rankValue(party) {
   const b = party.boss;
   if (!b) return 0;
   // 이기면 B 이상(남은 체력 많으면 A), 지면 진행도에 따라 최대 C
-  const v = party.status === 'won' ? 0.6 + 0.27 * healthRatio(party) : clamp(1 - b.hp / b.maxHp, 0, 1) * 0.58;
+  const prog = clamp(1 - b.hp / b.maxHp, 0, 1);
+  let v = prog * 0.58;
+  // 성적표를 주우면 그 순간 그 성적이 되고, 거기서부터 다시 보스를 깎은 만큼 올라간다
+  const g = party.grade;
+  if (g) v = g.v + (0.58 - g.v) * clamp((prog - g.at) / Math.max(0.001, 1 - g.at), 0, 1);
+  if (party.status === 'won') v = 0.6 + 0.27 * healthRatio(party);
   return Math.min(v, party.diff.maxRank ?? 1);
 }
 
@@ -225,6 +232,7 @@ function resetToWaiting(party) {
   party.shots = [];
   party.hazards = [];
   party.late = [];
+  party.gifts = [];
   party.walls = [];
   party.trail = [];
   party.minions = [];
@@ -235,6 +243,7 @@ function resetToWaiting(party) {
   party.freezeUntil = 0;
   party.score = 0;
   party.bonus = 0;
+  party.grade = null;
   party.events = [];
   party.startedAt = 0;
   party.endedAt = 0;
@@ -315,6 +324,7 @@ function start(party, now) {
     air: 0,
     mechAt: party.coop ? rand(party.diff.mech[0], party.diff.mech[1]) * 0.6 : Infinity,
     mechIdx: 0,
+    santaAt: 8, // 이 시각 전에는 산타가 안 나옴
     bombAt: 0, // 이 시각 전에는 부수기 패턴이 다시 안 나옴
   };
   return { ok: true };
@@ -598,6 +608,7 @@ function enterPhase(party) {
   party.bullets = [];
   party.hazards = [];
   party.late = [];
+  party.gifts = [];
   party.walls = [];
   party.minions = [];
   b.streams = [];
@@ -673,6 +684,7 @@ function updateSeal(party, dt, now) {
     party.bullets = [];
     party.hazards = [];
     party.late = [];
+    party.gifts = [];
     party.walls = [];
     party.minions = [];
     party.events.push(['brk', Math.round(b.x), Math.round(b.y)]);
@@ -1042,6 +1054,72 @@ function wallBetween(walls, x1, y1, x2, y2, pad) {
 // 시선에서 숨었나 (살짝 후하게)
 const sheltered = (walls, h, p) => wallBetween(walls, h.x, h.y, p.x, p.y, 3);
 
+// ---------- 산타 선생님 (영어) ----------
+// 하늘을 한 바퀴 돌면서 선물 15개를 던진다: 성적표 C, D, E 2장씩 + 감점 9개
+const SANTA = { go: 0.9, loop: 7, x: C.W / 2, y: 235, rx: 290, ry: 80 };
+const GRADE_V = { C: 0.45, D: 0.25, E: 0.05 };
+function castSanta(party) {
+  const b = party.boss;
+  const bag = ['C', 'C', 'D', 'D', 'E', 'E', ...Array(9).fill('-')].sort(() => Math.random() - 0.5);
+  b.streams = [];
+  b.santaAt = party.bt + C.SANTA_GAP_S;
+  b.act = { type: 'santa', stage: 'go', bag, n: bag.length, t0: party.bt, sx: b.x, sy: b.y, dir: Math.random() < 0.5 ? 1 : -1 };
+  party.events.push(['cast', 'santa', 'Merry Christmas']);
+}
+function santaStep(party, act, dt) {
+  const b = party.boss;
+  const t = party.bt - act.t0;
+  const ox = b.x;
+  const oy = b.y;
+  if (t < SANTA.go) {
+    // 하늘 출발점(위 가운데)으로
+    const k = t / SANTA.go;
+    const e = k * k * (3 - 2 * k);
+    b.x = act.sx + (SANTA.x - act.sx) * e;
+    b.y = act.sy + (SANTA.y - SANTA.ry - act.sy) * e;
+  } else {
+    const k = Math.min(1, (t - SANTA.go) / SANTA.loop);
+    const ang = -Math.PI / 2 + act.dir * k * Math.PI * 2;
+    b.x = SANTA.x + Math.cos(ang) * SANTA.rx;
+    b.y = SANTA.y + Math.sin(ang) * SANTA.ry;
+    // 도는 동안 고르게 던진다
+    while (act.bag.length && act.n - act.bag.length < k * (act.n + 0.5) - 0.5) throwGift(party, act.bag.pop());
+  }
+  b.vx = (b.x - ox) / dt;
+  b.vy = (b.y - oy) / dt;
+  act.stage = String(r1(Math.max(0, SANTA.go + SANTA.loop - t))); // 화면에 남은 시간 표시
+  if (t >= SANTA.go + SANTA.loop) {
+    while (act.bag.length) throwGift(party, act.bag.pop());
+    b.act = null;
+    b.vx = b.vy = 0;
+    b.retarget = 0;
+    b.cd = Math.max(b.cd, 1.2);
+  }
+}
+function throwGift(party, g) {
+  const b = party.boss;
+  const t = pickAlive(party) || { x: C.W / 2, y: C.H - 120 };
+  const ang = aimAt(b, t) + rand(-0.8, 0.8);
+  const sp = rand(120, 180) * party.diff.bullet;
+  party.gifts.push({ id: ++party.hid, x: b.x, y: b.y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, g, r: g === '-' ? 14 : 17, born: party.bt });
+}
+function updateGifts(party, dt) {
+  for (const q of party.gifts) {
+    q.x += q.vx * dt;
+    q.y += q.vy * dt;
+    for (const p of alivePlayers(party)) {
+      const age = party.bt - q.born;
+      if (age < p.lag || Math.hypot(q.x - q.vx * p.lag - p.x, q.y - q.vy * p.lag - p.y) > q.r + C.HIT_R) continue;
+      q.dead = true;
+      if (q.g === '-') party.score = Math.max(0, party.score - C.SANTA_MINUS);
+      else party.grade = { v: GRADE_V[q.g], at: clamp(1 - party.boss.hp / party.boss.maxHp, 0, 1) };
+      party.events.push(['gift', p.id, Math.round(p.x), Math.round(p.y), q.g, C.SANTA_MINUS]);
+      break;
+    }
+  }
+  party.gifts = party.gifts.filter((q) => !q.dead && q.x > -60 && q.x < C.W + 60 && q.y > -60 && q.y < C.H + 60);
+}
+
 function hideMove(party, act) {
   const b = party.boss;
   const spots = [
@@ -1140,6 +1218,9 @@ function doAction(party, a) {
       break;
     case 'tiles':
       castTiles(party, a);
+      break;
+    case 'santa':
+      castSanta(party);
       break;
     case 'graph':
       castGraph(party, a);
@@ -1284,6 +1365,7 @@ function actStep(party, dt) {
     }
     return;
   }
+  if (act.type === 'santa') return santaStep(party, act, dt);
   if (act.type === 'hide') {
     if (act.stage === 'move') {
       const k = clamp((bt - act.t0) / 0.6, 0, 1);
@@ -1874,7 +1956,7 @@ function update(party, now, dt) {
     }
 
     moveBoss(party, dt);
-    party.trail.push({ bt, x: b.x, y: b.y, air: b.air, run: !!b.act && b.act.type === 'charge' && b.act.stage === 'run' ? b.act.a.dmg || 2 : 0 });
+    party.trail.push({ bt, x: b.x, y: b.y, air: b.air, fly: !!b.act && b.act.type === 'santa', run: !!b.act && b.act.type === 'charge' && b.act.stage === 'run' ? b.act.a.dmg || 2 : 0 });
     while (party.trail.length && party.trail[0].bt < bt - LAG_MAX - 0.1) party.trail.shift();
 
     // 행동 고르기
@@ -1942,11 +2024,12 @@ function update(party, now, dt) {
 
     updateHazards(party, now);
     updateMinions(party, now, dt);
+    updateGifts(party, dt);
 
     // 보스 몸에 닿으면 (돌진 중에는 더 아픔)
     for (const p of alivePlayers(party)) {
       const o = p.lag ? bossAgo(party, p.lag) : party.trail[party.trail.length - 1];
-      if (o && o.air <= 0 && bt >= b.stun && Math.hypot(p.x - o.x, p.y - o.y) < C.BOSS_R * 0.85 + C.HIT_R) hurt(party, p, o.run || C.CONTACT_DMG, now, 'body');
+      if (o && o.air <= 0 && !o.fly && bt >= b.stun && Math.hypot(p.x - o.x, p.y - o.y) < C.BOSS_R * 0.85 + C.HIT_R) hurt(party, p, o.run || C.CONTACT_DMG, now, 'body');
     }
 
     // 플레이어 피격
@@ -2028,6 +2111,9 @@ function nextAction(party) {
   const acts = ph.actions;
   // 모여!/흩어져!/퀴즈 경고 중에는 탄막만, 봉인 중에는 큰 광역기 금지
   const mech = hasHazard(party, ['tiles', 'wave', 'share', 'spread', 'mugung', 'graph']) || party.minions.some((m) => m.kind === 2);
+  // 특별 등장: 일정 확률로 공격 대신 나옴 (teachers.js 의 special)
+  const sp = party.teacher.special;
+  if (sp && !mech && !b.shield && party.bt >= b.santaAt && Math.random() < sp.chance) return { type: sp.type, cd: 1 };
   for (let tries = 0; tries < acts.length * 2; tries++) {
     if (!b.bag.length) {
       b.bag = acts.map((_, i) => i).sort(() => Math.random() - 0.5);
@@ -2061,6 +2147,7 @@ function endBattle(party, now) {
   party.shots = [];
   party.hazards = [];
   party.late = [];
+  party.gifts = [];
   party.walls = [];
   party.minions = [];
   party.seal = null;
@@ -2235,6 +2322,7 @@ function snapshot(party, now) {
       cnt: party.seal.cnt || 0,
     },
     hazards: party.hazards.filter((h) => h.t1 - bt <= h.tot + 0.01 && !(h.t2 != null && bt >= h.t2) && !(h.k === 'share' && bt >= h.t1)).map((h) => hazardView(h, bt)),
+    gifts: party.gifts.map((q) => [Math.round(q.x), Math.round(q.y), Math.round(q.vx), Math.round(q.vy), q.g, q.id]),
     walls: party.walls.map((q) => [q.id, q.x, q.y, q.w, q.h, bt >= q.on ? 1 : 0]),
     minions: party.minions.filter((m) => !m.dead).map((m) => [Math.round(m.x), Math.round(m.y), m.r, m.kind, Math.round((m.hp / m.maxHp) * 100), m.id, m.look, m.kind === 2 ? r1(Math.max(0, m.until - bt)) : 0]),
     bullets: party.bullets.map((bl) => [

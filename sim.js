@@ -270,6 +270,7 @@ function botAct(party, p, bot, now) {
     });
   }
 
+  for (const q of party.gifts) if (q.g !== 'C' && Math.hypot(q.x - p.x, q.y - p.y) < 260 && Math.random() < lv.see) seen.push({ x: q.x, y: q.y, vx: q.vx, vy: q.vy, r: q.r, dmg: 0.5 });
   for (const m of party.minions) {
     if (Math.hypot(m.x - p.x, m.y - p.y) > 260 || Math.random() > lv.see) continue;
     seen.push({ x: m.x, y: m.y, vx: m.vx, vy: m.vy, r: m.r, dmg: m.dmg });
