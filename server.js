@@ -126,6 +126,7 @@ app.prepare().then(() => {
     });
 
     socket.on('partyInput', (input) => G.setInput(partyOf(socket), socket.id, input));
+    socket.on('at', (seq, ep, x, y) => G.moveTo(partyOf(socket), socket.id, seq, ep, x, y, Date.now()));
     socket.on('shoot', ({ angle } = {}) => G.shoot(partyOf(socket), socket.id, angle));
     socket.on('stopShoot', () => G.stopShoot(partyOf(socket), socket.id));
     socket.on('dash', () => {

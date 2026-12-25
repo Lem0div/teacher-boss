@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
@@ -52,6 +52,8 @@ type PPlayer = {
   rapid: number;
   haste: number;
   mul: number; // 지금 이동 속도 배율
+  seq: number; // 서버가 받은 내 위치 번호
+  ep: number; // 서버가 자리를 옮긴 횟수
   beam: number;
   whirl: number;
   buff: number;
@@ -140,8 +142,11 @@ type PartyState = {
   pvp?: PvpInfo;
 };
 // PVP서버: 한 명이 보스. 대기실에서 보스가 선생님 모습과 스킬 6개를 고른다
-type PvpInfo = { bossId: string; bossName: string; look: string; picks: string[]; cds: number[]; spd: number; left: number };
-type BossSkill = { id: string; name: string; icon: string; cd: number; desc: string; big: boolean };
+type PvpInfo = { bossId: string; bossName: string; look: string; picks: string[]; cds: number[]; seq: number; ep: number; spd: number; left: number };
+type BossSkill = { id: string; name: string; icon: string; cd: number; desc: string; big: boolean; star: number };
+// 보스 스킬 칸: 1~3번은 1성(1페이즈부터), 4~5번은 2성(2페이즈부터), 6번은 3성(3페이즈부터)
+const SLOT_STAR = [1, 1, 1, 2, 2, 3];
+const STAR_COLOR = ['', '#4c9bff', '#9b6bff', '#ffb800'];
 type JoinRes = { teachers?: Teacher[]; skills?: BossSkill[]; ok?: boolean; error?: string; teacher?: Teacher; jobs?: Job[]; config?: Config; diff?: Diff };
 type Result = {
   won: boolean;
@@ -254,10 +259,11 @@ export default function PartyPage() {
 
     // ---------- 클라이언트 상태 ----------
     const local = { x: MW / 2, y: MH - 200, moveT: 0, dashLeft: 0, dashDx: 0, dashDy: 0, vy: 0, init: false, dashCdAt: 0 };
-    // 서버 위치는 왕복 지연(RTT)만큼 늦게 도착한다. 그래서 "지금 내 위치"가 아니라
-    // "RTT 전의 내 위치"와 비교해야 대시처럼 빠르게 움직일 때 뒤로 끌려가지 않는다.
-    const hist: { t: number; x: number; y: number }[] = [];
-    const corr = { x: 0, y: 0 };
+    // 서버에 보낸 내 위치들 (번호로 서버 답과 맞춰 본다)
+    const sent: { seq: number; x: number; y: number }[] = [];
+    let sentSeq = 0;
+    let reportAt = 0;
+    let sentEp = -1;
     let rtt = 0;
     const skillReadyAt = { q: 0, e: 0 }; // 서버 답이 오기 전에도 쿨타임이 바로 돌게
     let newSnap = false;
@@ -875,7 +881,7 @@ export default function PartyPage() {
           setPvp(v);
           const t = teachersRef.current.find((q) => q.id === v.look);
           if (t) {
-            const tc = { ...t, name: v.bossName ? `${v.bossName} (${t.subject} 선생님)` : t.name, phases: ['1페이즈', '분노'] };
+            const tc = { ...t, name: v.bossName ? `${v.bossName} (${t.subject} 선생님)` : t.name, phases: ['1페이즈', '2페이즈', '3페이즈'] };
             teacherRef.current = tc;
             setTeacher(tc);
           }
@@ -2693,18 +2699,44 @@ export default function PartyPage() {
             }
           }
 
-          // 내 캐릭터 예측 이동 (서버와 같은 shared/movement.js)
-          if (myS) {
+          // 내 캐릭터 이동: 내 화면에서 움직인 위치를 서버에 보내고, 서버는 그대로 따라온다.
+          // 서버가 받아들인 위치가 보낸 것과 다를 때만(벽, 순간 이동 방지 등) 그 차이를 더한다
+          const reconcile = (o: { x: number; y: number }, seq: number, x: number, y: number) => {
+            if (!newSnap) return;
+            newSnap = false;
+            while (sent.length && sent[0].seq < seq) sent.shift();
+            if (!sent.length || sent[0].seq !== seq) return;
+            const ex = x - sent[0].x;
+            const ey = y - sent[0].y;
+            if (Math.hypot(ex, ey) < 1) return;
+            o.x += ex;
+            o.y += ey;
+            for (const e of sent) {
+              e.x += ex;
+              e.y += ey;
+            }
+          };
+          const report = (o: { x: number; y: number }, ep: number) => {
             const pt = performance.now();
-            if (!local.init || myS.state !== 'alive' || !playing) {
+            if (pt - reportAt < 28) return;
+            reportAt = pt;
+            const x = Math.round(o.x * 10) / 10;
+            const y = Math.round(o.y * 10) / 10;
+            sent.push({ seq: ++sentSeq, x, y });
+            if (sent.length > 120) sent.shift();
+            socket.emit('at', sentSeq, ep, x, y);
+          };
+          if (myS) {
+            if (!local.init || myS.state !== 'alive' || !playing || myS.ep !== sentEp) {
               local.x = myS.x;
               local.y = myS.y;
               local.moveT = 0;
               local.dashLeft = 0;
               local.init = true;
-              hist.length = 0;
-              corr.x = corr.y = 0;
+              sent.length = 0;
+              sentEp = myS.ep;
             } else {
+              reconcile(local, myS.seq, myS.x, myS.y);
               Movement.step(
                 local,
                 s.show?.k === 'type' ? null : keys,
@@ -2713,88 +2745,27 @@ export default function PartyPage() {
                 (s.walls || []).filter((q) => q[5]).map((q) => ({ x: q[1], y: q[2], w: q[3], h: q[4] })),
                 s.show?.k === 'gravity' ? { floor: s.show.floor ?? 470 } : null
               );
-
-              // 새 스냅샷이 오면: RTT 전 내 위치와 서버 위치의 차이만 보정
-              if (newSnap && hist.length) {
-                const want = pt - rtt - 17; // 서버 틱 절반만큼 더 과거
-                let h = hist[0];
-                for (const e of hist) {
-                  if (e.t <= want) h = e;
-                  else break;
-                }
-                const ex = myS.x - h.x;
-                const ey = myS.y - h.y;
-                const err = Math.hypot(ex, ey);
-                if (err > 280) {
-                  local.x += ex;
-                  local.y += ey;
-                  for (const e of hist) {
-                    e.x += ex;
-                    e.y += ey;
-                  }
-                  corr.x = corr.y = 0;
-                } else if (err > 2) {
-                  corr.x = ex;
-                  corr.y = ey;
-                } else {
-                  corr.x = corr.y = 0;
-                }
-              }
-              // 보정은 몇 프레임에 나눠서 부드럽게
-              const a = Math.min(1, dt * 10);
-              const cx = corr.x * a;
-              const cy = corr.y * a;
-              if (cx || cy) {
-                local.x = clampN(local.x + cx, PLAYER_R, MW - PLAYER_R);
-                local.y = clampN(local.y + cy, PLAYER_R, MH - PLAYER_R);
-                corr.x -= cx;
-                corr.y -= cy;
-                for (const e of hist) {
-                  e.x += cx;
-                  e.y += cy;
-                }
-              }
+              if (s.show?.k !== 'type') report(local, myS.ep);
             }
-            hist.push({ t: pt, x: local.x, y: local.y });
-            while (hist.length && pt - hist[0].t > 1500) hist.shift();
-            newSnap = false;
           }
 
-          // 보스 보간 (내가 보스면 내 캐릭터처럼 바로 움직이고, 서버 위치와의 차이만 조금씩 맞춘다)
+          // 보스 (내가 보스면 내 캐릭터처럼 바로 움직인다)
           const iAmBoss = amBoss();
-          if (s.boss && iAmBoss && rboss.init && (s.pvp?.spd ?? 0) > 0 && Math.hypot(s.boss.x - rboss.x, s.boss.y - rboss.y) < 160) {
-            const pt = performance.now();
+          if (s.boss && iAmBoss && rboss.init && s.pvp && s.pvp.spd > 0) {
+            if (sentEp !== s.pvp.ep) {
+              sentEp = s.pvp.ep;
+              sent.length = 0;
+            }
+            reconcile(rboss, s.pvp.seq, s.boss.x, s.boss.y);
             const m = { x: rboss.x, y: rboss.y, vx: bossVel.vx, vy: bossVel.vy };
-            Movement.bossStep(m, keys, dt, s.pvp!.spd, BOSS_HIT_R + 8);
-            if (newSnap && hist.length) {
-              let h = hist[0];
-              for (const e of hist) {
-                if (e.t <= pt - rtt - 17) h = e;
-                else break;
-              }
-              corr.x = s.boss.x - h.x;
-              corr.y = s.boss.y - h.y;
-              newSnap = false;
-            }
-            const a = Math.min(1, dt * 8);
-            const cx = corr.x * a;
-            const cy = corr.y * a;
-            corr.x -= cx;
-            corr.y -= cy;
-            for (const e of hist) {
-              e.x += cx;
-              e.y += cy;
-            }
-            rboss.x = m.x + cx;
-            rboss.y = m.y + cy;
-            bossVel.vx = m.vx;
-            bossVel.vy = m.vy;
-            hist.push({ t: pt, x: rboss.x, y: rboss.y });
-            while (hist.length > 90) hist.shift();
+            Movement.bossStep(m, keys, dt, s.pvp.spd, BOSS_HIT_R + 8);
+            Object.assign(rboss, { x: m.x, y: m.y });
+            Object.assign(bossVel, { vx: m.vx, vy: m.vy });
+            report(rboss, s.pvp.ep);
           } else if (s.boss) {
             if (iAmBoss) {
-              hist.length = 0;
-              corr.x = corr.y = bossVel.vx = bossVel.vy = 0;
+              sent.length = 0;
+              bossVel.vx = bossVel.vy = 0;
             }
             if (!rboss.init || Math.hypot(s.boss.x - rboss.x, s.boss.y - rboss.y) > 160) {
               rboss.x = s.boss.x;
@@ -3457,12 +3428,32 @@ export default function PartyPage() {
               ctx.globalAlpha = near ? 0.35 : 1;
               const S = 56;
               const gap = 20;
-              const x0 = W / 2 - (S * 6 + gap * 5) / 2;
+              const wide = 22; // 별 등급이 바뀌는 곳은 더 벌린다
+              let x = W / 2 - 48 - (S * 6 + gap * 5 + wide * 2) / 2; // 오른쪽 미니맵을 피해 왼쪽으로
+              const ph = s.boss?.phase ?? 0;
               v.picks.forEach((id, i) => {
+                const star = SLOT_STAR[i];
+                if (i && star !== SLOT_STAR[i - 1]) x += wide;
                 const k = skillsRef.current.find((q) => q.id === id);
-                if (!k) return;
-                const left = Math.max(0, (v.cds[i] || 0) * 1000 - (performance.now() - stateAt));
-                drawSlot(ctx, x0 + i * (S + gap), H - 82, S, String(i + 1), k.icon, k.name, left, k.cd * 1000, k.big ? '#ffb800' : RED);
+                if (k) {
+                  const lock = ph + 1 < star;
+                  const left = Math.max(0, (v.cds[i] || 0) * 1000 - (performance.now() - stateAt));
+                  if (star !== SLOT_STAR[i - 1]) {
+                    const n = SLOT_STAR.filter((q) => q === star).length;
+                    const w = n * S + (n - 1) * gap;
+                    ctx.beginPath();
+                    ctx.roundRect(x - 11, H - 108, w + 22, 104, 14);
+                    ctx.fillStyle = 'rgba(255,253,247,0.88)';
+                    ctx.fill();
+                    ctx.lineWidth = 2.5;
+                    ctx.strokeStyle = lock ? '#b9ad9a' : STAR_COLOR[star];
+                    ctx.stroke();
+                    txt(ctx, '★'.repeat(star), x + w / 2, H - 91, 13, lock ? '#b9ad9a' : STAR_COLOR[star], 'center', '#fff', 'title', 3);
+                  }
+                  drawSlot(ctx, x, H - 80, S, String(i + 1), k.icon, k.name, lock ? 1 : left, lock ? 0 : k.cd * 1000, STAR_COLOR[star]);
+                  if (lock) txt(ctx, `${star}페이즈`, x + S / 2, H - 80 + S / 2 + 5, 13, '#fff', 'center', INK, 'title', 4);
+                }
+                x += S + gap;
               });
               ctx.globalAlpha = 1;
             }
@@ -3578,12 +3569,20 @@ export default function PartyPage() {
 
   const isHost = myId !== '' && myId === hostId;
   const isBoss = isPvp && !!pvp && pvp.bossId === myId;
-  const startNote = !isPvp ? '' : !pvp?.bossId ? '보스를 할 사람이 필요해' : players.length < 2 ? '도전자가 1명 이상 필요해' : pvp.picks.length < 6 ? `보스가 스킬을 고르는 중 (${pvp.picks.length}/6)` : '';
+  const startNote = !isPvp ? '' : !pvp?.bossId ? '보스를 할 사람이 필요해' : players.length < 2 ? '도전자가 1명 이상 필요해' : pvp.picks.some((q) => !q) ? `보스가 스킬을 고르는 중 (${pvp.picks.filter(Boolean).length}/6)` : '';
   const setBoss = (o: { look?: string; picks?: string[] }) => socketRef.current?.emit('pvpSet', o);
   const togglePick = (id: string) => {
     if (!pvp) return;
-    if (pvp.picks.includes(id)) setBoss({ picks: pvp.picks.filter((q) => q !== id) });
-    else if (pvp.picks.length < 6) setBoss({ picks: [...pvp.picks, id] });
+    const star = skillsRef.current.find((k) => k.id === id)?.star;
+    const next = pvp.picks.slice();
+    const at = next.indexOf(id);
+    if (at >= 0) next[at] = '';
+    else {
+      // 같은 별 등급의 빈 칸에 넣고, 빈 칸이 없으면 그 등급의 마지막 칸과 바꾼다
+      const free = SLOT_STAR.findIndex((q, i) => q === star && !next[i]);
+      next[free >= 0 ? free : SLOT_STAR.lastIndexOf(star ?? 1)] = id;
+    }
+    setBoss({ picks: next });
   };
   const jobOf = (id: string) => jobs.find((j) => j.id === id);
   const maxDealt = Math.max(1, ...(result?.players.map((p) => p.dealt) ?? [1]));
@@ -3641,8 +3640,8 @@ export default function PartyPage() {
             {status === 'waiting' && isPvp && (
               <div className="ov-card card tape pvp-card">
                 <h2>PVP서버</h2>
-                <div className="ov-sub">한 명이 보스, 나머지는 한 팀. 보스를 잡으면 도전자 승리, 전멸하거나 5분이 지나면 보스 승리!</div>
-                <div className="pvp-vs">
+                <div className="ov-sub">한 명이 보스, 나머지는 한 팀. 보스를 잡으면 도전자 승리, 전멸하거나 8분이 지나면 보스 승리!</div>
+                <div className={`pvp-vs${isBoss ? ' compact' : ''}`}>
                   <div className={`pvp-boss${pvp?.bossId ? '' : ' none'}`} style={cssVar(teacher?.color || '#e8475f')}>
                     <b>보스</b>
                     {pvp?.bossId && teacher ? <BossSprite id={teacher.id} color={teacher.color} scale={0.62} /> : <span className="q">?</span>}
@@ -3688,31 +3687,57 @@ export default function PartyPage() {
                           {q.subject}
                         </button>
                       ))}
-                      <span className="cnt">
-                        스킬 <b>{pvp.picks.length}</b>/6
-                      </span>
+                    </div>
+                    <div className="pvp-slots">
+                      {[1, 2, 3].map((star) => (
+                        <div key={star} className="grp" style={cssVar(STAR_COLOR[star])}>
+                          <h4>
+                            {'★'.repeat(star)} <small>{star}페이즈부터</small>
+                          </h4>
+                          <div>
+                            {pvp.picks.map((id, i) => {
+                              if (SLOT_STAR[i] !== star) return null;
+                              const k = skillsRef.current.find((q) => q.id === id);
+                              return (
+                                <button key={i} className={k ? 'on' : ''} title={k ? '누르면 빼기' : ''} onClick={() => k && togglePick(k.id)}>
+                                  <i>{i + 1}</i>
+                                  {k ? <Icon name={k.icon} scale={1.1} /> : <span className="plus">+</span>}
+                                  <b>{k ? k.name : '빈 칸'}</b>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
                     </div>
                     <div className="pvp-skills">
-                      {skillsRef.current.map((k) => {
-                        const at = pvp.picks.indexOf(k.id);
-                        return (
-                          <button key={k.id} className={`pvp-skill${at >= 0 ? ' on' : ''}`} disabled={at < 0 && pvp.picks.length >= 6} onClick={() => togglePick(k.id)}>
-                            {at >= 0 && <i>{at + 1}</i>}
-                            <b>{k.name}</b>
-                            <small>{k.desc}</small>
-                            <em>
-                              {k.cd}초{k.big ? ' · 맵 전체' : ''}
-                            </em>
-                          </button>
-                        );
-                      })}
+                      {[1, 2, 3].map((star) => (
+                        <Fragment key={star}>
+                          <h4 style={cssVar(STAR_COLOR[star])}>
+                            {'★'.repeat(star)} {star}성 스킬 <small>{['', '3개', '2개', '1개 (보스 무적)'][star]}</small>
+                          </h4>
+                          {skillsRef.current
+                            .filter((k) => k.star === star)
+                            .map((k) => {
+                              const at = pvp.picks.indexOf(k.id);
+                              return (
+                                <button key={k.id} className={`pvp-skill${at >= 0 ? ' on' : ''}`} onClick={() => togglePick(k.id)}>
+                                  {at >= 0 && <i>{at + 1}</i>}
+                                  <b>{k.name}</b>
+                                  <small>{k.desc}</small>
+                                  <em>{k.cd}초</em>
+                                </button>
+                              );
+                            })}
+                        </Fragment>
+                      ))}
                     </div>
                   </>
                 )}
                 <div className="controls">
                   {isBoss ? (
                     <>
-                      <span className="key sm">WASD</span> 이동 <span className="key sm">마우스</span> 노릴 곳(자동 공격) <span className="key sm">1</span>~<span className="key sm">6</span> 스킬
+                      <span className="key sm">WASD</span> 이동 <span className="key sm">마우스</span> 노릴 곳 <span className="key sm">1</span>~<span className="key sm">6</span> 스킬
                     </>
                   ) : (
                     <>
@@ -3721,7 +3746,7 @@ export default function PartyPage() {
                     </>
                   )}
                 </div>
-                <div style={{ marginTop: 10, textAlign: 'center' }}>
+                <div className="pvp-go">
                   {isHost ? (
                     <button className="btn btn-pink btn-lg" disabled={!!startNote} onClick={start}>
                       {startNote || '전투 시작 →'}

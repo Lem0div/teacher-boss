@@ -1458,7 +1458,7 @@ b {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
-  max-height: 232px;
+  max-height: 200px;
   padding: 4px;
   overflow: auto;
 }
@@ -1511,4 +1511,108 @@ b {
   color: #fff;
   background: var(--ink);
   border-radius: 50%;
+}
+
+.pvp-skills h4 {
+  --c: var(--ink);
+  grid-column: 1 / -1;
+  margin: 4px 0 0;
+  font-family: var(--title);
+  font-size: 14px;
+  font-weight: 400;
+  color: color-mix(in srgb, var(--c) 75%, var(--ink));
+}
+.pvp-slots {
+  display: grid;
+  grid-template-columns: 3fr 2fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.pvp-slots .grp {
+  --c: var(--ink);
+  min-width: 0;
+  padding: 5px 7px 7px;
+  border: 2.5px solid var(--c);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--c) 10%, white);
+}
+.pvp-slots h4 {
+  margin: 0 0 4px;
+  font-family: var(--title);
+  font-size: 13px;
+  font-weight: 400;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--c) 75%, var(--ink));
+}
+.pvp-slots h4 small {
+  font-size: 11px;
+}
+.pvp-slots .grp > div {
+  display: flex;
+  gap: 6px;
+}
+.pvp-slots button {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 62px;
+  padding: 3px 2px;
+  color: var(--ink);
+  background: #fff;
+  border: 2px dashed var(--ink);
+  border-radius: 10px;
+}
+.pvp-slots button.on {
+  border-style: solid;
+  cursor: pointer;
+}
+.pvp-slots button b {
+  max-width: 100%;
+  overflow: hidden;
+  font-family: var(--title);
+  font-size: 11px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pvp-slots button i {
+  position: absolute;
+  top: 2px;
+  left: 5px;
+  font-family: var(--title);
+  font-size: 12px;
+  font-style: normal;
+}
+.pvp-slots .plus {
+  font-family: var(--title);
+  font-size: 22px;
+  line-height: 1;
+}
+
+/* 보스일 때는 스킬을 고를 자리가 필요해서 위쪽을 작게 */
+.pvp-vs.compact {
+  margin: 6px 0;
+}
+.pvp-vs.compact .pvp-boss {
+  padding: 5px;
+}
+.pvp-vs.compact .pvp-boss canvas {
+  display: none !important;
+}
+.pvp-vs.compact .slot {
+  min-height: 44px;
+  padding: 2px 8px;
+}
+.pvp-go {
+  position: sticky;
+  bottom: -14px;
+  margin-top: 8px;
+  padding: 4px 0;
+  text-align: center;
+  background: var(--card, #fffdf7);
 }

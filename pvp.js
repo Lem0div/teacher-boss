@@ -1,55 +1,62 @@
 // PVP서버: 한 명이 보스(선생님), 나머지는 한 팀. 방은 하나(id 'pvp')이고 항상 열려 있다.
-// 전투 규칙은 보스전(game.js)과 똑같고, 보스만 사람이 움직이면서 고른 스킬 6개를 1~6 키로 쓴다.
+// 전투 규칙은 보스전(game.js)과 똑같고, 보스만 사람이 움직이면서 고른 스킬 6개(1성 3개, 2성 2개, 3성 1개)를 1~6 키로 쓴다. 기본 공격은 없다.
 const P = {
   MAX: 7, // 보스 1 + 도전자 6
   PICKS: 6,
-  HP: 3500, // 도전자 1명일 때 보스 체력
+  HP: 7000, // 도전자 1명일 때 보스 체력
   HP_EXTRA: 1.55, // 도전자가 1명 늘 때마다 +155% (사람 수에 맞춰 팽팽하게)
-  LIMIT_S: 300, // 이 시간까지 버티면 보스 승리
-  GCD: 0.55, // 스킬과 스킬 사이 최소 간격(초)
-  BUFFER: 0.6, // 아직 못 쓸 때 눌러도 이 시간 안이면 이어서 나감
-  PHASE_CD: 0.8, // 2페이즈부터 쿨타임 배율
+  LIMIT_S: 480, // 이 시간까지 버티면 보스 승리
+  BUFFER: 1, // 아직 못 쓸 때 눌러도 이 시간 안이면 이어서 나감
+  PHASE_CD: [1, 0.85, 0.7], // 페이즈별 쿨타임 배율
+  SLOTS: [1, 1, 1, 2, 2, 3], // 칸마다 끼울 수 있는 별 등급. 2성은 2페이즈, 3성은 3페이즈부터 쓸 수 있다
   SPEED: 1.05, // 보스 이동 속도 배율
-  BASIC: { cd: 1.1, a: { type: 'fan', n: 3, speed: 200, spread: 0.2, r: 6, shape: 0, color: 5 } }, // 자동으로 나가는 기본 공격
   BACK_MS: 15000, // 결과가 나오고 이 시간 뒤 자동으로 대기실
 };
 // 난이도: 중간고사와 비슷하게
-const DIFF = { id: 'pvp', name: 'PVP', tag: 'PVP', desc: '한 명이 보스, 나머지는 한 팀', phases: 2, dmg: 1.2, overlap: true, hp: 1, cd: 1, bullet: 1, dens: 1, warn: 1.1, coop: true, minPlayers: 1, mech: [99, 99], share: 0, spreadDmg: 0, reveal: 0.35, score: 1, maxRank: 1 };
+const DIFF = { id: 'pvp', name: 'PVP', tag: 'PVP', desc: '한 명이 보스, 나머지는 한 팀', phases: 3, dmg: 1.2, overlap: true, hp: 1, cd: 1, bullet: 1, dens: 1, warn: 1.1, coop: true, minPlayers: 1, mech: [99, 99], share: 0, spreadDmg: 0, reveal: 0.35, score: 1, maxRank: 1 };
 
 // 보스 스킬 목록. a 는 teachers.js 의 공격과 같은 모양, cd 는 쿨타임(초), big 은 한 번에 하나만 쓸 수 있는 큰 기술
 const SKILLS = [
-  { id: 'rain', name: '글자 소나기', icon: 'pencil', cd: 4, desc: '위에서 글자가 쏟아진다', a: { type: 'rain', n: 16, speed: 185, r: 6, shape: 1, color: 0 } },
-  { id: 'book', name: '국어사전 쿵!', icon: 'book', cd: 4, desc: '마우스 위치에 사전이 떨어진다', a: { type: 'slam', obj: 'book', r: 66, warn: 1.1, dmg: 1, extra: 3 } },
-  { id: 'ruler', name: '자로 쭉!', icon: 'laser', cd: 4, desc: '마우스 쪽으로 레이저 세 줄', a: { type: 'line', mode: 'aim', count: 3, warn: 1.0, width: 24, dmg: 1, active: 0.35 } },
-  { id: 'grid', name: '격자 무늬', icon: 'breaker', cd: 7, desc: '가로세로 레이저 여섯 줄', a: { type: 'line', mode: 'grid', count: 6, warn: 1.2, width: 22, dmg: 1, active: 0.35 } },
-  { id: 'ring', name: '동그라미 그리기', icon: 'barrier', cd: 6, desc: '빈틈 있는 충격파 두 번', a: { type: 'shockwave', speed: 175, thick: 18, dmg: 1, gaps: 3, warn: 0.9, count: 2, gap: 0.9 } },
-  { id: 'cross', name: '더하기 빼기', icon: 'whirl', cd: 6, desc: '네 갈래로 돌면서 쏜다', a: { type: 'cross', arms: 4, dur: 2.0, interval: 0.14, speed: 170, rotSpeed: 1.1, r: 5, shape: 4, color: 2 } },
-  { id: 'spiral', name: 'ABC 회오리', icon: 'fortress', cd: 7, desc: '별이 빙글빙글 회오리친다', a: { type: 'spiral', count: 26, arms: 3, speed: 155, r: 5, shape: 2, color: 3, interval: 0.1, step: 0.33 } },
-  { id: 'flower', name: '꽃가루 폭발', icon: 'spread', cd: 5, desc: '사방으로 빠르고 느린 탄', a: { type: 'flower', n: 18, speeds: [150, 205], r: 6, shape: 0, color: 7 } },
-  { id: 'magnet', name: '자석 구슬', icon: 'convert', cd: 6, desc: '도전자를 따라가는 구슬 셋', a: { type: 'homing', count: 3, speed: 105, turn: 1.6, life: 2.4, r: 8, shape: 3, color: 3 } },
-  { id: 'globe', name: '지구본 데굴데굴', icon: 'big', cd: 6, desc: '옆에서 큰 지구본이 굴러온다', a: { type: 'side', n: 6, speed: 175, r: 17, shape: 5, color: 2 } },
-  { id: 'rush', name: '세계 일주 돌진', icon: 'dash', cd: 6, desc: '마우스 쪽으로 두 번 돌진', a: { type: 'charge', count: 2, warn: 0.75, speed: 720, dmg: 2 } },
-  { id: 'jump', name: '중력 점프', icon: 'plane', cd: 6, desc: '마우스 위치로 점프해서 쾅', a: { type: 'jump', count: 1, r: 85, warn: 1.1, dmg: 2, n: 12, speed: 175 } },
-  { id: 'sweep', name: '빙글 레이저', icon: 'beam', cd: 9, desc: '레이저 두 줄이 돌면서 쓴다', a: { type: 'sweep', arms: 2, rot: 0.75, dur: 2.6, warn: 1.1, width: 18, dmg: 1 } },
-  { id: 'pool', name: '부글부글 용액', icon: 'rally', cd: 6, desc: '마우스 위치와 근처에 웅덩이', a: { type: 'pool', count: 3, r: 55, warn: 1.0, life: 5, dmg: 1 } },
-  { id: 'notes', name: '받아쓰기 공책', icon: 'postit', cd: 9, desc: '쫓아가는 공책 셋 소환', a: { type: 'summon', kind: 'chase', look: 'note', count: 3, hp: 30, speed: 90, life: 8, r: 12, dmg: 1 } },
-  { id: 'abc', name: '알파벳 친구들', icon: 'star', cd: 8, desc: '튕겨 다니는 알파벳 넷 소환', a: { type: 'summon', kind: 'bounce', look: 'abc', count: 4, hp: 30, speed: 130, life: 8, r: 11, dmg: 1 } },
-  { id: 'bomb', name: '밀린 숙제', icon: 'lead', cd: 17, desc: '10초 안에 못 부수면 모두 피해', a: { type: 'bomb', look: '숙제', hp: 100, life: 10, dmg: 2 } },
-  { id: 'graph', name: 'y = ax 그래프', icon: 'rapid', cd: 14, big: true, desc: '맵 전체를 도는 직선', a: { type: 'graph', turns: 2, rot: 0.55, warn: 2.0, width: 20, dmg: 1 } },
-  { id: 'spell', name: '맞춤법 원고지', icon: 'heal', cd: 13, big: true, desc: '맞춤법이 맞는 칸만 안전', a: { type: 'tiles', style: 'korean', safe: 2, warn: 2.8, dmg: 2 } },
-  { id: 'map', name: '세계지도', icon: 'shield', cd: 13, big: true, desc: '문제의 나라가 있는 대륙만 안전', a: { type: 'tiles', style: 'map', steps: 1, warn: 3.2, dmg: 2 } },
-  { id: 'acid', name: '산·염기 반응', icon: 'timeStop', cd: 12, big: true, desc: '바둑판이 번갈아 펑펑', a: { type: 'tiles', style: 'science', steps: 3, warn: 2.0, next: 1.5, dmg: 1 } },
-  { id: 'exam', name: '객관식 시험', icon: 'crown', cd: 13, big: true, desc: '정답 단어가 있는 줄만 안전', a: { type: 'tiles', style: 'english', steps: 1, warn: 3.2, dmg: 2 } },
-  { id: 'gaze', name: '눈 마주치면 발표!', icon: 'guard', cd: 14, big: true, desc: '책장 뒤에 안 숨으면 피해', a: { type: 'hide', steps: 1, warn: 2.4, next: 2.4, dmg: 2 } },
-  { id: 'stop', name: 'Red Light!', icon: 'skull', cd: 12, big: true, desc: '돌아본 동안 움직이면 피해', a: { type: 'mugung', steps: 2, stop: 1.1, n: 8, speed: 125, dmg: 2 } },
+  { id: 'rain', star: 1, name: '글자 소나기', icon: 'pencil', cd: 4, desc: '위에서 글자가 쏟아진다', a: { type: 'rain', n: 16, speed: 185, r: 6, shape: 1, color: 0 } },
+  { id: 'book', star: 1, name: '국어사전 쿵!', icon: 'book', cd: 4, desc: '마우스 위치에 사전이 떨어진다', a: { type: 'slam', obj: 'book', r: 66, warn: 1.1, dmg: 1, extra: 3 } },
+  { id: 'ruler', star: 1, name: '자로 쭉!', icon: 'laser', cd: 4, desc: '마우스 쪽으로 레이저 세 줄', a: { type: 'line', mode: 'aim', count: 3, warn: 1.0, width: 24, dmg: 1, active: 0.35 } },
+  { id: 'grid', star: 2, name: '격자 무늬', icon: 'breaker', cd: 7, desc: '가로세로 레이저 여섯 줄', a: { type: 'line', mode: 'grid', count: 6, warn: 1.2, width: 22, dmg: 1, active: 0.35 } },
+  { id: 'ring', star: 1, name: '동그라미 그리기', icon: 'barrier', cd: 6, desc: '빈틈 있는 충격파 두 번', a: { type: 'shockwave', speed: 175, thick: 18, dmg: 1, gaps: 3, warn: 0.9, count: 2, gap: 0.9 } },
+  { id: 'cross', star: 1, name: '더하기 빼기', icon: 'whirl', cd: 6, desc: '네 갈래로 돌면서 쏜다', a: { type: 'cross', arms: 4, dur: 2.0, interval: 0.14, speed: 170, rotSpeed: 1.1, r: 5, shape: 4, color: 2 } },
+  { id: 'spiral', star: 1, name: 'ABC 회오리', icon: 'fortress', cd: 7, desc: '별이 빙글빙글 회오리친다', a: { type: 'spiral', count: 26, arms: 3, speed: 155, r: 5, shape: 2, color: 3, interval: 0.1, step: 0.33 } },
+  { id: 'flower', star: 1, name: '꽃가루 폭발', icon: 'spread', cd: 5, desc: '사방으로 빠르고 느린 탄', a: { type: 'flower', n: 18, speeds: [150, 205], r: 6, shape: 0, color: 7 } },
+  { id: 'magnet', star: 1, name: '자석 구슬', icon: 'convert', cd: 6, desc: '도전자를 따라가는 구슬 셋', a: { type: 'homing', count: 3, speed: 105, turn: 1.6, life: 2.4, r: 8, shape: 3, color: 3 } },
+  { id: 'globe', star: 1, name: '지구본 데굴데굴', icon: 'big', cd: 6, desc: '옆에서 큰 지구본이 굴러온다', a: { type: 'side', n: 6, speed: 175, r: 17, shape: 5, color: 2 } },
+  { id: 'rush', star: 2, name: '세계 일주 돌진', icon: 'dash', cd: 6, desc: '마우스 쪽으로 두 번 돌진', a: { type: 'charge', count: 2, warn: 0.75, speed: 720, dmg: 2 } },
+  { id: 'jump', star: 2, name: '중력 점프', icon: 'plane', cd: 6, desc: '마우스 위치로 점프해서 쾅', a: { type: 'jump', count: 1, r: 85, warn: 1.1, dmg: 2, n: 12, speed: 175 } },
+  { id: 'sweep', star: 2, name: '빙글 레이저', icon: 'beam', cd: 9, desc: '레이저 두 줄이 돌면서 쓴다', a: { type: 'sweep', arms: 2, rot: 0.75, dur: 2.6, warn: 1.1, width: 18, dmg: 1 } },
+  { id: 'pool', star: 1, name: '부글부글 용액', icon: 'rally', cd: 6, desc: '마우스 위치와 근처에 웅덩이', a: { type: 'pool', count: 3, r: 55, warn: 1.0, life: 5, dmg: 1 } },
+  { id: 'notes', star: 1, name: '받아쓰기 공책', icon: 'postit', cd: 9, desc: '쫓아가는 공책 셋 소환', a: { type: 'summon', kind: 'chase', look: 'note', count: 3, hp: 30, speed: 90, life: 8, r: 12, dmg: 1 } },
+  { id: 'abc', star: 1, name: '알파벳 친구들', icon: 'star', cd: 8, desc: '튕겨 다니는 알파벳 넷 소환', a: { type: 'summon', kind: 'bounce', look: 'abc', count: 4, hp: 30, speed: 130, life: 8, r: 11, dmg: 1 } },
+  { id: 'bomb', star: 2, name: '밀린 숙제', icon: 'lead', cd: 17, desc: '10초 안에 못 부수면 모두 피해', a: { type: 'bomb', look: '숙제', hp: 100, life: 10, dmg: 2 } },
+  { id: 'graph', star: 2, name: 'y = ax 그래프', icon: 'rapid', cd: 14, big: true, desc: '맵 전체를 도는 직선', a: { type: 'graph', turns: 2, rot: 0.55, warn: 2.0, width: 20, dmg: 1 } },
+  { id: 'spell', star: 2, name: '맞춤법 원고지', icon: 'heal', cd: 13, big: true, desc: '맞춤법이 맞는 칸만 안전', a: { type: 'tiles', style: 'korean', safe: 2, warn: 2.8, dmg: 2 } },
+  { id: 'map', star: 2, name: '세계지도', icon: 'shield', cd: 13, big: true, desc: '문제의 나라가 있는 대륙만 안전', a: { type: 'tiles', style: 'map', steps: 1, warn: 3.2, dmg: 2 } },
+  { id: 'acid', star: 2, name: '산·염기 반응', icon: 'timeStop', cd: 12, big: true, desc: '바둑판이 번갈아 펑펑', a: { type: 'tiles', style: 'science', steps: 3, warn: 2.0, next: 1.5, dmg: 1 } },
+  { id: 'exam', star: 2, name: '객관식 시험', icon: 'crown', cd: 13, big: true, desc: '정답 단어가 있는 줄만 안전', a: { type: 'tiles', style: 'english', steps: 1, warn: 3.2, dmg: 2 } },
+  { id: 'gaze', star: 2, name: '눈 마주치면 발표!', icon: 'guard', cd: 14, big: true, desc: '책장 뒤에 안 숨으면 피해', a: { type: 'hide', steps: 1, warn: 2.4, next: 2.4, dmg: 2 } },
+  { id: 'stop', star: 2, name: 'Red Light!', icon: 'skull', cd: 12, big: true, desc: '돌아본 동안 움직이면 피해', a: { type: 'mugung', steps: 2, stop: 1.1, n: 8, speed: 125, dmg: 2 } },
+  // 3성: 선생님 특별 능력 (shows.js). 쓰는 동안 보스는 무적, 도전자가 이겨내면 보스가 기절한다
+  { id: 'collect', star: 3, name: '받아쓰기', icon: 'pencil', cd: 45, desc: '글자를 순서대로 밟게 한다', show: { type: 'collect', name: '받아쓰기', how: '글자를 순서대로 밟아!' } },
+  { id: 'solve', star: 3, name: '암산 사격', icon: 'big', cd: 45, desc: '정답 숫자만 쏘게 한다', show: { type: 'solve', name: '암산 사격', how: '정답 숫자만 쏴!' } },
+  { id: 'land', star: 3, name: '땅따먹기', icon: 'fortress', cd: 45, desc: '돌아다니며 땅을 칠하게 한다', show: { type: 'land', name: '땅따먹기', how: '돌아다니며 땅을 칠해!' } },
+  { id: 'gravity', star: 3, name: '중력 실험실', icon: 'plane', cd: 45, desc: '점프로 플라스크를 피하게 한다', show: { type: 'gravity', name: '중력 실험실', how: 'W로 점프! 굴러오는 플라스크를 피해!' } },
+  { id: 'type', star: 3, name: 'Spelling Bee', icon: 'star', cd: 45, desc: '영어 단어를 치게 한다', show: { type: 'type', name: 'Spelling Bee', how: '키보드로 영어 단어를 쳐!' } },
 ];
-const DEFAULT = ['book', 'ruler', 'rush', 'magnet', 'cross', 'spell'];
+const DEFAULT = ['book', 'ruler', 'magnet', 'rush', 'spell', 'solve'];
+// 같이 나오면 피할 수 없는 큰 기술끼리는 앞의 것이 끝나야 나간다. 나머지는 마음대로 겹쳐 쓸 수 있다
+const CLASH = { tiles: ['tiles', 'gaze', 'mugung'], hide: ['tiles', 'gaze', 'mugung'], mugung: ['tiles', 'gaze', 'mugung', 'graph'], graph: ['graph', 'mugung'] };
 const BODY = new Set(['charge', 'jump', 'hide']); // 몸으로 하는 기술
 
 module.exports = (G) => {
   const { C, M } = G;
   const skillOf = (id) => SKILLS.find((k) => k.id === id);
-  const acts = new Map(SKILLS.map((k) => [k.id, G.enlarge({ name: k.name, ...k.a })]));
+  const acts = new Map(SKILLS.filter((k) => k.a).map((k) => [k.id, G.enlarge({ name: k.name, ...k.a })]));
 
   function create(now) {
     const party = { id: 'pvp', pvp: true, teacher: null, diff: DIFF, hostId: null, players: new Map(), createdAt: now, bossId: null, bossP: null, picks: DEFAULT.slice(), look: 'math' };
@@ -68,8 +75,14 @@ module.exports = (G) => {
     if (party.status !== 'waiting' || party.bossId !== id) return;
     if (G.teacherOf(look)) party.look = look;
     if (Array.isArray(picks)) {
-      const ok = [...new Set(picks)].filter(skillOf);
-      if (ok.length <= P.PICKS) party.picks = ok;
+      // 칸마다 별 등급이 맞는 스킬만, 같은 스킬은 한 번만
+      const seen = new Set();
+      party.picks = P.SLOTS.map((star, i) => {
+        const k = skillOf(picks[i]);
+        if (!k || k.star !== star || seen.has(k.id)) return '';
+        seen.add(k.id);
+        return k.id;
+      });
     }
   }
   // 시작 직전: 보스를 도전자 명단에서 빼고 선생님을 만든다
@@ -77,18 +90,20 @@ module.exports = (G) => {
     if (party.status !== 'waiting') return '이미 싸우는 중이야';
     if (!party.bossId) return '보스를 할 사람이 있어야 해';
     if (party.players.size < 2) return '도전자가 1명 이상 있어야 해';
-    if (party.picks.length !== P.PICKS) return `보스가 스킬 ${P.PICKS}개를 골라야 해`;
+    if (party.picks.some((id) => !id)) return `보스가 스킬 ${P.PICKS}개를 골라야 해`;
     const p = party.players.get(party.bossId);
     party.players.delete(party.bossId);
     party.bossP = p;
     p.input = G.sanitizeInput(null);
     p.aim = { x: C.W / 2, y: C.H - 200, state: 'alive' };
     p.cds = party.picks.map(() => 0);
-    p.gcd = 1.5;
-    p.basic = 2;
+    p.autoAt = 0;
+    p.ep = (p.ep || 0) + 1;
+    p.seq = 0;
+    p.bud = 0;
     p.want = null;
     const t = G.teacherOf(party.look);
-    party.teacher = { ...t, speed: P.SPEED, special: null, phases: [{ name: '1페이즈', actions: [] }, { name: '분노', actions: [] }] };
+    party.teacher = { ...t, speed: P.SPEED, special: null, show: skillOf(party.picks[5]).show, phases: [1, 2, 3].map((n) => ({ name: `${n}페이즈`, actions: [] })) };
     return '';
   }
   // 대기실로
@@ -131,45 +146,65 @@ module.exports = (G) => {
     const p = party.bossP;
     if (p && p.id === id && party.status === 'playing' && party.picks[i]) p.want = { i, until: party.bt + P.BUFFER };
   }
+  // 직접 움직일 수 있는 때 (레이저를 쏘는 중에도 움직일 수 있다)
   const free = (party) => {
     const b = party.boss;
-    return !!b && !b.act && party.bt >= b.trans && party.bt >= b.stun && party.bt >= b.hold;
+    return !!b && !b.act && !party.show && party.bt >= b.trans && party.bt >= b.stun;
   };
   const speed = (party) => C.BOSS_SPEED * P.SPEED * (1 + 0.15 * party.boss.phase);
-  function move(party, dt) {
+  function move(party, dt, now) {
     const b = party.boss;
+    const p = party.bossP;
     b.air = 0;
-    M.bossStep(b, free(party) ? party.bossP.input : null, dt, speed(party), C.BOSS_R + 8);
+    const ok = free(party);
+    // 서버가 보스를 움직이는 동안(돌진, 특별 능력 등)에 보낸 옛 위치는 무시한다
+    if (!ok && p.wasFree) p.ep++;
+    p.wasFree = ok;
+    p.bud = Math.min(120, p.bud + speed(party) * 1.5 * dt);
+    if (ok && now - p.autoAt < G.AUTO_MS) return;
+    M.bossStep(b, ok ? p.input : null, dt, speed(party), C.BOSS_R + 8);
   }
+  // 보스 화면이 알려준 위치
+  function moveTo(party, id, seq, ep, x, y, now) {
+    const p = party.bossP;
+    if (!p || p.id !== id || party.status !== 'playing' || ep !== p.ep || !free(party)) return;
+    G.follow(party.boss, p, x, y, C.BOSS_R + 8);
+    p.seq = seq;
+    p.autoAt = now;
+  }
+  const running = (party, kind) => (kind === 'gaze' && party.boss.act?.type === 'hide') || G.hasHazard(party, [kind]);
   function canCast(party, k) {
     const b = party.boss;
-    if (party.bt < b.trans || party.bt < b.stun || b.act || party.bossP.gcd > 0) return false;
-    if (BODY.has(k.a.type) && party.bt < b.hold) return false;
-    if (k.big && (party.bt < b.sigUntil || G.hasHazard(party, ['graph', 'tiles', 'mugung']))) return false;
-    return true;
+    if (party.show) return k.star === 1 && party.bt >= party.show.t0 && ['collect', 'solve', 'land'].includes(party.show.k); // 도전자가 못 피하는 특별 능력 중에는 금지
+    if (k.star === 3) return true;
+    if (BODY.has(k.a.type) && b.act) return false; // 몸은 하나
+    return !(CLASH[k.a.type] || []).some((kind) => running(party, kind));
+  }
+  function startShow(party) {
+    const b = party.boss;
+    party.bullets = [];
+    party.hazards = [];
+    party.late = [];
+    party.walls = [];
+    party.minions = [];
+    b.streams = [];
+    b.act = null;
+    b.air = 0;
+    G.SHOW.start(party);
   }
   function control(party, dt) {
     const p = party.bossP;
     const b = party.boss;
-    p.gcd = Math.max(0, p.gcd - dt);
     p.cds = p.cds.map((v) => Math.max(0, v - dt));
-    if (party.bt < b.trans || party.bt < b.stun) return;
-    if (p.want) {
-      const { i, until } = p.want;
-      const k = skillOf(party.picks[i]);
-      if (party.bt > until) p.want = null;
-      else if (p.cds[i] <= 0 && canCast(party, k)) {
-        p.want = null;
-        p.gcd = P.GCD;
-        p.cds[i] = k.cd * (b.phase ? P.PHASE_CD : 1);
-        G.doAction(party, acts.get(k.id));
-        return;
-      }
-    }
-    p.basic -= dt;
-    if (p.basic <= 0 && !b.act) {
-      p.basic = P.BASIC.cd;
-      G.doAction(party, P.BASIC.a);
+    if (!p.want || party.bt < b.trans || party.bt < b.stun) return;
+    const { i, until } = p.want;
+    const k = skillOf(party.picks[i]);
+    if (party.bt > until || b.phase + 1 < k.star) p.want = null;
+    else if (p.cds[i] <= 0 && canCast(party, k)) {
+      p.want = null;
+      p.cds[i] = k.cd * P.PHASE_CD[Math.min(b.phase, 2)];
+      if (k.show) startShow(party);
+      else G.doAction(party, acts.get(k.id));
     }
   }
 
@@ -183,12 +218,14 @@ module.exports = (G) => {
       look: party.look,
       picks: party.picks,
       cds: on ? p.cds.map((v) => Math.round(v * 10) / 10) : [],
+      seq: p ? p.seq || 0 : 0,
+      ep: p ? p.ep || 0 : 0,
       spd: on && free(party) ? speed(party) : 0,
       left: party.startedAt ? Math.max(0, Math.ceil(P.LIMIT_S - ((party.endedAt || now) - party.startedAt) / 1000)) : P.LIMIT_S,
     };
   }
   const maxHp = (n) => Math.round(P.HP * (1 + P.HP_EXTRA * (Math.max(1, n) - 1)));
-  const publicSkills = SKILLS.map(({ id, name, icon, cd, desc, big }) => ({ id, name, icon, cd, desc, big: !!big }));
+  const publicSkills = SKILLS.map(({ id, name, icon, cd, desc, big, star }) => ({ id, name, icon, cd, desc, star, big: !!big }));
 
-  return { P, DIFF, SKILLS, publicSkills, create, size, claim, choose, prepare, back, leave, verdict, aim, press, move, control, view, maxHp };
+  return { P, DIFF, SKILLS, publicSkills, create, size, claim, choose, prepare, back, leave, verdict, aim, press, move, moveTo, control, view, maxHp };
 };

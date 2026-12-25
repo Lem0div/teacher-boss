@@ -220,6 +220,10 @@ function resetPlayer(p, i, n) {
   p.x = s.x;
   p.y = s.y;
   p.moveT = 0;
+  p.ep = (p.ep || 0) + 1; // 서버가 자리를 옮길 때마다 +1 (옮기기 전에 보낸 옛 위치를 구별)
+  p.seq = 0;
+  p.autoAt = 0;
+  p.bud = 0;
   p.dashLeft = 0;
   p.dashDx = 0;
   p.dashDy = 0;
@@ -390,6 +394,29 @@ function setInput(party, id, input) {
   if (p.input.up && !up) p.tapUp = true; // 틱 사이에 눌렀다 떼도 점프가 되게
 }
 
+// 내 화면의 위치를 서버가 그대로 따라간다. 서버가 따로 계산하면 지연이 흔들릴 때마다 화면이 뒤로 끌려간다.
+// 대신 갈 수 있는 거리(bud)를 넘으면 그만큼만 움직여 순간 이동을 막는다.
+const AUTO_MS = 400;
+function follow(o, p, x, y, pad) {
+  x = clamp(x, pad, C.W - pad);
+  y = clamp(y, pad, C.H - pad);
+  const d = Math.hypot(x - o.x, y - o.y);
+  const k = d > p.bud ? p.bud / d : 1;
+  p.bud -= d * k;
+  o.x += (x - o.x) * k;
+  o.y += (y - o.y) * k;
+}
+function moveTo(party, id, seq, ep, x, y, now) {
+  if (!party || ![seq, ep, x, y].every(Number.isFinite)) return;
+  if (party.bossP && party.bossP.id === id) return PVP.moveTo(party, id, seq, ep, x, y, now);
+  const p = getP(party, id);
+  if (!canAct(party, p) || ep !== p.ep || SHOW.is(party, 'type')) return;
+  follow(p, p, x, y, M.PLAYER_R);
+  if (now >= p.dinvUntil && !SHOW.is(party, 'gravity')) M.pushOut(p, solidWalls(party));
+  p.seq = seq;
+  p.autoAt = now;
+}
+
 // 기본 공격: 누르고 있는 동안 서버가 자동 연사. 각도가 바뀌면 shoot을 다시 보내면 된다.
 function shoot(party, id, angle) {
   const p = getP(party, id);
@@ -408,6 +435,7 @@ function dash(party, id, now) {
   if (!canAct(party, p) || SHOW.is(party, 'type') || now < p.dashCdAt || p.dashLeft > 0) return false;
   if (!M.startDash(p, p.input)) return false;
   p.dashCdAt = now + M.DASH_CD;
+  p.bud += M.DASH_DIST + 30;
   p.dinvUntil = Math.max(p.dinvUntil, now + M.DASH_INV);
   party.events.push(['dash', p.id, Math.round(p.x), Math.round(p.y)]);
   return true;
@@ -1559,7 +1587,7 @@ function moveBoss(party, dt) {
   const b = party.boss;
   const bt = party.bt;
   if (b.act) return actStep(party, dt);
-  if (party.bossP) return PVP.move(party, dt);
+  if (party.bossP && !party.show) return PVP.move(party, dt, party.now);
   b.air = 0;
   let tx = b.tx;
   let ty = b.ty;
@@ -2013,12 +2041,14 @@ function update(party, now, dt) {
       endBattle(party, now);
     }
   }
+  party.now = now;
   // 부활 + 이동
   for (const p of party.players.values()) {
     if (party.status === 'playing' && p.state === 'respawning' && now >= p.respawnAt) {
       const s = respawnPoint();
       p.x = s.x;
       p.y = s.y;
+      p.ep++;
       p.hp = p.maxHp;
       p.state = 'alive';
       p.invUntil = now + C.RESPAWN_INV_MS;
@@ -2028,7 +2058,10 @@ function update(party, now, dt) {
     if (p.state === 'alive') {
       const env = SHOW.is(party, 'gravity') ? { floor: SHOW.FLOOR } : null;
       const input = SHOW.is(party, 'type') ? null : env && p.tapUp ? { ...p.input, up: true } : p.input;
-      M.step(p, input, dt, moveMul(p, now), solidWalls(party), env);
+      p.bud = Math.min(Math.max(150, p.bud), p.bud + (env ? 1500 : M.BASE_SPEED * moveMul(p, now) * 1.5) * dt);
+      // 화면에서 위치를 보내주는 동안은 그 위치를 그대로 쓰고, 끊기면(봇, 가려진 탭) 서버가 움직인다
+      if (now - p.autoAt < AUTO_MS) p.dashLeft = Math.max(0, p.dashLeft - dt);
+      else M.step(p, input, dt, moveMul(p, now), solidWalls(party), env);
     }
     p.tapUp = false;
   }
@@ -2497,6 +2530,8 @@ function snapshot(party, now) {
       rapid: Math.max(0, p.rapidUntil - now),
       haste: Math.max(0, p.hasteUntil - now),
       mul: moveMul(p, now),
+      seq: p.seq,
+      ep: p.ep,
       beam: Math.max(0, p.beamUntil - now),
       whirl: Math.max(0, p.whirlUntil - now),
       buff: Math.max(0, p.buffUntil - now),
@@ -2556,10 +2591,11 @@ function snapshot(party, now) {
   };
 }
 
-const PVP = require('./pvp')({ C, M, enlarge, teacherOf, sanitizeInput, resetToWaiting, doAction, hasHazard });
+const PVP = require('./pvp')({ C, M, enlarge, teacherOf, sanitizeInput, resetToWaiting, doAction, hasHazard, follow, AUTO_MS, SHOW });
 
 module.exports = {
   createPvp: PVP.create,
+  moveTo,
   PVP,
   C,
   setLag,
