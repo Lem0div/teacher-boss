@@ -122,7 +122,7 @@ app.prepare().then(() => {
       socket.join(partyId);
       socket.data.partyId = partyId;
 
-      cb && cb({ ok: true, teacher: party.pvp ? undefined : G.publicTeacher(party.teacher), diff: party.pvp ? undefined : G.publicDiff(party.diff), ...meta() });
+      cb && cb({ ok: true, teacher: party.pvp ? undefined : G.publicTeacher(party.teacher), diff: G.publicDiff(party.diff), skills: party.pvp ? G.PVP.publicSkills : undefined, ...meta() });
     });
 
     socket.on('partyInput', (input) => G.setInput(partyOf(socket), socket.id, input));
@@ -136,6 +136,13 @@ app.prepare().then(() => {
       const party = partyOf(socket);
       if (party && (key === 'q' || key === 'e' || key === 'r')) G.skill(party, socket.id, key, angle, Date.now());
     });
+
+    // PVP: 보스 하기, 보스 꾸미기(선생님 모습, 스킬 6개), 보스 조준과 스킬
+    const pvpOf = () => (partyOf(socket) === pvp ? pvp : null);
+    socket.on('pvpBoss', (on) => pvpOf() && G.PVP.claim(pvp, socket.id, !!on));
+    socket.on('pvpSet', (o) => pvpOf() && G.PVP.choose(pvp, socket.id, o || {}));
+    socket.on('bossAim', (x, y) => pvpOf() && G.PVP.aim(pvp, socket.id, x, y));
+    socket.on('bossSkill', (i) => pvpOf() && G.PVP.press(pvp, socket.id, i));
 
     // Spelling Bee: 키보드로 친 글자 하나
     socket.on('type', (ch) => G.typeKey(partyOf(socket), socket.id, ch));
@@ -193,13 +200,13 @@ app.prepare().then(() => {
       }
       const was = party.status;
       G.update(party, now, DT);
-      if (was === 'playing' && party.status !== 'playing' && LB.add(G.result(party, now))) io.to('lobby').emit('leaderboard', LB.all());
+      if (was === 'playing' && party.status !== 'playing' && !party.pvp && LB.add(G.result(party, now))) io.to('lobby').emit('leaderboard', LB.all());
       io.to(party.id).emit('partyState', G.snapshot(party, now));
       party.events = [];
     }
 
     if (removed || tickCount % 30 === 0) io.to('lobby').emit('parties', partiesList());
-    if (tickCount % 30 === 0) io.to('lobby').emit('pvpCount', pvp.players.size);
+    if (tickCount % 30 === 0) io.to('lobby').emit('pvpCount', G.PVP.size(pvp));
   }, TICK_MS);
 
   httpServer.listen(port, () => {

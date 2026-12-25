@@ -16,6 +16,7 @@ declare const Movement: {
   speedFactor(moveT: number): number;
   inputDir(input: MoveInput): { x: number; y: number } | null;
   step(m: Mover, input: MoveInput | null, dt: number, mul?: number, walls?: { x: number; y: number; w: number; h: number }[], env?: { floor: number } | null): void;
+  bossStep(b: { x: number; y: number; vx: number; vy: number }, input: MoveInput | null, dt: number, speed: number, pad: number): void;
   startDash(m: Mover, input: MoveInput): boolean;
 };
 

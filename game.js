@@ -28,7 +28,12 @@ const C = {
   MAX_LIVES: 3,
   RESPAWN_MS: 3000,
   HIT_INV_MS: 1200, // 맞은 뒤 무적 (연속으로 맞지 않게)
-  PHASE_HEAL: 4, // 페이즈가 바뀌면 살아있는 사람 체력 회복
+  // 회복 물약: 자연 회복은 없고, 맵에 일정 시간마다 하나씩 생긴다
+  POTION_FIRST_S: 15,
+  POTION_EVERY_S: 25, // 혼자일 때. 인원이 늘면 1명당 25%씩 더 자주
+  POTION_HEAL: 3,
+  POTION_MAX: 3, // 맵에 동시에 있을 수 있는 수
+  POTION_R: 34, // 이 거리 안에 닿으면 마심
   RESPAWN_INV_MS: 2000,
   MAX_PLAYERS: 6,
 
@@ -59,9 +64,8 @@ const C = {
   WALL_RISE: 0.6, // 벽이 다 올라오는 시간
 
   // 협동 (2명 이상)
-  DOWN_MS: 7000, // 쓰러진 뒤 이 시간 안에 동료가 살려주면 목숨이 안 줄어듦
   REVIVE_MS: 2000, // 옆에 서 있으면 이 시간 만에 부활
-  REVIVE_R: 44,
+  REVIVE_R: 75,
   REVIVE_HP: 0.4,
   PAD_R: 52, // 봉인 발판
   GATHER_R: 80, // 다 같이 모이는 원
@@ -141,7 +145,6 @@ const clientConfig = () => ({
   BOSS_R: C.BOSS_R,
   REVIVE_R: C.REVIVE_R,
   PAD_R: C.PAD_R,
-  DOWN_MS: C.DOWN_MS,
   SEAL_LIMIT: C.SEAL_LIMIT,
 });
 
@@ -225,7 +228,6 @@ function resetPlayer(p, i, n) {
   p.lives = C.MAX_LIVES;
   p.state = 'alive';
   p.respawnAt = 0;
-  p.downUntil = 0;
   p.revive = 0;
   p.invUntil = 0; // 피격/부활/스킬 무적 (깜빡임)
   p.dinvUntil = 0; // 대시 무적 (깜빡임 없음)
@@ -255,6 +257,8 @@ function resetToWaiting(party) {
   party.hazards = [];
   party.late = [];
   party.gifts = [];
+  party.potions = [];
+  party.potionAt = C.POTION_FIRST_S;
   party.santa = null;
   party.walls = [];
   party.trail = [];
@@ -276,9 +280,9 @@ function resetToWaiting(party) {
   for (const p of party.players.values()) resetPlayer(p, i++, n);
 }
 
-function addPlayer(party, id, name, jobId, now = Date.now()) {
-  if (party.pvp) return PVP.join(party, id, name, jobId, now);
-  if (!party.players.has(id)) {
+function addPlayer(party, id, name, jobId) {
+  if (party.pvp && !party.players.has(id) && PVP.size(party) >= PVP.P.MAX) return { error: `PVP서버가 꽉 찼어 (최대 ${PVP.P.MAX}명)` };
+  if (!party.pvp && !party.players.has(id)) {
     if (party.status !== 'waiting') return { error: '이미 시작된 파티야' };
     if (party.players.size >= C.MAX_PLAYERS) return { error: `파티가 꽉 찼어 (최대 ${C.MAX_PLAYERS}명)` };
   }
@@ -299,11 +303,17 @@ function addPlayer(party, id, name, jobId, now = Date.now()) {
   if (party.status === 'waiting') {
     let i = 0;
     for (const p of party.players.values()) resetPlayer(p, i++, party.players.size);
+  } else if (party.pvp) {
+    // PVP: 싸우는 중에 들어오면 다음 판까지 구경
+    resetPlayer(player, 0, 1);
+    player.state = 'out';
+    player.lives = 0;
   }
   return { player };
 }
 
 function removePlayer(party, id) {
+  if (party.pvp) return PVP.leave(party, id);
   party.players.delete(id);
   if (party.hostId === id) {
     party.hostId = party.players.size ? party.players.keys().next().value : null;
@@ -319,11 +329,15 @@ function shouldDelete(party, now) {
 }
 
 function start(party, now) {
+  if (party.pvp) {
+    const error = PVP.prepare(party);
+    if (error) return { error };
+  }
   const n = party.players.size;
   party.coop = party.diff.coop && n >= 2; // 협동 기믹은 2명 이상일 때만
   if (n < party.diff.minPlayers) return { error: `${party.diff.name}은(는) ${party.diff.minPlayers}명 이상부터 시작할 수 있어` };
   resetToWaiting(party);
-  const maxHp = bossMaxHp(party.teacher, n, party.diff);
+  const maxHp = party.pvp ? PVP.maxHp(n) : bossMaxHp(party.teacher, n, party.diff);
   party.status = 'playing';
   party.startedAt = now;
   party.boss = {
@@ -338,6 +352,7 @@ function start(party, now) {
     ty: 200,
     retarget: 1.5,
     hold: 0,
+    sigUntil: 0,
     cd: 2,
     bag: [],
     last: -1,
@@ -348,7 +363,7 @@ function start(party, now) {
     stun: 0,
     shield: false,
     air: 0,
-    mechAt: party.coop ? rand(party.diff.mech[0], party.diff.mech[1]) * 0.6 : Infinity,
+    mechAt: party.coop && !party.pvp ? rand(party.diff.mech[0], party.diff.mech[1]) * 0.6 : Infinity,
     mechIdx: 0,
     santaAt: 8, // 이 시각 전에는 산타가 안 나옴
     bombAt: 0, // 이 시각 전에는 부수기 패턴이 다시 안 나옴
@@ -357,14 +372,17 @@ function start(party, now) {
 }
 
 function restart(party) {
-  if (party.status === 'won' || party.status === 'lost') resetToWaiting(party);
+  if (party.status !== 'won' && party.status !== 'lost') return;
+  if (party.pvp) PVP.back(party);
+  else resetToWaiting(party);
 }
 
 // ---------- 입력 ----------
 const getP = (party, id) => party && party.players.get(id);
-const canAct = (party, p) => !!party && !!p && party.status === 'playing' && p.state === 'alive' && !p.iced;
+const canAct = (party, p) => !!party && !!p && party.status === 'playing' && p.state === 'alive';
 
 function setInput(party, id, input) {
+  if (party && party.bossP && party.bossP.id === id) party.bossP.input = sanitizeInput(input);
   const p = getP(party, id);
   if (!p) return;
   const up = p.input.up;
@@ -412,7 +430,7 @@ function skill(party, id, key, angle, now) {
 
   if (key === 'r') {
     const u = p.job.ult;
-    if (p.ult < u.max || !(party.boss || party.pvp) || party.over > 0) return false;
+    if (p.ult < u.max || !party.boss) return false;
     if (u.type === 'timeStop' && (party.wave || now < party.freezeUntil)) return false;
     if ((u.type === 'beam' || u.type === 'whirl') && now < Math.max(p.beamUntil, p.whirlUntil)) return false;
     p.ult = 0;
@@ -500,7 +518,6 @@ const alivePlayers = (party) => [...party.players.values()].filter((p) => p.stat
 const inGame = (party) => [...party.players.values()].filter((p) => p.state !== 'out');
 
 function useSkill(party, p, spec, angle, now) {
-  if (party.pvp && PVP.skill(party, p, spec, angle, now)) return;
   const ev = (kind, ...rest) => party.events.push([kind, p.id, Math.round(p.x), Math.round(p.y), ...rest]);
   switch (spec.type) {
     case 'spread':
@@ -579,16 +596,15 @@ function useSkill(party, p, spec, angle, now) {
 // ---------- 궁극기 ----------
 function reviveNow(party, t, now, extraHp) {
   t.state = 'alive';
+  t.lives--; // 살아나는 순간 목숨을 하나 쓴다
   t.hp = Math.min(t.maxHp, Math.ceil(t.maxHp * C.REVIVE_HP) + (extraHp || 0));
   t.revive = 0;
-  t.downUntil = 0;
   t.invUntil = Math.max(t.invUntil, now + 1500);
   t.moveT = 0;
   party.events.push(['rv', t.id, Math.round(t.x), Math.round(t.y)]);
 }
 
 function useUlt(party, p, u, angle, now) {
-  if (party.pvp) return PVP.ult(party, p, u, angle, now);
   switch (u.type) {
     case 'timeStop':
       party.wave = { x: p.x, y: p.y, r: 0, owner: p.id, dur: u.dur };
@@ -707,26 +723,20 @@ function enterPhase(party) {
   b.air = 0;
   b.stun = 0;
   b.trans = party.bt + C.TRANS_S;
-  b.sealPending = party.coop;
-  b.showPending = true;
+  b.sealPending = party.coop && !party.pvp;
+  b.showPending = !party.pvp;
   SHOW.clear(party);
   b.bag = [];
   b.cd = C.TRANS_S + 0.6;
   b.mechAt = Math.max(b.mechAt, party.bt + C.TRANS_S + 9);
   const ph = party.teacher.phases[Math.min(b.phase, party.teacher.phases.length - 1)];
-  for (const p of alivePlayers(party)) {
-    const amt = Math.min(C.PHASE_HEAL, p.maxHp - p.hp);
-    if (amt <= 0) continue;
-    p.hp += amt;
-    party.events.push(['hl', p.id, Math.round(p.x), Math.round(p.y), amt]);
-  }
   party.events.push(['phase', b.phase, ph ? ph.name : '']);
 }
 
 // 봉인: 보스가 무적이 되고, 바닥에 발판이 생긴다. 발판을 전부 동시에 밟고 있어야 풀린다.
 function createSeal(party) {
   const b = party.boss;
-  const n = clamp(inGame(party).length, 1, 4);
+  const n = clamp(alivePlayers(party).length, 1, 4);
   const pads = [];
   if (b.phase % 2 === 1) {
     // 한곳에 모이기: 한 원 안에 최대 3명이 같이 있어야 무적이 풀림
@@ -759,9 +769,9 @@ function updateSeal(party, dt, now) {
     pad.on = alive.some((p) => Math.hypot(p.x - pad.x, p.y - pad.y) < C.PAD_R);
     if (pad.on) on++;
   }
-  let need = Math.min(s.pads.length, Math.max(1, inGame(party).length));
+  let need = Math.min(s.pads.length, Math.max(1, alivePlayers(party).length));
   if (s.gather) {
-    need = Math.min(3, Math.max(1, inGame(party).length));
+    need = Math.min(3, Math.max(1, alivePlayers(party).length));
     on = s.cnt = alive.filter((p) => Math.hypot(p.x - s.pads[0].x, p.y - s.pads[0].y) < C.GATHER_R).length;
     s.pads[0].on = on >= need;
   }
@@ -807,6 +817,7 @@ function pushBullet(party, x, y, ang, sp, a, extra) {
 }
 
 const pickAlive = (party) => {
+  if (party.bossP) return party.bossP.aim; // PVP: 보스의 마우스 위치를 노림
   const a = alivePlayers(party);
   return a.length ? a[Math.floor(Math.random() * a.length)] : null;
 };
@@ -1218,7 +1229,7 @@ function doAction(party, a) {
   const b = party.boss;
   const bt = party.bt;
   const W = party.diff.warn;
-  const alive = alivePlayers(party);
+  const alive = party.bossP ? [party.bossP.aim] : alivePlayers(party);
   if (a.name) party.events.push(['cast', a.type, a.name]);
 
   switch (a.type) {
@@ -1548,6 +1559,7 @@ function moveBoss(party, dt) {
   const b = party.boss;
   const bt = party.bt;
   if (b.act) return actStep(party, dt);
+  if (party.bossP) return PVP.move(party, dt);
   b.air = 0;
   let tx = b.tx;
   let ty = b.ty;
@@ -1910,7 +1922,6 @@ function updateHazards(party, now) {
 function loseLife(party, p, now) {
   p.lives--;
   p.revive = 0;
-  p.downUntil = 0;
   party.events.push(['pd', p.id, Math.round(p.x), Math.round(p.y)]);
   if (p.lives > 0) {
     p.state = 'respawning';
@@ -1927,10 +1938,9 @@ function killCheck(party, p, now) {
   p.dashLeft = 0;
   p.beamUntil = 0;
   p.whirlUntil = 0;
-  // 협동 난이도: 살아있는 동료가 있으면 바로 죽지 않고 쓰러짐 → 동료가 옆에 서서 살려줄 수 있음
-  if (party.coop && alivePlayers(party).some((t) => t !== p)) {
+  // 2명 이상이면 그 자리에 눕고, 동료가 살려줘야만 목숨 1개를 쓰고 일어난다. 마지막 목숨이었거나 혼자면 바로 죽는다
+  if (p.lives > 1 && inGame(party).some((t) => t !== p)) {
     p.state = 'down';
-    p.downUntil = now + C.DOWN_MS;
     p.revive = 0;
     party.events.push(['pdn', p.id, Math.round(p.x), Math.round(p.y)]);
   } else {
@@ -1953,30 +1963,56 @@ function updateDown(party, now, dt) {
     } else {
       p.revive = Math.max(0, p.revive - dt * 0.5);
     }
-    if (now >= p.downUntil || !alive.length) loseLife(party, p, now);
   }
+  // 일으켜 줄 사람이 한 명도 없으면 누워 있던 사람까지 모두 탈락
+  if (!alivePlayers(party).length && ![...party.players.values()].some((p) => p.state === 'respawning'))
+    for (const p of party.players.values()) {
+      if (p.state !== 'down') continue;
+      p.lives = 1;
+      loseLife(party, p, now);
+    }
+}
+
+// ---------- 회복 물약 ----------
+function updatePotions(party) {
+  if (party.bt >= party.potionAt) {
+    party.potionAt = party.bt + C.POTION_EVERY_S / (1 + 0.25 * (inGame(party).length - 1));
+    if (party.potions.length < C.POTION_MAX) {
+      // 보스와 책장에서 떨어진 곳
+      for (let k = 0; k < 12; k++) {
+        const x = Math.round(rand(90, C.W - 90));
+        const y = Math.round(rand(200, C.H - 130));
+        if (Math.hypot(x - party.boss.x, y - party.boss.y) < 260) continue;
+        if (party.walls.some((q) => Math.abs(q.x - x) < q.w / 2 + 40 && Math.abs(q.y - y) < q.h / 2 + 40)) continue;
+        party.potions.push({ id: ++party.hid, x, y });
+        party.events.push(['pot', x, y]);
+        break;
+      }
+    }
+  }
+  // 다친 사람만 마신다 (체력이 가득이면 남겨둠)
+  party.potions = party.potions.filter((q) => {
+    const p = alivePlayers(party).find((t) => t.hp < t.maxHp && Math.hypot(t.x - q.x, t.y - q.y) < C.POTION_R);
+    if (!p) return true;
+    const amt = Math.min(C.POTION_HEAL, p.maxHp - p.hp);
+    p.hp += amt;
+    party.events.push(['hl', p.id, Math.round(p.x), Math.round(p.y), amt]);
+    return false;
+  });
 }
 
 // 지금 이동 속도 배율 (직업 x 속도 버프)
-const moveMul = (p, now) => (p.iced ? 0 : 1) * p.job.move * (now < p.hasteUntil ? p.haste : 1);
+const moveMul = (p, now) => p.job.move * (now < p.hasteUntil ? p.haste : 1);
 
 // ---------- 한 틱 ----------
-// 기본 공격 자동 연사
-function autoFire(party, now) {
-  for (const p of party.players.values()) {
-    if (p.state !== 'alive' || !p.shooting || p.iced) continue;
-    const basic = p.job.basic;
-    const cd = basic.cd / (now < p.rapidUntil ? p.job.q.rate || 1 : 1);
-    const since = now - p.lastShot;
-    if (since < cd) continue;
-    // 틱 간격(33ms) 때문에 연사 속도가 깎이지 않도록 쿨타임 단위로 누적
-    p.lastShot = since < cd * 2 ? p.lastShot + cd : now;
-    fan(party, p, p.shootAngle, basic, SHOT.basic);
-  }
-}
-
 function update(party, now, dt) {
-  if (party.pvp) return PVP.update(party, now, dt);
+  if (party.pvp) {
+    const v = PVP.verdict(party, now);
+    if (v) {
+      party.status = v;
+      endBattle(party, now);
+    }
+  }
   // 부활 + 이동
   for (const p of party.players.values()) {
     if (party.status === 'playing' && p.state === 'respawning' && now >= p.respawnAt) {
@@ -2003,7 +2039,17 @@ function update(party, now, dt) {
   if (!frozen) party.bt += dt;
   const bt = party.bt;
 
-  autoFire(party, now);
+  // 기본 공격 자동 연사
+  for (const p of party.players.values()) {
+    if (p.state !== 'alive' || !p.shooting) continue;
+    const basic = p.job.basic;
+    const cd = basic.cd / (now < p.rapidUntil ? p.job.q.rate || 1 : 1);
+    const since = now - p.lastShot;
+    if (since < cd) continue;
+    // 틱 간격(33ms) 때문에 연사 속도가 깎이지 않도록 쿨타임 단위로 누적
+    p.lastShot = since < cd * 2 ? p.lastShot + cd : now;
+    fan(party, p, p.shootAngle, basic, SHOT.basic);
+  }
 
   // 올나이트 레이저 (벼락치기 궁극기): 마우스 방향, 닿는 보스 탄 삭제, 보스에 닿으면 지속 피해
   for (const p of party.players.values()) {
@@ -2068,7 +2114,8 @@ function update(party, now, dt) {
     while (party.trail.length && party.trail[0].bt < bt - LAG_MAX - 0.1) party.trail.shift();
 
     // 행동 고르기
-    const busy = !!party.show || bt < b.trans || bt < b.stun || !!b.act;
+    if (party.bossP) PVP.control(party, dt);
+    const busy = party.pvp || !!party.show || bt < b.trans || bt < b.stun || !!b.act;
     if (!busy) {
       b.cd -= dt;
       if (b.cd <= 0) {
@@ -2134,6 +2181,7 @@ function update(party, now, dt) {
     updateMinions(party, now, dt);
     updateSanta(party, dt);
     updateGifts(party, dt);
+    updatePotions(party);
 
     // 보스 몸에 닿으면 (돌진 중에는 더 아픔)
     for (const p of alivePlayers(party)) {
@@ -2281,6 +2329,7 @@ function endBattle(party, now) {
   party.hazards = [];
   party.late = [];
   party.gifts = [];
+  party.potions = [];
   party.santa = null;
   party.walls = [];
   party.minions = [];
@@ -2414,42 +2463,7 @@ function hazardView(h, bt) {
   return o;
 }
 
-const playerView = (p, now) => ({
-  id: p.id,
-  name: p.name,
-  color: p.color,
-  job: p.job.id,
-  x: p.x,
-  y: p.y,
-  hp: p.hp,
-  maxHp: p.maxHp,
-  lives: p.lives,
-  state: p.state,
-  inv: now < p.invUntil,
-  dinv: now < p.dinvUntil,
-  dashing: p.dashLeft > 0,
-  cdQ: Math.max(0, p.qAt - now),
-  cdE: Math.max(0, p.eAt - now),
-  dash: Math.max(0, p.dashCdAt - now),
-  rapid: Math.max(0, p.rapidUntil - now),
-  haste: Math.max(0, p.hasteUntil - now),
-  mul: moveMul(p, now),
-  beam: Math.max(0, p.beamUntil - now),
-  whirl: Math.max(0, p.whirlUntil - now),
-  buff: Math.max(0, p.buffUntil - now),
-  aim: Math.round(p.shootAngle * 100) / 100,
-  ult: Math.floor(p.ult),
-  ultMax: p.job.ult.max,
-  respawn: p.state === 'respawning' ? Math.max(0, p.respawnAt - now) : 0,
-  down: p.state === 'down' ? Math.max(0, p.downUntil - now) : 0,
-  rev: p.state === 'down' ? r2(p.revive) : 0,
-  dealt: Math.round(p.dealt),
-  revives: p.revives,
-});
-const shotView = (s) => [Math.round(s.x), Math.round(s.y), s.r, s.kind, Math.round(s.vx), Math.round(s.vy), s.ji, s.oi];
-
 function snapshot(party, now) {
-  if (party.pvp) return PVP.snapshot(party, now);
   const b = party.boss;
   const bt = party.bt;
   return {
@@ -2463,7 +2477,37 @@ function snapshot(party, now) {
     time: party.startedAt ? Math.round(((party.endedAt || now) - party.startedAt) / 100) / 10 : 0,
     freeze: Math.max(0, party.freezeUntil - now),
     wave: party.wave ? [Math.round(party.wave.x), Math.round(party.wave.y), Math.round(party.wave.r)] : null,
-    players: [...party.players.values()].map((p) => playerView(p, now)),
+    players: [...party.players.values()].map((p) => ({
+      id: p.id,
+      name: p.name,
+      color: p.color,
+      job: p.job.id,
+      x: p.x,
+      y: p.y,
+      hp: p.hp,
+      maxHp: p.maxHp,
+      lives: p.lives,
+      state: p.state,
+      inv: now < p.invUntil,
+      dinv: now < p.dinvUntil,
+      dashing: p.dashLeft > 0,
+      cdQ: Math.max(0, p.qAt - now),
+      cdE: Math.max(0, p.eAt - now),
+      dash: Math.max(0, p.dashCdAt - now),
+      rapid: Math.max(0, p.rapidUntil - now),
+      haste: Math.max(0, p.hasteUntil - now),
+      mul: moveMul(p, now),
+      beam: Math.max(0, p.beamUntil - now),
+      whirl: Math.max(0, p.whirlUntil - now),
+      buff: Math.max(0, p.buffUntil - now),
+      aim: Math.round(p.shootAngle * 100) / 100,
+      ult: Math.floor(p.ult),
+      ultMax: p.job.ult.max,
+      respawn: p.state === 'respawning' ? Math.max(0, p.respawnAt - now) : 0,
+      rev: p.state === 'down' ? r2(p.revive) : 0,
+      dealt: Math.round(p.dealt),
+      revives: p.revives,
+    })),
     boss: b && {
       x: b.x,
       y: b.y,
@@ -2485,12 +2529,13 @@ function snapshot(party, now) {
       pads: party.seal.pads.map((p) => [Math.round(p.x), Math.round(p.y), p.on ? 1 : 0]),
       prog: r2(party.seal.prog / C.SEAL_S),
       left: r1(Math.max(0, party.seal.until - bt)),
-      need: Math.min(party.seal.gather ? 3 : party.seal.pads.length, Math.max(1, inGame(party).length)),
+      need: Math.min(party.seal.gather ? 3 : party.seal.pads.length, Math.max(1, alivePlayers(party).length)),
       r: party.seal.gather ? C.GATHER_R : 0,
       cnt: party.seal.cnt || 0,
     },
     hazards: party.hazards.filter((h) => h.t1 - bt <= h.tot + 0.01 && !(h.t2 != null && bt >= h.t2) && !(h.k === 'share' && bt >= h.t1)).map((h) => hazardView(h, bt)),
     santa: party.santa ? [Math.round(party.santa.x), party.santa.y, Math.round(party.santa.vx)] : null,
+    potions: party.potions.map((q) => [q.x, q.y, q.id]),
     gifts: party.gifts.map((q) => [Math.round(q.x), Math.round(q.y), Math.round(q.vx), Math.round(q.vy), q.g, q.id]),
     walls: party.walls.map((q) => [q.id, q.x, q.y, q.w, q.h, bt >= q.on ? 1 : 0]),
     minions: party.minions.filter((m) => !m.dead).map((m) => [Math.round(m.x), Math.round(m.y), m.r, m.kind, Math.round((m.hp / m.maxHp) * 100), m.id, m.look, m.kind === 2 ? r1(Math.max(0, m.until - bt)) : 0]),
@@ -2504,19 +2549,18 @@ function snapshot(party, now) {
       bl.sh,
       bl.co,
     ]),
-    shots: party.shots.map(shotView),
+    shots: party.shots.map((s) => [Math.round(s.x), Math.round(s.y), s.r, s.kind, Math.round(s.vx), Math.round(s.vy), s.ji, s.oi]),
+    pvp: party.pvp ? PVP.view(party, now) : undefined,
     ev: party.events,
     bt: r1(bt),
   };
 }
 
-const PVP = require('./pvp')({
-  C, M, SHOT, JOBS, DIFFS, jobOf, sanitizeInput, resetPlayer, resetToWaiting, moveMul, autoFire, wallBetween, segDist, stepOrbit, turnBall, playerView, shotView,
-});
+const PVP = require('./pvp')({ C, M, enlarge, teacherOf, sanitizeInput, resetToWaiting, doAction, hasHazard });
 
 module.exports = {
   createPvp: PVP.create,
-  PVP: PVP.P,
+  PVP,
   C,
   setLag,
   typeKey: SHOW.type,

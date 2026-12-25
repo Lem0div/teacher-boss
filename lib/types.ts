@@ -45,7 +45,6 @@ export type Config = {
   BOSS_R: number;
   REVIVE_R: number;
   PAD_R: number;
-  DOWN_MS: number;
   SEAL_LIMIT: number;
 };
 export type Meta = { teachers: Teacher[]; jobs: Job[]; diffs: Diff[]; config: Config };

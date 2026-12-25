@@ -223,7 +223,12 @@ function goalOf(party, p, bot) {
   for (const t of party.players.values()) {
     if (t.state !== 'down') continue;
     const nearest = alive.slice().sort((a, b) => Math.hypot(a.x - t.x, a.y - t.y) - Math.hypot(b.x - t.x, b.y - t.y))[0];
-    if (nearest === p && Math.hypot(t.x - p.x, t.y - p.y) < 420) return { x: t.x, y: t.y, w: 2, tight: C.REVIVE_R * 0.5 };
+    if (nearest === p) return { x: t.x, y: t.y, w: 2, tight: C.REVIVE_R * 0.5 };
+  }
+  // 다쳤으면 회복 물약 먹으러 가기
+  if (p.hp <= p.maxHp - 3) {
+    const q = party.potions.slice().sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+    if (q && Math.hypot(q.x - p.x, q.y - p.y) < 300 + 500 * bot.lv.coop) return { x: q.x, y: q.y, w: 1.5, tight: 12 };
   }
   return null;
 }
@@ -504,4 +509,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { runGame, runMany, LEVELS };
+module.exports = { makeBot, botAct, runGame, runMany, LEVELS };

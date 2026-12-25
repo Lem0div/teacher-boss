@@ -107,6 +107,16 @@ function move(m, input, dt, mul) {
   m.y = clamp(m.y + d.y * sp * dt, PLAYER_R, H - PLAYER_R);
 }
 
+// 사람이 조종하는 보스 (PVP). 덩치가 커서 살짝 미끄러지듯 움직인다. b: { x, y, vx, vy }
+function bossStep(b, input, dt, speed, pad) {
+  const d = inputDir(input);
+  const k = 1 - Math.exp(-dt * 8);
+  b.vx += ((d ? d.x * speed : 0) - b.vx) * k;
+  b.vy += ((d ? d.y * speed : 0) - b.vy) * k;
+  b.x = clamp(b.x + b.vx * dt, pad, W - pad);
+  b.y = clamp(b.y + b.vy * dt, pad, H - pad);
+}
+
 // 입력 방향으로 대시 시작. 방향키를 안 누르고 있으면 false
 function startDash(m, input) {
   const d = inputDir(input);
@@ -133,4 +143,5 @@ module.exports = {
   step,
   pushOut,
   startDash,
+  bossStep,
 };

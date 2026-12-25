@@ -59,14 +59,9 @@ type PPlayer = {
   ult: number;
   ultMax: number;
   respawn: number;
-  down: number;
   rev: number;
   dealt: number;
   revives: number;
-  // PVP서버에서만: 처치, 쓰러진 횟수, 얼어 있는 시간
-  k?: number;
-  d?: number;
-  ice?: number;
 };
 type Hz = {
   i: number;
@@ -132,6 +127,7 @@ type PartyState = {
   walls: [number, number, number, number, number, number][];
   // 산타 선물: x, y, vx, vy, 종류(B C D E, 0 = 0점, - = 감점), id
   gifts: [number, number, number, number, string, number][];
+  potions?: [number, number, number][]; // 회복 물약: x, y, id
   santa: [number, number, number] | null; // x, y, vx
   // x, y, r, kind(0 쫓아옴 1 튕김 2 부숴야 하는 것 3 암산 숫자), 체력%, id, 모양, 남은 시간
   minions: [number, number, number, number, number, number, string, number][];
@@ -139,11 +135,14 @@ type PartyState = {
   bullets: [number, number, number, number, number, number, number, number][];
   // x, y, r, kind(0 기본 1 형광펜 2 백과사전 3 유도탄 4 스킬 5 왕복·공전하는 공), vx, vy, 직업 번호
   shots: [number, number, number, number, number, number, number, number?][];
-  pvp?: { left: number; over: number; alone: boolean };
   ev: GameEvent[];
   bt: number;
+  pvp?: PvpInfo;
 };
-type JoinRes = { ok?: boolean; error?: string; teacher?: Teacher; jobs?: Job[]; config?: Config; diff?: Diff };
+// PVP서버: 한 명이 보스. 대기실에서 보스가 선생님 모습과 스킬 6개를 고른다
+type PvpInfo = { bossId: string; bossName: string; look: string; picks: string[]; cds: number[]; spd: number; left: number };
+type BossSkill = { id: string; name: string; icon: string; cd: number; desc: string; big: boolean };
+type JoinRes = { teachers?: Teacher[]; skills?: BossSkill[]; ok?: boolean; error?: string; teacher?: Teacher; jobs?: Job[]; config?: Config; diff?: Diff };
 type Result = {
   won: boolean;
   score: number;
@@ -192,7 +191,6 @@ const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).
 
 export default function PartyPage() {
   const { PartyId } = useParams<{ PartyId: string }>();
-  const isPvp = PartyId === 'pvp'; // 홈 교실에서 걸어 들어오는 PVP서버
   const router = useRouter();
   // 제목 화면 말고 홈으로 (초대 링크로 바로 들어온 사람도)
   const goHome = useCallback(() => {
@@ -207,6 +205,10 @@ export default function PartyPage() {
   const configRef = useRef<Config | null>(null);
   const diffRef = useRef<Diff | null>(null);
   const specIdRef = useRef<string>('');
+  const teachersRef = useRef<Teacher[]>([]);
+  const skillsRef = useRef<BossSkill[]>([]);
+  const isPvp = PartyId === 'pvp';
+  const [pvp, setPvp] = useState<PvpInfo | null>(null);
 
   const [status, setStatus] = useState<PartyState['status']>('waiting');
   const [hostId, setHostId] = useState('');
@@ -235,6 +237,8 @@ export default function PartyPage() {
         }
         setMyId(socket.id || '');
         teacherRef.current = res.teacher || null;
+        teachersRef.current = res.teachers || [];
+        skillsRef.current = res.skills || [];
         jobsRef.current = res.jobs || [];
         configRef.current = res.config || null;
         diffRef.current = res.diff || null;
@@ -285,9 +289,12 @@ export default function PartyPage() {
     let rankPop = 0;
     let resultShown = false;
     let lastHitSfx = 0;
-    const feed: { k: string; kc: string; v: string; vc: string; life: number }[] = []; // PVP 처치 기록
     let lastBlk = 0;
     let rosterKey = '';
+    let pvpKey = '';
+    let aimSent = '';
+    const bossVel = { vx: 0, vy: 0 };
+    const amBoss = () => !!stateRef.current?.pvp && stateRef.current.status === 'playing' && stateRef.current.pvp.bossId === socket.id;
     let gazeFx: { x: number; y: number; walls: number[][]; life: number } | null = null; // 노려보기가 터진 순간
 
     // ---------- 사운드 (WebAudio) ----------
@@ -415,14 +422,6 @@ export default function PartyPage() {
         fx.shake = Math.max(fx.shake, 4);
       }
     };
-    // PVP: 책장에 막히는 거리 (보스전은 끝까지)
-    const rayLen = (x: number, y: number, ang: number) => {
-      const s = stateRef.current;
-      if (!s?.pvp) return 1600;
-      for (let d = 0; d < 1600; d += 6) if (inWall(s, x + Math.cos(ang) * d, y + Math.sin(ang) * d)) return d;
-      return 1600;
-    };
-    const inWall = (s: PartyState, x: number, y: number) => s.walls.some((q) => Math.abs(x - q[1]) < q[3] / 2 && Math.abs(y - q[2]) < q[4] / 2);
     // 화면에 보이는 과녁들 [x, y, r, 부하 id (보스는 -1)]
     const targets = () => {
       const s = stateRef.current;
@@ -431,11 +430,6 @@ export default function PartyPage() {
         const r = rmin.get(m[5]);
         out.push([r?.x ?? m[0], r?.y ?? m[1], m[2], m[5]]);
       }
-      if (s?.pvp)
-        s.players.forEach((p, i) => {
-          const r = rp.get(p.id);
-          if (r && p.id !== socket.id && p.state === 'alive' && !p.dinv) out.push([r.x, r.y, 14, -10 - i]);
-        });
       if (s?.boss && s.boss.air <= 0) out.push([rboss.x, rboss.y, BOSS_HIT_R, -1]);
       return out;
     };
@@ -469,11 +463,6 @@ export default function PartyPage() {
           if (id !== -1 && s.kind === 1) (s.hit = s.hit || new Set()).add(id); // 형광펜은 부하를 뚫고 지나감
           else if (s.ball) (s.hit = s.hit || new Set()).add(id); // 체육대회 공은 뚫고 갔다가 돌아옴
           else return false;
-        }
-        const st = stateRef.current;
-        if (st?.pvp && inWall(st, s.x, s.y)) {
-          burst(s.x, s.y, 3, ['#c98d4f', '#ffffff'], 90, 4, 0.25);
-          return false;
         }
         if (s.left != null) {
           s.left -= Math.sqrt(l2);
@@ -564,36 +553,6 @@ export default function PartyPage() {
           }
           break;
         }
-        // PVP: 맞음 [맞은 사람, x, y, 피해, 때린 사람]
-        case 'pvh': {
-          const mine = String(e[1]) === socket.id;
-          const byMe = String(e[5]) === socket.id;
-          floater(n(2) + (Math.random() - 0.5) * 22, n(3) - 24, String(e[4]), mine ? RED : byMe ? '#ffd84d' : '#ffffff', mine || byMe ? 19 : 14, 0.6);
-          if (mine) {
-            fx.shake = Math.max(fx.shake, 5);
-            fx.hurt = Math.max(fx.hurt, 0.6);
-            sfx('hurt');
-          } else if (byMe) sfx('hit');
-          break;
-        }
-        // PVP: 처치 [쓰러진 사람, x, y, 처치한 사람, 연속 처치]
-        case 'pk': {
-          const v = String(e[1]);
-          const k = String(e[4]);
-          boom(n(2), n(3), 60, '퍽!', colorOf(v), 0.7);
-          burst(n(2), n(3), 30, [colorOf(v), INK, '#ffffff'], 280, 5, 0.8, 300);
-          feed.unshift({ k: playerOf(k)?.name || '?', kc: colorOf(k), v: playerOf(v)?.name || '?', vc: colorOf(v), life: 5 });
-          feed.length = Math.min(feed.length, 4);
-          if (v === socket.id) {
-            specIdRef.current = k; // 나를 쓰러뜨린 사람부터 관전
-            fx.shake = Math.max(fx.shake, 20);
-            sfx('die');
-          } else if (k === socket.id) {
-            bigText(n(5) >= 2 ? `${n(5)}연속 처치!` : '처치!', `${playerOf(v)?.name || ''} 쓰러뜨림`, '#ffd84d', 1.1);
-            sfx('win');
-          }
-          break;
-        }
         case 'fz':
           burst(n(1), n(2), 40, ['#bde6ff', '#ffffff'], 320, 4, 0.9);
           fx.flash = 1;
@@ -667,6 +626,11 @@ export default function PartyPage() {
           floater(n(2), n(3) - 20, `+${e[4]}`, '#3dbf6e', 24);
           burst(n(2), n(3), 12, ['#3dbf6e', '#ffffff'], 120, 4, 0.6);
           if (String(e[1]) === socket.id) sfx('heal');
+          break;
+        case 'pot':
+          ring(n(1), n(2), 14, '#ff6b81', 0.6, 3, 4);
+          burst(n(1), n(2), 12, ['#ff6b81', '#ffffff'], 130, 4, 0.5);
+          sfx('pop');
           break;
         case 'cv':
           ring(n(2), n(3), 40, '#c69cff', 0.7, 12, 6);
@@ -864,7 +828,8 @@ export default function PartyPage() {
           break;
         case 'win':
           burst(n(1), n(2), 120, CONFETTI, 520, 7, 1.8, 500);
-          bigText('합격!', '선생님을 쓰러뜨렸다', '#3dbf6e', 2.4);
+          if (stateRef.current?.pvp?.bossId === socket.id) bigText('졌다…', '도전자들이 이겼다', RED, 2.4);
+          else bigText('합격!', '선생님을 쓰러뜨렸다', '#3dbf6e', 2.4);
           sfx('win');
           break;
         case 'mh':
@@ -901,6 +866,20 @@ export default function PartyPage() {
       if (key !== rosterKey) {
         rosterKey = key;
         setPlayers(s.players.map((p) => ({ id: p.id, name: p.name, color: p.color, job: p.job })));
+      }
+      if (s.pvp) {
+        const v = s.pvp;
+        const pk = [v.bossId, v.bossName, v.look, v.picks.join()].join('|');
+        if (pk !== pvpKey) {
+          pvpKey = pk;
+          setPvp(v);
+          const t = teachersRef.current.find((q) => q.id === v.look);
+          if (t) {
+            const tc = { ...t, name: v.bossName ? `${v.bossName} (${t.subject} 선생님)` : t.name, phases: ['1페이즈', '분노'] };
+            teacherRef.current = tc;
+            setTeacher(tc);
+          }
+        }
       }
       for (const e of s.ev || []) handleEvent(e);
 
@@ -965,7 +944,7 @@ export default function PartyPage() {
     const tryDash = () => {
       const now = Date.now();
       // 서버가 알려준 쿨타임도 끝났을 때만 (서버가 대시를 거부하면 뒤로 끌려감)
-      if (now < local.dashCdAt || local.dashLeft > 0 || (meNow()?.ice ?? 0) > 0 || (meNow()?.dash ?? 0) > 0) return;
+      if (now < local.dashCdAt || local.dashLeft > 0 || (meNow()?.dash ?? 0) > 0) return;
       const fromX = local.x;
       const fromY = local.y;
       if (!Movement.startDash(local, keys)) return;
@@ -974,6 +953,15 @@ export default function PartyPage() {
       ring(fromX, fromY, 10, 'rgba(43,34,51,0.5)', 0.25, 1.5, 2);
       sfx('dash');
       socket.emit('dash');
+    };
+
+    // 보스 조종: 마우스가 가리키는 맵 위치를 서버에 알려준다
+    const sendAim = () => {
+      const x = Math.round((mouse.x - W / 2) / cam.z + cam.x);
+      const y = Math.round((mouse.y - H / 2) / cam.z + cam.y);
+      if (aimSent === `${x},${y}`) return;
+      aimSent = `${x},${y}`;
+      socket.emit('bossAim', x, y);
     };
 
     let typedAt = 0;
@@ -1024,6 +1012,17 @@ export default function PartyPage() {
         return;
       }
 
+      if (amBoss()) {
+        const d = /^(?:Digit|Numpad)([1-6])$/.exec(code);
+        if (d) {
+          e.preventDefault();
+          if (e.repeat) return;
+          sendAim();
+          socket.emit('bossSkill', Number(d[1]) - 1);
+          return;
+        }
+      }
+
       const sk = skillMap[code];
       if (sk) {
         if (!me || me.state !== 'alive' || !s || s.status !== 'playing' || e.repeat) return;
@@ -1045,7 +1044,7 @@ export default function PartyPage() {
             if (type === 'spread') fireLocal(job, spec, ang, 4);
             else if (type === 'breaker') fireLocal(job, spec, ang, 1);
             else if (type === 'big') fireLocal(job, spec, ang, 2);
-            else if (type === 'laser') fx.lasers.push({ x: local.x, y: local.y, ang, len: rayLen(local.x, local.y, ang), color: job.color, life: 0.32, w: 22 });
+            else if (type === 'laser') fx.lasers.push({ x: local.x, y: local.y, ang, len: 1600, color: job.color, life: 0.32, w: 22 });
             else if (type === 'barrier') ring(local.x, local.y, spec.radius || 100, '#b388ff', 0.45, 0.25, 5);
           }
           sfx(type === 'laser' ? 'laser' : 'skill');
@@ -1117,8 +1116,12 @@ export default function PartyPage() {
     let lastShotFx = 0;
     const shootTimer = setInterval(() => {
       const s = stateRef.current;
+      if (amBoss()) {
+        sendAim();
+        return;
+      }
       const me = meNow();
-      const can = !!s && s.status === 'playing' && !s.pvp?.over && !!me && me.state === 'alive';
+      const can = !!s && s.status === 'playing' && !!me && me.state === 'alive';
       const now = Date.now();
       if (!can) {
         if (shootingSent) {
@@ -1978,16 +1981,8 @@ export default function PartyPage() {
         ctx.restore();
         txt(ctx, label, px, py + 32, 14, INK, 'center', '#fff', 'title', 5);
       };
+      if (amBoss()) return;
       if (s.boss) point(rboss.x, rboss.y, BOSS_HIT_R, RED, '선생님');
-      if (s.pvp) {
-        // PVP: 제일 가까운 상대
-        const at = s.players.find((p) => p.id === socket.id);
-        const near = s.players
-          .filter((p) => p.id !== socket.id && p.state === 'alive')
-          .map((p) => ({ p, q: posOf(p) }))
-          .sort((a, b) => Math.hypot(a.q.x - cam.x, a.q.y - cam.y) - Math.hypot(b.q.x - cam.x, b.q.y - cam.y))[0];
-        if (near && at?.state === 'alive') point(near.q.x, near.q.y, 10, near.p.color, near.p.name);
-      }
       for (const m of s.minions || []) if (m[3] === 2) point(m[0], m[1], m[2], '#ff9f1c', '부숴!');
       for (const [x, y, on] of s.seal?.pads || []) if (!on) point(x, y, 40, '#4c9bff', s.seal?.r ? '모여!' : '발판');
       for (const h of s.hazards) if (h.k === 'share' && h.rem > 0) point(h.x ?? 0, h.y ?? 0, h.r ?? 60, '#ffd84d', '같이 맞기');
@@ -2024,6 +2019,7 @@ export default function PartyPage() {
       for (const [, x, y, ww, hh] of s.walls || []) ctx.fillRect(x - ww / 2, y - hh / 2, ww, hh);
       for (const [x, y, on] of s.seal?.pads || []) dot(x, y, 45, on ? '#3dbf6e' : '#8cc4ff');
       for (const m of s.minions || []) dot(m[0], m[1], m[3] === 2 ? 45 : 22, '#ff9f1c');
+      for (const [x, y] of s.potions || []) dot(x, y, 24, '#ff9db0');
       if (s.boss) dot(rboss.x, rboss.y, BOSS_HIT_R, RED);
       for (const p of s.players) {
         if (p.state !== 'alive' && p.state !== 'down') continue;
@@ -2034,67 +2030,6 @@ export default function PartyPage() {
       ctx.strokeStyle = 'rgba(43,34,51,0.55)';
       ctx.strokeRect(cam.x - W / 2 / cam.z, cam.y - H / 2 / cam.z, W / cam.z, H / cam.z);
       ctx.restore();
-    };
-    // PVP 화면: 내 체력, 남은 시간, 순위, 처치 기록, 판 결과
-    const drawPvp = (ctx: Ctx, s: PartyState, v: NonNullable<PartyState['pvp']>, dt: number) => {
-      const list = [...s.players].sort((a, b) => (b.k ?? 0) - (a.k ?? 0) || (a.d ?? 0) - (b.d ?? 0));
-      const cut = (t: string, n: number) => ([...t].length > n ? `${[...t].slice(0, n).join('')}…` : t);
-      const me = s.players.find((p) => p.id === socket.id);
-      if (me) {
-        card(ctx, 8, 8, 210, 56, '#fffdf7', 12);
-        drawArt(ctx, playerArt(me.job, me.color, 0, true), 34, 37, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 0.85 });
-        txt(ctx, cut(me.name, 6), 60, 28, 15, INK, 'left');
-        txt(ctx, `${me.hp} / ${me.maxHp}`, 208, 28, 13, INK, 'right');
-        gauge(ctx, 60, 36, 148, 14, me.hp / me.maxHp, ghostOf('p:' + me.id, me.hp, me.maxHp, dt) / me.maxHp, me.hp <= me.maxHp * 0.25 ? RED : '#3dbf6e');
-      }
-      card(ctx, W / 2 - 80, 8, 160, 50, v.left <= 20 && !v.alone ? '#ffd9df' : '#fffdf7', 12);
-      txt(ctx, 'PVP서버', W / 2, 25, 13, '#9b6bff', 'center');
-      txt(ctx, mmss(v.left), W / 2, 49, 23, v.left <= 20 ? RED : INK, 'center');
-      // 순위
-      card(ctx, 622, 8, 170, 28 + list.length * 24, '#fffdf7', 10, 2);
-      txt(ctx, '순위', 632, 27, 14, INK, 'left');
-      txt(ctx, '처치 / 쓰러짐', 782, 27, 11, 'rgba(43,34,51,0.6)', 'right');
-      list.forEach((p, i) => {
-        const y = 34 + i * 24;
-        ctx.beginPath();
-        ctx.roundRect(630, y, 154, 19, 6);
-        ctx.globalAlpha = p.id === socket.id ? 0.6 : 0.25;
-        ctx.fillStyle = p.color;
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        txt(ctx, `${i + 1}. ${cut(p.name, 6)}`, 636, y + 14, 12, p.id === socket.id ? RED : INK, 'left');
-        txt(ctx, `${p.k ?? 0} / ${p.d ?? 0}`, 780, y + 14, 12, INK, 'right');
-      });
-      // 처치 기록
-      for (const f of feed) f.life -= dt;
-      while (feed.length && feed[feed.length - 1].life <= 0) feed.pop();
-      feed.forEach((f, i) => {
-        const y = 90 + i * 24;
-        ctx.globalAlpha = clampN(f.life, 0, 1);
-        txt(ctx, cut(f.k, 6), 92, y, 14, f.kc, 'right', INK, 'title', 4);
-        txt(ctx, '→', 108, y, 14, INK, 'center', '#fff', 'title', 4);
-        txt(ctx, cut(f.v, 6), 124, y, 14, f.vc, 'left', INK, 'title', 4);
-        ctx.globalAlpha = 1;
-      });
-      if (v.alone) {
-        card(ctx, W / 2 - 170, 70, 340, 40, '#fff7d6', 12);
-        txt(ctx, '상대를 기다리는 중… 들어오면 바로 시작!', W / 2, 96, 16, INK, 'center');
-      }
-      if (v.over > 0) {
-        const h = 118 + list.length * 34;
-        const y0 = H / 2 - h / 2;
-        card(ctx, W / 2 - 190, y0, 380, h, '#fffdf7', 18);
-        const top = list[0];
-        const tie = list.length > 1 && (list[1].k ?? 0) === (top?.k ?? 0) && (list[1].d ?? 0) === (top?.d ?? 0);
-        txt(ctx, !top || tie ? '무승부!' : top.id === socket.id ? '네가 1등!' : `${cut(top.name, 8)} 1등!`, W / 2, y0 + 44, 32, '#9b6bff', 'center');
-        list.forEach((p, i) => {
-          const y = y0 + 62 + i * 34;
-          drawArt(ctx, playerArt(p.job, p.color, 0, true), W / 2 - 150, y + 14, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 0.65 });
-          txt(ctx, `${i + 1}등  ${cut(p.name, 8)}`, W / 2 - 125, y + 20, 17, p.id === socket.id ? RED : INK, 'left');
-          txt(ctx, `${p.k ?? 0}처치  ${p.d ?? 0}쓰러짐`, W / 2 + 165, y + 20, 15, INK, 'right');
-        });
-        txt(ctx, `${v.over}초 뒤 다음 판`, W / 2, y0 + h - 16, 16, 'rgba(43,34,51,0.65)', 'center');
-      }
     };
     const drawDamage = (ctx: Ctx, s: PartyState, y0: number) => {
       const list = [...s.players].sort((a, b) => b.dealt - a.dealt);
@@ -2279,6 +2214,36 @@ export default function PartyPage() {
       ctx.drawImage(img, -w / 2, -h / 2, w, h);
       ctx.restore();
       if (Math.random() < 0.5) burst(x + 130, y + 60, 1, ['#ffffff', '#ffd84d', '#bde6ff'], 60, 4, 0.7);
+    };
+    // 회복 물약: 하트가 그려진 둥근 병
+    const drawPotions = (ctx: Ctx, s: PartyState, t: number) => {
+      for (const [x, y, id] of s.potions || []) {
+        const by = y + Math.sin(t * 3 + id) * 4;
+        ctx.fillStyle = 'rgba(43,34,51,0.18)';
+        ctx.beginPath();
+        ctx.ellipse(x, y + 24, 15, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        circlePath(ctx, x, by, 27 + Math.sin(t * 4 + id) * 2);
+        ctx.fillStyle = 'rgba(255,107,129,0.2)';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = INK;
+        ctx.beginPath();
+        ctx.roundRect(x - 6, by - 21, 12, 13, 3);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.roundRect(x - 8, by - 26, 16, 7, 3);
+        ctx.fillStyle = '#c98d4f';
+        ctx.fill();
+        ctx.stroke();
+        circlePath(ctx, x, by + 4, 15);
+        ctx.fillStyle = '#ff6b81';
+        ctx.fill();
+        ctx.stroke();
+        heart(ctx, x, by + 5, 7, '#ffffff');
+      }
     };
     const drawGifts = (ctx: Ctx, s: PartyState, t: number, ahead: number) => {
       for (const [x, y, vx, vy, g, id] of s.gifts || []) {
@@ -2795,8 +2760,42 @@ export default function PartyPage() {
             newSnap = false;
           }
 
-          // 보스 보간
-          if (s.boss) {
+          // 보스 보간 (내가 보스면 내 캐릭터처럼 바로 움직이고, 서버 위치와의 차이만 조금씩 맞춘다)
+          const iAmBoss = amBoss();
+          if (s.boss && iAmBoss && rboss.init && (s.pvp?.spd ?? 0) > 0 && Math.hypot(s.boss.x - rboss.x, s.boss.y - rboss.y) < 160) {
+            const pt = performance.now();
+            const m = { x: rboss.x, y: rboss.y, vx: bossVel.vx, vy: bossVel.vy };
+            Movement.bossStep(m, keys, dt, s.pvp!.spd, BOSS_HIT_R + 8);
+            if (newSnap && hist.length) {
+              let h = hist[0];
+              for (const e of hist) {
+                if (e.t <= pt - rtt - 17) h = e;
+                else break;
+              }
+              corr.x = s.boss.x - h.x;
+              corr.y = s.boss.y - h.y;
+              newSnap = false;
+            }
+            const a = Math.min(1, dt * 8);
+            const cx = corr.x * a;
+            const cy = corr.y * a;
+            corr.x -= cx;
+            corr.y -= cy;
+            for (const e of hist) {
+              e.x += cx;
+              e.y += cy;
+            }
+            rboss.x = m.x + cx;
+            rboss.y = m.y + cy;
+            bossVel.vx = m.vx;
+            bossVel.vy = m.vy;
+            hist.push({ t: pt, x: rboss.x, y: rboss.y });
+            while (hist.length > 90) hist.shift();
+          } else if (s.boss) {
+            if (iAmBoss) {
+              hist.length = 0;
+              corr.x = corr.y = bossVel.vx = bossVel.vy = 0;
+            }
             if (!rboss.init || Math.hypot(s.boss.x - rboss.x, s.boss.y - rboss.y) > 160) {
               rboss.x = s.boss.x;
               rboss.y = s.boss.y;
@@ -2897,10 +2896,10 @@ export default function PartyPage() {
           if (fx.shake > 0) ctx.translate((Math.random() - 0.5) * 2 * fx.shake, (Math.random() - 0.5) * 2 * fx.shake);
           {
             const who = target || myS;
-            const at = who ? posOf(who) : { x: MW / 2, y: MH / 2 };
+            const at = iAmBoss ? rboss : who ? posOf(who) : { x: MW / 2, y: MH / 2 };
             const wide = wideView(s);
             const f = cam.init ? 1 - Math.exp(-dt * 5) : 1;
-            cam.z += ((wide ? W / MW : 1) - cam.z) * f;
+            cam.z += ((wide ? W / MW : iAmBoss ? 0.8 : 1) - cam.z) * f; // 보스는 덩치가 커서 조금 더 넓게 본다
             const hw = W / 2 / cam.z;
             const hh = H / 2 / cam.z;
             const m = cam.init ? 1 - Math.exp(-dt * (spectating ? 7 : 14)) : 1;
@@ -2962,9 +2961,10 @@ export default function PartyPage() {
             drawMinion(ctx, m[6] || (m[3] ? 'ball' : 'note'), r.x, r.y, m[2], t, m[5], m[4] / 100);
           }
 
+          drawPotions(ctx, s, t);
+
           // 쓰러진 플레이어 (바닥)
           const R_REV = configRef.current?.REVIVE_R ?? 44;
-          const DOWN_MS = configRef.current?.DOWN_MS ?? 7000;
           for (const p of s.players) {
             if (p.state !== 'down') continue;
             const pos = posOf(p);
@@ -2978,8 +2978,7 @@ export default function PartyPage() {
             dashed(ctx, false);
             if (p.rev > 0) timerArc(ctx, pos.x, pos.y, R_REV, p.rev, '#3dbf6e');
             drawArt(ctx, playerArt(p.job, p.color, 0), pos.x, pos.y, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: PS, rot: Math.PI / 2 + Math.sin(t * 5) * 0.15, alpha: 0.55 });
-            const left = p.down / DOWN_MS;
-            txt(ctx, `도와줘! ${Math.ceil(p.down / 1000)}`, pos.x, pos.y - 26, 14, left < 0.35 ? RED : '#2b8a4f', 'center', '#fff', 'title', 5);
+            txt(ctx, p.rev > 0 ? '일으키는 중…' : '도와줘!', pos.x, pos.y - 26, 14, '#2b8a4f', 'center', '#fff', 'title', 5);
           }
 
           // 선생님
@@ -3096,18 +3095,9 @@ export default function PartyPage() {
               ctx.strokeStyle = RED;
               ctx.stroke();
             }
-            if ((p.ice ?? 0) > 0) {
-              // PVP 시간 정지에 걸림
-              circlePath(ctx, pos.x, pos.y, 24);
-              ctx.fillStyle = 'rgba(189,230,255,0.6)';
-              ctx.fill();
-              ctx.lineWidth = 3;
-              ctx.strokeStyle = '#56c2f5';
-              ctx.stroke();
-            }
             // 머리 위 체력바 + 이름
             const gv = ghostOf('h:' + p.id, p.hp, p.maxHp, dt);
-            gauge(ctx, pos.x - 17, pos.y - 37, 34, 7, p.hp / p.maxHp, gv / p.maxHp, (s.pvp ? !isMe : p.hp <= 3) ? RED : '#3dbf6e');
+            gauge(ctx, pos.x - 17, pos.y - 37, 34, 7, p.hp / p.maxHp, gv / p.maxHp, p.hp <= 3 ? RED : '#3dbf6e');
             txt(ctx, p.name, pos.x, pos.y - 42, 13, isMe ? RED : INK, 'center', '#fff', 'title', 4);
           }
 
@@ -3175,8 +3165,7 @@ export default function PartyPage() {
             if (p.state !== 'alive' || p.beam <= 0) continue;
             const pos = posOf(p);
             const ang = aimOf(p);
-            const len = rayLen(pos.x, pos.y, ang);
-            beam(ctx, pos.x, pos.y, pos.x + Math.cos(ang) * len, pos.y + Math.sin(ang) * len, 26, '#ff9f1c', t);
+            beam(ctx, pos.x, pos.y, pos.x + Math.cos(ang) * 1600, pos.y + Math.sin(ang) * 1600, 26, '#ff9f1c', t);
             if (Math.random() < 0.6) burst(pos.x + Math.cos(ang) * 16, pos.y + Math.sin(ang) * 16, 1, ['#ffd84d', '#ffffff'], 200, 4, 0.25);
           }
           // 플레이어 레이저 스킬
@@ -3255,7 +3244,7 @@ export default function PartyPage() {
             ctx.fillStyle = `rgba(${fx.flashColor},${fx.flash * 0.4})`;
             ctx.fillRect(0, 0, W, H);
           }
-          const lowPulse = myS && myS.state === 'alive' && myS.hp <= (s.pvp ? myS.maxHp * 0.25 : 3) && playing ? 0.1 + 0.05 * Math.sin(nowMs / 150) : 0;
+          const lowPulse = myS && myS.state === 'alive' && myS.hp <= 3 && playing ? 0.1 + 0.05 * Math.sin(nowMs / 150) : 0;
           const vig = Math.max(fx.hurt * 0.32, lowPulse);
           if (vig > 0) {
             const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.45, W / 2, H / 2, H * 0.9);
@@ -3319,8 +3308,6 @@ export default function PartyPage() {
 
           // ================= HUD =================
           if (s.status !== 'waiting') {
-            if (s.pvp) drawPvp(ctx, s, s.pvp, dt);
-            else {
             // 등급 도장 + 점수
             const rc = RANK_COLORS[s.rank] || INK;
             if (s.rank !== rankShown) {
@@ -3346,8 +3333,6 @@ export default function PartyPage() {
             ctx.restore();
             txt(ctx, 'SCORE', 68, 28, 12, 'rgba(43,34,51,0.55)', 'left');
             txt(ctx, s.score.toLocaleString(), 68, 52, 23, INK, 'left');
-
-            }
 
             // 선생님 체력
             const b = s.boss;
@@ -3417,8 +3402,8 @@ export default function PartyPage() {
               ctx.lineWidth = 2;
               ctx.strokeStyle = INK;
               ctx.stroke();
-              txt(ctx, d.name, 667, 30, 13, '#ffffff', 'center', INK, 'title', 3);
-              txt(ctx, mmss(s.time), 782, 32, 17, INK, 'right');
+              txt(ctx, s.pvp ? '남은 시간' : d.name, 667, 30, 13, '#ffffff', 'center', INK, 'title', 3);
+              txt(ctx, mmss(s.pvp ? s.pvp.left : s.time), 782, 32, 17, INK, 'right');
             }
 
             // 봉인 진행
@@ -3435,11 +3420,11 @@ export default function PartyPage() {
               txt(ctx, `시간 정지 ${(s.freeze / 1000).toFixed(1)}`, 707, 72, 15, '#1d7fb8', 'center');
             }
 
-            if (!s.pvp) drawDamage(ctx, s, 50 + (s.seal ? 70 : frozen ? 40 : 0));
+            drawDamage(ctx, s, 50 + (s.seal ? 70 : frozen ? 40 : 0));
             if (playing) drawMinimap(ctx, s, posOf);
 
             // 파티원
-            (s.pvp ? [] : s.players).forEach((p, i) => {
+            s.players.forEach((p, i) => {
               const y = 74 + i * 46;
               const isMe = p.id === socket.id;
               ctx.globalAlpha = p.state === 'out' ? 0.45 : 1;
@@ -3460,13 +3445,30 @@ export default function PartyPage() {
               ctx.fillRect(50, y + 32, 118, 3);
               ctx.fillStyle = uf >= 1 ? '#ffb800' : '#ffd84d';
               ctx.fillRect(50, y + 32, 118 * uf, 3);
-              if (p.state === 'down') txt(ctx, `쓰러짐 ${Math.ceil(p.down / 1000)}`, 109, y + 30, 12, RED, 'center', '#fff', 'title', 4);
+              if (p.state === 'down') txt(ctx, '쓰러짐', 109, y + 30, 12, RED, 'center', '#fff', 'title', 4);
               if (p.state === 'respawning') txt(ctx, `${Math.ceil(p.respawn / 1000)}초 뒤 복귀`, 109, y + 30, 12, INK, 'center', '#fff', 'title', 4);
               ctx.globalAlpha = 1;
             });
 
-            // 내 스킬바
-            if (myS && myS.state !== 'out' && !(spectating && target) && playing && myJob) {
+            // 보스 스킬바 (1~6)
+            if (iAmBoss && s.pvp) {
+              const v = s.pvp;
+              const near = (rboss.y - cam.y) * cam.z + H / 2 > H - 150 && Math.abs((rboss.x - cam.x) * cam.z) < 280;
+              ctx.globalAlpha = near ? 0.35 : 1;
+              const S = 56;
+              const gap = 20;
+              const x0 = W / 2 - (S * 6 + gap * 5) / 2;
+              v.picks.forEach((id, i) => {
+                const k = skillsRef.current.find((q) => q.id === id);
+                if (!k) return;
+                const left = Math.max(0, (v.cds[i] || 0) * 1000 - (performance.now() - stateAt));
+                drawSlot(ctx, x0 + i * (S + gap), H - 82, S, String(i + 1), k.icon, k.name, left, k.cd * 1000, k.big ? '#ffb800' : RED);
+              });
+              ctx.globalAlpha = 1;
+            }
+
+            // 내 스킬바 (관전 중에는 관전 안내가 그 자리에 나온다)
+            if (myS && myS.state !== 'out' && myS.state !== 'down' && playing && myJob && !(spectating && target)) {
               const near = myS.state === 'alive' && (local.y - cam.y) * cam.z + H / 2 > H - 110 && Math.abs((local.x - cam.x) * cam.z) < 210;
               ctx.globalAlpha = near ? 0.28 : 1;
               const S = 50;
@@ -3512,8 +3514,8 @@ export default function PartyPage() {
                 txt(ctx, `${Math.ceil(myS.respawn / 1000)}초 뒤 다시 등장`, W / 2, H / 2 + 10, 28, INK);
               } else if (myS.state === 'down') {
                 card(ctx, W / 2 - 200, H - 100, 400, 60, '#fff0f2', 14);
-                txt(ctx, `쓰러졌다! ${Math.ceil(myS.down / 1000)}초`, W / 2, H - 73, 22, RED);
-                txt(ctx, '동료가 옆에 서 있으면 부활해', W / 2, H - 52, 14, INK);
+                txt(ctx, '쓰러졌다!', W / 2, H - 73, 22, RED);
+                txt(ctx, '동료가 옆에 2초 서 있으면 목숨 1개를 쓰고 일어나', W / 2, H - 52, 14, INK);
               }
             }
             if (spectating) {
@@ -3524,9 +3526,9 @@ export default function PartyPage() {
           }
 
           // 조준점
-          const aiming = !!myS && myS.state === 'alive' && playing;
+          const aiming = iAmBoss || (!!myS && myS.state === 'alive' && playing);
           if (aiming && mouse.inside) {
-            const col = myJob?.color || '#4cc9f0';
+            const col = iAmBoss ? RED : myJob?.color || '#4cc9f0';
             ctx.lineCap = 'round';
             for (const [lw, cc] of [
               [5, INK],
@@ -3575,6 +3577,14 @@ export default function PartyPage() {
   }, [PartyId, goHome]);
 
   const isHost = myId !== '' && myId === hostId;
+  const isBoss = isPvp && !!pvp && pvp.bossId === myId;
+  const startNote = !isPvp ? '' : !pvp?.bossId ? '보스를 할 사람이 필요해' : players.length < 2 ? '도전자가 1명 이상 필요해' : pvp.picks.length < 6 ? `보스가 스킬을 고르는 중 (${pvp.picks.length}/6)` : '';
+  const setBoss = (o: { look?: string; picks?: string[] }) => socketRef.current?.emit('pvpSet', o);
+  const togglePick = (id: string) => {
+    if (!pvp) return;
+    if (pvp.picks.includes(id)) setBoss({ picks: pvp.picks.filter((q) => q !== id) });
+    else if (pvp.picks.length < 6) setBoss({ picks: [...pvp.picks, id] });
+  };
   const jobOf = (id: string) => jobs.find((j) => j.id === id);
   const maxDealt = Math.max(1, ...(result?.players.map((p) => p.dealt) ?? [1]));
   const maxP = config?.MAX_PLAYERS ?? 6;
@@ -3592,9 +3602,9 @@ export default function PartyPage() {
     <main className="battle">
       <header className="battle-top">
         <div className="ttl">
-          {teacher && <BossSprite id={teacher.id} color={teacher.color} scale={0.38} />}
+          {!isPvp && teacher && <BossSprite id={teacher.id} color={teacher.color} scale={0.38} />}
           <span>{isPvp ? 'PVP서버' : teacher ? teacher.name : '…'}</span>
-          {diff && (
+          {diff && !isPvp && (
             <span className="tag" style={cssVar(dc)}>
               {diff.name}
             </span>
@@ -3626,9 +3636,105 @@ export default function PartyPage() {
       <div className="stage">
         <canvas ref={canvasRef} width={W} height={H} />
 
-        {status !== 'playing' && !isPvp && (
+        {status !== 'playing' && (
           <div className="overlay">
-            {status === 'waiting' && (
+            {status === 'waiting' && isPvp && (
+              <div className="ov-card card tape pvp-card">
+                <h2>PVP서버</h2>
+                <div className="ov-sub">한 명이 보스, 나머지는 한 팀. 보스를 잡으면 도전자 승리, 전멸하거나 5분이 지나면 보스 승리!</div>
+                <div className="pvp-vs">
+                  <div className={`pvp-boss${pvp?.bossId ? '' : ' none'}`} style={cssVar(teacher?.color || '#e8475f')}>
+                    <b>보스</b>
+                    {pvp?.bossId && teacher ? <BossSprite id={teacher.id} color={teacher.color} scale={0.62} /> : <span className="q">?</span>}
+                    <span className="nm">{pvp?.bossName || '아직 없음'}</span>
+                    {isBoss ? (
+                      <button className="btn" onClick={() => socketRef.current?.emit('pvpBoss', false)}>
+                        보스 그만하기
+                      </button>
+                    ) : (
+                      !pvp?.bossId && (
+                        <button className="btn btn-pink" onClick={() => socketRef.current?.emit('pvpBoss', true)}>
+                          내가 보스 하기
+                        </button>
+                      )
+                    )}
+                  </div>
+                  <div className="slots pvp-team">
+                    {Array.from({ length: 6 }, (_, i) => {
+                      const p = players.filter((q) => q.id !== pvp?.bossId)[i];
+                      if (!p)
+                        return (
+                          <div key={'e' + i} className="slot empty-slot">
+                            도전자 자리
+                          </div>
+                        );
+                      return (
+                        <div key={p.id} className="slot" style={cssVar(p.color)}>
+                          <PlayerSprite job={p.job} color={p.color} scale={0.7} />
+                          <span>
+                            <span style={{ color: p.id === myId ? '#e8475f' : undefined }}>{p.name}</span>
+                            <small>{jobOf(p.job)?.name}</small>
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+                {isBoss && pvp && (
+                  <>
+                    <div className="pvp-looks">
+                      {teachersRef.current.map((q) => (
+                        <button key={q.id} className={`pvp-look${pvp.look === q.id ? ' on' : ''}`} style={cssVar(q.color)} onClick={() => setBoss({ look: q.id })}>
+                          {q.subject}
+                        </button>
+                      ))}
+                      <span className="cnt">
+                        스킬 <b>{pvp.picks.length}</b>/6
+                      </span>
+                    </div>
+                    <div className="pvp-skills">
+                      {skillsRef.current.map((k) => {
+                        const at = pvp.picks.indexOf(k.id);
+                        return (
+                          <button key={k.id} className={`pvp-skill${at >= 0 ? ' on' : ''}`} disabled={at < 0 && pvp.picks.length >= 6} onClick={() => togglePick(k.id)}>
+                            {at >= 0 && <i>{at + 1}</i>}
+                            <b>{k.name}</b>
+                            <small>{k.desc}</small>
+                            <em>
+                              {k.cd}초{k.big ? ' · 맵 전체' : ''}
+                            </em>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+                <div className="controls">
+                  {isBoss ? (
+                    <>
+                      <span className="key sm">WASD</span> 이동 <span className="key sm">마우스</span> 노릴 곳(자동 공격) <span className="key sm">1</span>~<span className="key sm">6</span> 스킬
+                    </>
+                  ) : (
+                    <>
+                      <span className="key sm">WASD</span> 이동 <span className="key sm">마우스</span> 조준 <span className="key sm">SPACE</span> 대시 <span className="key sm">Q</span>
+                      <span className="key sm">E</span> 스킬 <span className="key sm">R</span> 궁극기
+                    </>
+                  )}
+                </div>
+                <div style={{ marginTop: 10, textAlign: 'center' }}>
+                  {isHost ? (
+                    <button className="btn btn-pink btn-lg" disabled={!!startNote} onClick={start}>
+                      {startNote || '전투 시작 →'}
+                    </button>
+                  ) : (
+                    <div className="muted">{startNote || '방장이 시작하길 기다리는 중…'}</div>
+                  )}
+                  {startErr && <div className="err">{startErr}</div>}
+                </div>
+              </div>
+            )}
+
+            {status === 'waiting' && !isPvp && (
               <div className="ov-card card tape">
                 <h2>파티원 모으는 중</h2>
                 <div className="ov-sub">
@@ -3703,9 +3809,15 @@ export default function PartyPage() {
                   <>
                     <div className="result-head">
                       <div>
-                        <h2>{result.won ? '합격! 선생님을 잡았다' : '불합격… 전멸했다'}</h2>
+                        <h2>
+                          {isPvp
+                            ? result.won
+                              ? isBoss ? '졌다… 도전자들이 이겼어' : '이겼다! 보스를 잡았어'
+                              : isBoss ? '이겼다! 도전자들을 막아냈어' : '졌다… 보스가 이겼어'
+                            : result.won ? '합격! 선생님을 잡았다' : '불합격… 전멸했다'}
+                        </h2>
                         <div className="muted" style={{ fontSize: 13 }}>
-                          {teacher?.name} · {diff?.name} · {result.time.toFixed(1)}초
+                          {teacher?.name}{isPvp ? '' : ` · ${diff?.name}`} · {result.time.toFixed(1)}초
                         </div>
                         <div className="score-big" style={{ marginTop: 8 }}>
                           {result.score.toLocaleString()}
@@ -3715,9 +3827,11 @@ export default function PartyPage() {
                           {result.won ? `남은 체력 보너스 +${result.bonus}` : `선생님 남은 체력 ${result.bossLeft}%`}
                         </div>
                       </div>
-                      <div className="rank-stamp" style={cssVar(RANK_COLORS[result.rank] || '#e8475f')}>
-                        {result.rank}
-                      </div>
+                      {!isPvp && (
+                        <div className="rank-stamp" style={cssVar(RANK_COLORS[result.rank] || '#e8475f')}>
+                          {result.rank}
+                        </div>
+                      )}
                     </div>
                     <div className="stat-rows">
                       {result.players.map((p, i) => {
@@ -3754,7 +3868,7 @@ export default function PartyPage() {
                       대기실로 돌아가기
                     </button>
                   ) : (
-                    <div className="muted">파티장이 다시 시작하길 기다리는 중…</div>
+                    <div className="muted">{isPvp ? '잠시 뒤 대기실로 돌아가' : '파티장이 다시 시작하길 기다리는 중…'}</div>
                   )}
                 </div>
               </div>
