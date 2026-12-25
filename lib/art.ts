@@ -168,6 +168,17 @@ function star(ctx: Ctx, x: number, y: number, r: number, n = 5, inner = 0.45, ro
 // 몸은 전부 같은 동그라미. 직업은 색 + 손에 든 무기 + 머리 장식으로 구분한다.
 export const PLAYER_BOX = { w: 52, h: 52, cx: 26, cy: 26 };
 
+// 피구공
+export function ball(ctx: Ctx, x: number, y: number, r: number) {
+  circle(ctx, x, y, r, '#ff7a3d', 2);
+  ctx.beginPath();
+  ctx.arc(x - r * 1.1, y, r * 0.95, -0.75, 0.75);
+  path(ctx, null, 1.4);
+  ctx.beginPath();
+  ctx.arc(x + r * 1.1, y, r * 0.95, Math.PI - 0.75, Math.PI + 0.75);
+  path(ctx, null, 1.4);
+}
+
 // 원점 = 몸 중심, +x = 바라보는 방향. frame: 0 서있기, 1/2 걷기
 function drawPlayer(ctx: Ctx, job: string, color: string, frame: number) {
   const hand = (x: number, y: number) => circle(ctx, x, y, 3.6, SKIN, 2);
@@ -235,6 +246,26 @@ function drawPlayer(ctx: Ctx, job: string, color: string, frame: number) {
         rrect(ctx, 18, y - 1.3, 5, 2.6, 0.8, '#e6ebf5', 1.5);
         hand(8, y);
       }
+      break;
+    case 'sports':
+      // 흰 머리띠 + 호루라기 + 한 손에 피구공
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(0, 0, 11.8, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-3, -14, 5, 28);
+      ctx.restore();
+      ctx.beginPath();
+      ctx.moveTo(-3, -11.6);
+      ctx.lineTo(-3, 11.6);
+      ctx.moveTo(2, -11.6);
+      ctx.lineTo(2, 11.6);
+      path(ctx, null, 1.6);
+      circle(ctx, 12.5, 0, 2.6, '#ffd84d', 1.6);
+      ball(ctx, 14, 12, 8);
+      hand(7, 13);
+      hand(9, -11);
       break;
     case 'notes':
       // 베레모 + 알록달록 포스트잇 부채
@@ -398,6 +429,18 @@ export function bossArt(id: string, color: string, mood: number) {
 function drawIcon(ctx: Ctx, name: string) {
   const Y = '#ffd84d';
   switch (name) {
+    case 'ball':
+      ball(ctx, 12, 12, 9);
+      break;
+    case 'whirl':
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2 - 0.6;
+        ctx.beginPath();
+        ctx.arc(12, 12, 7.5, a + 0.6, a + 1.7);
+        path(ctx, null, 2.2);
+        ball(ctx, 12 + Math.cos(a) * 7.5, 12 + Math.sin(a) * 7.5, 4);
+      }
+      break;
     case 'pencil':
       ctx.save();
       ctx.translate(12, 12);
@@ -652,10 +695,13 @@ export function iconArt(name: string) {
   return sticker(`i:${name}`, 24, 24, (ctx) => drawIcon(ctx, name), 2.5);
 }
 
+// 스킬 아이콘 이름 (보통은 스킬 종류 그대로)
+export const skillIcon = (job: string, type?: string) => (job === 'sports' && type === 'big' ? 'ball' : type || 'star');
 // 직업 기본 공격 아이콘 이름
 export const BASIC_ICON: Record<string, string> = {
   model: 'pencil',
   cram: 'lead',
+  sports: 'ball',
   notes: 'postit',
   honor: 'book',
   leader: 'plane',

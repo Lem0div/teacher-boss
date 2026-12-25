@@ -6,7 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
 import Movement from '@/shared/movement';
-import {
+import { BULLET_COLORS, ball, skillIcon,
   BASIC_ICON,
   BOSS_BOX,
   INK,
@@ -49,6 +49,7 @@ type PPlayer = {
   dash: number;
   rapid: number;
   beam: number;
+  whirl: number;
   buff: number;
   aim: number;
   ult: number;
@@ -100,6 +101,7 @@ type Boss = {
   stun: number;
   air: number;
   act: string;
+  spin: [number, number, number, number, number] | null; // 각도, 도는 속도, 갈래, 색, 준비 중
 };
 type Seal = { pads: [number, number, number][]; prog: number; left: number; need: number; r: number; cnt: number };
 type GameEvent = (string | number)[];
@@ -149,7 +151,7 @@ type Ring = { x: number; y: number; r: number; color: string; life: number; max:
 type Boom = { x: number; y: number; r: number; word: string; color: string; life: number; max: number; rot: number };
 type Laser = { x: number; y: number; ang: number; len: number; color: string; life: number; w: number };
 // 서버를 기다리지 않고 내 화면에서 바로 날아가는 내 총알 (피해 계산은 서버가 함)
-type MyShot = { x: number; y: number; vx: number; vy: number; r: number; kind: number; ji: number; hit?: Set<number> };
+type MyShot = { x: number; y: number; vx: number; vy: number; r: number; kind: number; ji: number; left?: number; hit?: Set<number> };
 const SANTA_FILES = ['boss_english_sled', 'boss_english_sled_kkkk_left', 'proj_card_B', 'proj_card_C', 'proj_card_D', 'proj_card_E', 'proj_card_0', 'proj_minus100'];
 type Banner = { title: string; sub: string; job: string; color: string; life: number };
 type BigText = { text: string; sub: string; color: string; life: number; max: number };
@@ -288,7 +290,7 @@ export default function PartyPage() {
       win: ['triangle', 520, 1040, 0.5, 0.1],
     };
     // 직업마다 기본 공격 소리 높이가 다름
-    const SHOT_PITCH: Record<string, number> = { model: 1, cram: 1.5, notes: 1.25, honor: 0.55, leader: 1.15 };
+    const SHOT_PITCH: Record<string, number> = { model: 1, cram: 1.5, sports: 0.75, notes: 1.25, honor: 0.55, leader: 1.15 };
     const sfx = (kind: string, pitch = 1) => {
       try {
         const spec = SFX[kind];
@@ -410,7 +412,7 @@ export default function PartyPage() {
       for (let i = 0; i < c; i++) {
         const a = ang + (i - (c - 1) / 2) * (spec.spread || 0);
         const sp = spec.speed || 600;
-        fx.myShots.push({ x: local.x, y: local.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: spec.r || 4, kind, ji });
+        fx.myShots.push({ x: local.x, y: local.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: spec.r || 4, kind, ji, left: spec.range });
       }
     };
     const stepMyShots = (dt: number) => {
@@ -431,6 +433,13 @@ export default function PartyPage() {
           hitFx(x + Math.cos(a) * r * 0.8, y + Math.sin(a) * r * 0.8, jobsRef.current[s.ji], id === -1);
           if (id !== -1 && s.kind === 1) (s.hit = s.hit || new Set()).add(id); // 형광펜은 부하를 뚫고 지나감
           else return false;
+        }
+        if (s.left != null) {
+          s.left -= Math.sqrt(l2);
+          if (s.left <= 0) {
+            burst(s.x, s.y, 3, ['#e8dcc4', '#ffffff'], 80, 4, 0.25); // 사거리 끝: 힘이 빠지며 사라짐
+            return false;
+          }
         }
         return s.x > -30 && s.x < W + 30 && s.y > -30 && s.y < H + 30;
       });
@@ -588,6 +597,28 @@ export default function PartyPage() {
             sfx('warn', 0.8);
           }
           break;
+        case 'vol': {
+          // 탄을 쏘는 순간의 이펙트: 종류, x, y, 색, 방향
+          const type = String(e[1]);
+          const x = n(2);
+          const y = n(3);
+          const c = BULLET_COLORS[n(4)] || RED;
+          if (type === 'rain') {
+            for (let i = 0; i < 7; i++) burst(((i + 0.5) / 7) * W, 6, 4, [c, INK], 170, 6, 0.6, 420);
+            sfx('warn', 1.3);
+          } else if (type === 'side') {
+            const x0 = n(5) > 0 ? 8 : W - 8;
+            for (let i = 0; i < 7; i++) burst(x0, 160 + i * 60, 4, [c, '#ffffff'], 220, 5, 0.45);
+            sfx('warn', 1.1);
+          } else {
+            const a = n(5);
+            ring(x, y, 34, c, 0.35, 1.6, 6);
+            burst(x + Math.cos(a) * 44, y + Math.sin(a) * 44, 14, [c, '#ffffff', '#ffd84d'], 260, 6, 0.4);
+            fx.bossHit = Math.max(fx.bossHit, 0.7);
+            sfx('pop', 0.6);
+          }
+          break;
+        }
         case 'phase':
           bigText(`${n(1) + 1}페이즈`, String(e[2] || ''), PHASE_COLORS[Math.min(2, n(1))] || RED, 2.2);
           fx.shake = Math.max(fx.shake, 18);
@@ -864,7 +895,7 @@ export default function PartyPage() {
         if (sk === 'q' && (me.cdQ > 0 || Date.now() < skillReadyAt.q)) return;
         if (sk === 'e' && (me.cdE > 0 || Date.now() < skillReadyAt.e)) return;
         if (sk === 'r') {
-          if (me.ult < me.ultMax || me.beam > 0) return;
+          if (me.ult < me.ultMax || me.beam > 0 || me.whirl > 0) return;
           if (job?.ult.type === 'timeStop' && (s.wave || s.freeze > 0)) return;
         }
         const ang = aimAngle();
@@ -1948,6 +1979,58 @@ export default function PartyPage() {
       }
     };
 
+    // ---------- 빙글빙글 쏘기 ----------
+    let spinAhead = 0;
+    const drawSpin = (ctx: Ctx, sp: [number, number, number, number, number], t: number, ahead: number) => {
+      const [a0, v, arms, ci, wait] = sp;
+      const col = BULLET_COLORS[ci] || RED;
+      const dir = Math.sign(v) || 1;
+      ctx.save();
+      ctx.translate(rboss.x, rboss.y);
+      ctx.lineCap = 'round';
+      // 탄이 나가는 방향과 같이 도는 바람개비 날개
+      ctx.save();
+      ctx.rotate(a0 + v * ahead);
+      const len = wait ? 95 + Math.sin(t * 20) * 8 : 125;
+      for (let k = 0; k < arms; k++) {
+        ctx.save();
+        ctx.rotate((k / arms) * Math.PI * 2);
+        ctx.beginPath();
+        ctx.moveTo(36, 0);
+        ctx.quadraticCurveTo(len * 0.6, -dir * 6, len, 0);
+        ctx.quadraticCurveTo(len * 0.72, -dir * 40, 30, -dir * 30);
+        ctx.closePath();
+        ctx.globalAlpha = wait ? 0.28 : 0.5;
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.globalAlpha = wait ? 0.5 : 0.9;
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+      // 소용돌이 바람 줄
+      for (let i = 0; i < 6; i++) {
+        const r = 58 + (i % 3) * 17;
+        const a = dir * t * (wait ? 5 : 11 - (i % 3) * 1.5) + i * 1.05;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, a, a + 0.75);
+        ctx.globalAlpha = 0.75;
+        ctx.lineWidth = 5.5;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = i % 2 ? '#ffffff' : col;
+        ctx.stroke();
+      }
+      ctx.restore();
+      if (Math.random() < 0.5) {
+        const a = Math.random() * Math.PI * 2;
+        burst(rboss.x + Math.cos(a) * 70, rboss.y + Math.sin(a) * 70, 1, [col, '#ffffff'], 140, 5, 0.4);
+      }
+    };
+
     // ---------- 선생님 ----------
     const drawBoss = (ctx: Ctx, s: PartyState, t: number, frozen: boolean) => {
       const b = s.boss;
@@ -1987,11 +2070,19 @@ export default function PartyPage() {
         ctx.restore();
       }
 
+      const spinning = !!b.spin && b.stun <= 0 && b.trans <= 0;
+      if (b.spin && spinning) {
+        drawSpin(ctx, b.spin, t, frozen ? 0 : spinAhead);
+        // 몸통도 같이 팽이처럼 돈다
+        const dir = Math.sign(b.spin[1]) || 1;
+        drawArt(ctx, bossArt(tc.id, tc.color, mood), rboss.x, rboss.y, BOSS_BOX.cx, BOSS_BOX.cy, { scale: 0.92 + Math.sin(t * 18) * 0.03, rot: frozen ? 0 : dir * t * (b.spin[4] ? 6 : 13), flash: fx.bossHit * 0.4, shadow: true });
+      }
       const bob = running || b.air > 0 ? 0 : Math.sin(t * 3) * 3;
       const rot = running ? clampN(b.vx / 500, -0.28, 0.28) : Math.sin(t * 1.4) * 0.03;
       const roar = b.trans > 0 ? 1.06 + Math.sin(t * 30) * 0.03 : 1;
       const squash = crouch ? 1.15 : 1 + fx.bossHit * 0.06;
-      drawArt(ctx, bossArt(tc.id, tc.color, mood), x, feet - lift + bob, BOSS_BOX.cx, BOSS_BOX.h, {
+      if (!spinning)
+        drawArt(ctx, bossArt(tc.id, tc.color, mood), x, feet - lift + bob, BOSS_BOX.cx, BOSS_BOX.h, {
         scale: 0.92 * roar,
         sx: squash,
         sy: 1 / squash,
@@ -2118,6 +2209,9 @@ export default function PartyPage() {
         ctx.fillStyle = '#ffd1e3';
         ctx.fill();
         ctx.stroke();
+      } else if (id === 'sports') {
+        ctx.rotate(t * 12);
+        ball(ctx, 0, 0, kind === 4 ? r * 1.15 : r);
       } else if (kind === 2) {
         // 백과사전
         ctx.rotate(t * 7 + x * 0.01);
@@ -2551,6 +2645,7 @@ export default function PartyPage() {
           }
 
           // 선생님
+          spinAhead = sinceState;
           drawBoss(ctx, s, t, frozen);
           drawSanta(ctx, s, t, sinceState);
           drawGifts(ctx, s, t, sinceState);
@@ -2658,6 +2753,20 @@ export default function PartyPage() {
             txt(ctx, p.name, pos.x, pos.y - 49, 13, isMe ? RED : INK, 'center', '#fff', 'title', 4);
           }
 
+          // 중거리 직업: 내 사거리 표시
+          {
+            const mine = s.players.find((p) => p.id === socket.id);
+            const range = mine?.state === 'alive' ? jobOf(mine.job)?.basic.range : 0;
+            if (range) {
+              circlePath(ctx, local.x, local.y, range);
+              ctx.lineWidth = 2;
+              ctx.strokeStyle = 'rgba(255,122,61,0.4)';
+              ctx.setLineDash([6, 10]);
+              ctx.stroke();
+              ctx.setLineDash([]);
+            }
+          }
+
           // 보스 탄 (속도로 외삽해서 부드럽게)
           ctx.globalAlpha = frozen ? 0.6 : 1;
           for (const [x, y, r, vx, vy, , sh, co] of s.bullets) {
@@ -2665,6 +2774,17 @@ export default function PartyPage() {
               drawDrop(ctx, 'globe', x + vx * eb, y + vy * eb, r, (x + vx * eb) / r);
               continue;
             }
+            // 속도 꼬리
+            const vv = Math.hypot(vx, vy) || 1;
+            ctx.globalAlpha = frozen ? 0.15 : 0.3;
+            ctx.lineCap = 'round';
+            ctx.lineWidth = r * 1.3;
+            ctx.strokeStyle = BULLET_COLORS[co || 0] || RED;
+            ctx.beginPath();
+            ctx.moveTo(x + vx * eb, y + vy * eb);
+            ctx.lineTo(x + vx * eb - (vx / vv) * r * 4, y + vy * eb - (vy / vv) * r * 4);
+            ctx.stroke();
+            ctx.globalAlpha = frozen ? 0.6 : 1;
             const art = bulletArt(sh || 0, co || 0, r);
             const cxy = (art.w - art.ox * 2) / 2;
             const rot = sh === 1 || sh === 4 ? Math.atan2(vy, vx) : sh === 2 ? t * 4 + x * 0.05 : 0;
@@ -2676,6 +2796,26 @@ export default function PartyPage() {
 
           // 벼락치기 궁극기 빔 (지속형)
           for (const p of s.players) {
+            if (p.state === 'alive' && p.whirl > 0) {
+              const pos = posOf(p);
+              const R = jobOf(p.job)?.ult.radius || 200;
+              circlePath(ctx, pos.x, pos.y, R);
+              ctx.fillStyle = 'rgba(255,122,107,0.13)';
+              ctx.fill();
+              ctx.lineWidth = 3;
+              ctx.strokeStyle = 'rgba(255,122,61,0.7)';
+              ctx.stroke();
+              for (let i = 0; i < 9; i++) {
+                const r = R * (i % 3 === 0 ? 0.92 : i % 3 === 1 ? 0.65 : 0.38);
+                const a = t * (i % 3 === 0 ? 6 : 8) + (i / 9) * Math.PI * 2;
+                ctx.beginPath();
+                ctx.arc(pos.x, pos.y, r, a - 0.5, a);
+                ctx.lineWidth = 8;
+                ctx.strokeStyle = 'rgba(255,170,90,0.45)';
+                ctx.stroke();
+                ball(ctx, pos.x + Math.cos(a) * r, pos.y + Math.sin(a) * r, 11);
+              }
+            }
             if (p.state !== 'alive' || p.beam <= 0) continue;
             const pos = posOf(p);
             const ang = aimOf(p);
@@ -2972,10 +3112,10 @@ export default function PartyPage() {
               x += S + gap;
               drawSlot(ctx, x, yS + (R - S), S, 'Q', myJob.q.type || 'star', myJob.q.name, Math.max(myS.cdQ, skillReadyAt.q - nowMs), myJob.q.cd, myJob.color);
               x += S + gap;
-              drawSlot(ctx, x, yS + (R - S), S, 'E', myJob.e.type || 'star', myJob.e.name, Math.max(myS.cdE, skillReadyAt.e - nowMs), myJob.e.cd, myJob.color);
+              drawSlot(ctx, x, yS + (R - S), S, 'E', skillIcon(myJob.id, myJob.e.type), myJob.e.name, Math.max(myS.cdE, skillReadyAt.e - nowMs), myJob.e.cd, myJob.color);
               x += S + gap;
               const uf = clampN(myS.ult / (myS.ultMax || 200), 0, 1);
-              const ready = uf >= 1 && myS.beam <= 0;
+              const ready = uf >= 1 && myS.beam <= 0 && myS.whirl <= 0;
               if (ready) {
                 const pulse = 1 + Math.sin(nowMs / 140) * 0.05;
                 ctx.save();
@@ -2984,7 +3124,7 @@ export default function PartyPage() {
                 spiky(ctx, 0, 0, R * 0.78, 14, '#ffd84d', t, 2.5);
                 ctx.restore();
               }
-              drawSlot(ctx, x, yS, R, 'R', myJob.ult.type, myJob.ult.name, ready ? 0 : 1, 0, '#ffb800', myS.beam > 0);
+              drawSlot(ctx, x, yS, R, 'R', myJob.ult.type, myJob.ult.name, ready ? 0 : 1, 0, '#ffb800', myS.beam > 0 || myS.whirl > 0);
               if (!ready) {
                 ctx.fillStyle = 'rgba(255,253,247,0.6)';
                 ctx.beginPath();

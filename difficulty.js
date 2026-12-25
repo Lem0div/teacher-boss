@@ -16,7 +16,7 @@
 //   overlap  : true 면 전용 패턴 중에도 탄막이 계속 나옴
 //   score    : 점수 배율
 module.exports = [
-  { id: 'quiz', name: '쪽지시험', tag: 'EASY', desc: '2페이즈 · 처음이라면 여기부터 (등급은 최대 B)', phases: 2, dmg: 1.3, overlap: false, hp: 1.2, cd: 0.85, bullet: 0.9, dens: 0.8, warn: 1.3, coop: true, minPlayers: 1, mech: [18, 24], share: 2, spreadDmg: 1, reveal: 0, score: 1, maxRank: 0.79 },
-  { id: 'mid', name: '중간고사', tag: 'NORMAL', desc: '2페이즈 · 친구랑 하면 협동 기믹 등장', phases: 2, dmg: 1.6, overlap: true, hp: 1.4, cd: 0.6, bullet: 1.05, dens: 0.95, warn: 1.1, coop: true, minPlayers: 1, mech: [15, 20], share: 3, spreadDmg: 1, reveal: 0.3, score: 1.6, maxRank: 1 },
-  { id: 'final', name: '기말고사', tag: 'HARD', desc: '3페이즈 · 친구랑 하면 협동 기믹이 더 자주', phases: 3, dmg: 2.2, overlap: true, hp: 1.55, cd: 0.48, bullet: 1.15, dens: 1.0, warn: 1.0, coop: true, minPlayers: 1, mech: [12, 16], share: 4, spreadDmg: 2, reveal: 0.4, score: 2.5, maxRank: 1 },
+  { id: 'quiz', name: '쪽지시험', tag: 'EASY', desc: '2페이즈 · 처음이라면 여기부터 (등급은 최대 B)', phases: 2, dmg: 1, overlap: false, hp: 1.0, cd: 1.05, bullet: 0.85, dens: 0.5, warn: 1.3, coop: true, minPlayers: 1, mech: [18, 24], share: 2, spreadDmg: 1, reveal: 0, score: 1, maxRank: 0.79 },
+  { id: 'mid', name: '중간고사', tag: 'NORMAL', desc: '2페이즈 · 친구랑 하면 협동 기믹 등장', phases: 2, dmg: 1.2, overlap: false, hp: 1.2, cd: 0.8, bullet: 0.95, dens: 0.6, warn: 1.1, coop: true, minPlayers: 1, mech: [15, 20], share: 3, spreadDmg: 1, reveal: 0.3, score: 1.6, maxRank: 1 },
+  { id: 'final', name: '기말고사', tag: 'HARD', desc: '3페이즈 · 친구랑 하면 협동 기믹이 더 자주', phases: 3, dmg: 1.45, overlap: true, hp: 1.35, cd: 0.65, bullet: 1.05, dens: 0.7, warn: 1.0, coop: true, minPlayers: 1, mech: [12, 16], share: 4, spreadDmg: 2, reveal: 0.4, score: 2.5, maxRank: 1 },
 ];

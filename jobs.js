@@ -1,4 +1,4 @@
-// 직업 5종. 밸런스 숫자는 여기만 바꾸면 된다.
+// 직업 6종. 밸런스 숫자는 여기만 바꾸면 된다.
 // role: 화면에 보여주는 역할, level: 조작 난이도(1~3)
 // 스킬 type (Q / E)
 //   spread  : 부채꼴로 여러 발 (count, spread, dmg, speed, r)
@@ -15,8 +15,10 @@
 //   beam     : dur(ms) 동안 마우스 방향으로 굵은 레이저 (초당 dps, 닿는 보스 탄 삭제)
 //   convert  : 화면의 보스 탄을 전부 지우고, 지운 탄을 보스를 쫓아가는 유도탄으로 바꿈 (dmgPer, maxShots)
 //   fortress : 파티 전원 invDur(ms) 무적 + 나는 buffDur(ms) 동안 데미지 dmgMul배
+//   whirl    : dur(ms) 동안 내 주변 radius 안의 보스 탄을 지우고 선생님·부하에게 초당 dps
 //   rally    : 파티 전원 체력 +heal, 쓰러진/부활 대기 동료 즉시 부활, 전원 invDur(ms) 무적
 // 기본 공격 speed: 탄 속도(px/초)
+// range: 사거리(px). 있으면 그만큼만 날아가고 사라진다 (없으면 화면 끝까지)
 module.exports = [
   {
     id: 'model',
@@ -45,6 +47,20 @@ module.exports = [
     q: { name: '밤샘 모드', type: 'rapid', cd: 10000, dur: 3000, rate: 1.6 },
     e: { name: '마감 임박', type: 'laser', cd: 9000, dmg: 42, width: 10 },
     ult: { name: '올나이트', desc: '2.2초 동안 마우스 방향으로 굵은 레이저, 닿는 탄 삭제', type: 'beam', max: 200, dur: 2200, dps: 85, width: 18 },
+  },
+  {
+    id: 'sports',
+    name: '체육부장',
+    role: '중거리',
+    level: 2,
+    color: '#ff7a6b',
+    hp: 11,
+    move: 1.06,
+    desc: '피구공은 멀리 못 가지만 아주 세다. 선생님에게 조금 다가가서 싸우는 직업.',
+    basic: { name: '피구공', cd: 320, dmg: 13, speed: 760, r: 7, count: 1, spread: 0, range: 300 },
+    q: { name: '연속 패스', type: 'spread', cd: 5500, count: 5, spread: 0.2, dmg: 10, speed: 760, r: 7, range: 300 },
+    e: { name: '강스파이크', type: 'big', cd: 8000, dmg: 60, speed: 800, r: 16, range: 380 },
+    ult: { name: '체육대회', desc: '2.5초 동안 공이 내 주변을 빙글빙글 돌며 탄을 지우고 가까운 선생님을 때림', type: 'whirl', max: 200, dur: 2500, dps: 80, radius: 210 },
   },
   {
     id: 'notes',

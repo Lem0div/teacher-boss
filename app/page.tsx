@@ -5,9 +5,9 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
-import { BASIC_ICON, BOSS_BOX, INK, PLAYER_BOX, bossArt, drawArt, paper, playerArt, txt } from '@/lib/art';
+import { BASIC_ICON, skillIcon, BOSS_BOX, INK, PLAYER_BOX, bossArt, drawArt, paper, playerArt, txt } from '@/lib/art';
 import { BossSprite, DoodleBg, Icon, PlayerSprite } from '@/components/Art';
-import { DIFF_COLOR, sec, type Config, type Diff, type Job, type Meta, type Teacher } from '@/lib/types';
+import { DIFF_COLOR, sec, type Config, type Diff, type Job, type LeaderRow, type Meta, type Teacher } from '@/lib/types';
 
 type LobbyPlayer = { id: string; name: string; x: number; y: number; color: string; job: string };
 type PartyInfo = {
@@ -59,7 +59,12 @@ function JobDetail({ j }: { j: Job }) {
         <div className="stat">
           난이도 <Pips n={j.level} max={3} color="#ffd84d" />
         </div>
-        <p style={{ margin: '6px 0', fontSize: 13 }}>{j.desc}</p>
+        <div className="stat">
+          사거리 <b>{j.basic.range ? '중거리' : '화면 끝까지'}</b>
+        </div>
+        <p style={{ margin: '4px 0 0', fontSize: 13, lineHeight: 1.4 }}>{j.desc}</p>
+      </div>
+      <div className="skills">
         <div className="skill-row">
           <span className="ic">
             <Icon name={BASIC_ICON[j.id] || 'star'} />
@@ -71,7 +76,7 @@ function JobDetail({ j }: { j: Job }) {
         {(['q', 'e'] as const).map((k) => (
           <div className="skill-row" key={k}>
             <span className="ic">
-              <Icon name={j[k].type || 'star'} />
+              <Icon name={skillIcon(j.id, j[k].type)} />
               <span className="key sm">{k.toUpperCase()}</span>
             </span>
             <span className="t">
@@ -127,7 +132,7 @@ function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs:
       content: (
         <>
           <p>
-            선생님(보스)을 <b>최대 {maxP}명</b>이 파티로 잡는 탄막 보스 레이드야.
+            선생님(보스)을 <b>최대 {maxP}명</b>이 파티로 잡는 보스 레이드야.
           </p>
           <p>
             ① <b>캐릭터</b> 고르기 → ② <b>선생님</b>과 <b>시험(난이도)</b> 고르기 → ③ <b>파티 만들기</b>
@@ -166,7 +171,7 @@ function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs:
       ),
     },
     {
-      title: '캐릭터 5종',
+      title: `캐릭터 ${jobs.length || 6}종`,
       content: (
         <>
           {jobs.map((j) => (
@@ -194,7 +199,7 @@ function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs:
       content: (
         <>
           <p>
-            <b>탄막</b>: 동글동글 잉크 방울, 쌀알, 별, 마름모. 큰 탄은 더 아파.
+            <b>탄</b>: 동글동글 잉크 방울, 쌀알, 별, 마름모. 선생님이 <b>팽이처럼 돌기 시작하면</b> 곧 사방으로 쏴!
           </p>
           <p>
             <b>낙하</b>: 바닥에 <span style={{ color: '#e8475f' }}>빨간 원</span>이 차오르면 하늘에서 사전이 떨어져. 원 밖으로!
@@ -316,6 +321,80 @@ function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs:
   );
 }
 
+// 스크롤 대신 쪽 넘기기
+function Pager({ page, pages, set }: { page: number; pages: number; set: (n: number) => void }) {
+  if (pages <= 1) return null;
+  return (
+    <div className="pager">
+      <button className="btn" disabled={page === 0} onClick={() => set(page - 1)}>
+        ←
+      </button>
+      <span>
+        {page + 1} / {pages}
+      </span>
+      <button className="btn" disabled={page >= pages - 1} onClick={() => set(page + 1)}>
+        →
+      </button>
+    </div>
+  );
+}
+
+// ---------- 리더보드 ----------
+const LB_PAGE = 6;
+const PARTY_PAGE = 5;
+const RANK_COLOR: Record<string, string> = { E: '#e8475f', D: '#ff9f1c', C: '#e0b400', B: '#3dbf6e', A: '#4c9bff' };
+const MEDAL = ['#ffd84d', '#cfd6e4', '#e3a06a'];
+const namesOf = (r: LeaderRow) => r.players.map((p) => p.name).join(', ');
+
+function Leaderboard({ rows, diffs, teachers, jobs }: { rows: LeaderRow[]; diffs: Diff[]; teachers: Teacher[]; jobs: Job[] }) {
+  const [f, setF] = useState('');
+  const [pg, setPg] = useState(0);
+  const list = rows.filter((r) => !f || r.diff === f);
+  const pages = Math.ceil(list.length / LB_PAGE);
+  const page = Math.max(0, Math.min(pg, pages - 1));
+  return (
+    <>
+      <div className="lb-filter">
+        {[{ id: '', name: '전체' }, ...diffs].map((d) => (
+          <button key={d.id} className={f === d.id ? 'on' : ''} style={cssVar(DIFF_COLOR[d.id] || '#ffd84d')} onClick={() => (setF(d.id), setPg(0))}>
+            {d.name}
+          </button>
+        ))}
+      </div>
+      {list.length === 0 && <div className="empty">아직 기록이 없어. 첫 번째 주인공이 되어봐!</div>}
+      {list.slice(page * LB_PAGE, (page + 1) * LB_PAGE).map((r, k0) => {
+        const i = page * LB_PAGE + k0;
+        const t = teachers.find((x) => x.id === r.teacherId);
+        return (
+          <div key={`${r.at}-${r.score}-${i}`} className="lb-row">
+            <span className="no" style={{ background: MEDAL[i] || '#fff' }}>
+              {i + 1}
+            </span>
+            <span className="faces">
+              {r.players.slice(0, 3).map((p, k) => (
+                <PlayerSprite key={k} job={p.job} color={jobs.find((j) => j.id === p.job)?.color || '#4cc9f0'} scale={0.62} />
+              ))}
+            </span>
+            <span className="who">
+              <b>{namesOf(r)}</b>
+              <small>
+                {t?.name || ''} · {diffs.find((d) => d.id === r.diff)?.name || ''} · {r.won ? `${Math.floor(r.time / 60)}분 ${r.time % 60}초 클리어` : '실패'}
+              </small>
+            </span>
+            <span className="rk" style={{ color: RANK_COLOR[r.rank] }}>
+              {r.rank}
+            </span>
+            <span className="sc">{r.score.toLocaleString()}</span>
+          </div>
+        );
+      })}
+      <Pager page={page} pages={pages} set={setPg} />
+    </>
+  );
+}
+
+type Tab = 'job' | 'boss' | 'party' | 'rank';
+
 // ---------- 로비 ----------
 export default function LobbyPage() {
   const router = useRouter();
@@ -330,6 +409,9 @@ export default function LobbyPage() {
   const [job, setJob] = useState('');
   const [parties, setParties] = useState<PartyInfo[]>([]);
   const [showTutorial, setShowTutorial] = useState(false);
+  const [partyPg, setPartyPg] = useState(0);
+  const [tab, setTab] = useState<Tab>('job');
+  const [leaders, setLeaders] = useState<LeaderRow[]>([]);
 
   const socketRef = useRef<Socket | null>(null);
   const playersRef = useRef<LobbyPlayer[]>([]);
@@ -368,6 +450,7 @@ export default function LobbyPage() {
     });
     socket.on('lobbyState', (list: LobbyPlayer[]) => (playersRef.current = list));
     socket.on('parties', (list: PartyInfo[]) => setParties(list));
+    socket.on('leaderboard', (list: LeaderRow[]) => setLeaders(list));
 
     // 입력 (e.code 사용 -> 한글 입력 상태에서도 WASD 동작)
     const keys = { up: false, down: false, left: false, right: false };
@@ -610,10 +693,12 @@ export default function LobbyPage() {
   const myJob = jobs.find((j) => j.id === job);
   const myTeacher = teachers.find((t) => t.id === selected);
   const myDiff = diffs.find((d) => d.id === diff);
+  const partyPages = Math.ceil(parties.length / PARTY_PAGE);
+  const partyPage = Math.max(0, Math.min(partyPg, partyPages - 1));
 
   return (
     <main>
-      <div className="page">
+      <div className="page fit">
         {showTutorial && <Tutorial onClose={closeTutorial} jobs={jobs} diffs={diffs} config={config} />}
 
         <header className="topbar">
@@ -632,20 +717,33 @@ export default function LobbyPage() {
         </header>
 
         <div className="lobby">
-          <section className="card room">
-            <canvas ref={canvasRef} width={W} height={H} />
-            <div className="room-hint">로비에 있는 다른 친구들도 여기 보여. 파티를 만들거나 열린 파티에 참가해!</div>
-          </section>
-
           <aside className="side">
-            <div className="card tape rise">
+            <nav className="tabs">
+              {(
+                [
+                  ['job', '캐릭터', 'pencil'],
+                  ['boss', '선생님', 'book'],
+                  ['party', '파티', 'plane'],
+                  ['rank', '순위', 'crown'],
+                ] as [Tab, string, string][]
+              ).map(([id, label, icon]) => (
+                <button key={id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>
+                  <Icon name={icon} scale={1.1} />
+                  {label}
+                  {id === 'party' && parties.length > 0 && <i className="cnt">{parties.length}</i>}
+                </button>
+              ))}
+            </nav>
+            <div className={`card tape panel ${tab === 'boss' ? 'pink' : tab === 'party' ? 'blue' : ''}`} key={tab}>
+            {tab === 'job' && (
+              <>
               <h3 className="h-title">
                 <span className="num">1</span>캐릭터 고르기
               </h3>
               <div className="job-grid">
                 {jobs.map((j) => (
                   <div key={j.id} className={`job-card${job === j.id ? ' on' : ''}`} style={cssVar(j.color)} onClick={() => pickJob(j.id)}>
-                    <PlayerSprite job={j.id} color={j.color} scale={1.15} run={job === j.id} />
+                    <PlayerSprite job={j.id} color={j.color} scale={0.95} run={job === j.id} />
                     <span className="nm">{j.name}</span>
                     <span className="tag" style={cssVar(j.color)}>
                       {j.role}
@@ -654,9 +752,10 @@ export default function LobbyPage() {
                 ))}
               </div>
               {myJob && <JobDetail j={myJob} />}
-            </div>
-
-            <div className="card tape pink rise" style={{ animationDelay: '0.05s' }}>
+              </>
+            )}
+            {tab === 'boss' && (
+              <>
               <h3 className="h-title">
                 <span className="num">2</span>선생님 · 시험 고르기
               </h3>
@@ -699,17 +798,15 @@ export default function LobbyPage() {
                 ))}
               </div>
               <div className="diff-desc">{myDiff?.desc}</div>
-              <button className="btn btn-pink btn-lg btn-block" onClick={createParty}>
-                파티 만들기 →
-              </button>
-            </div>
-
-            <div className="card tape blue rise" style={{ animationDelay: '0.1s' }}>
+              </>
+            )}
+            {tab === 'party' && (
+              <>
               <h3 className="h-title">
                 <span className="num">3</span>열린 파티
               </h3>
               {parties.length === 0 && <div className="empty">아직 열린 파티가 없어. 먼저 만들어봐!</div>}
-              {parties.map((p) => (
+              {parties.slice(partyPage * PARTY_PAGE, (partyPage + 1) * PARTY_PAGE).map((p) => (
                 <div key={p.id} className="party-row">
                   <span className="info">
                     <BossSprite id={p.teacherId} color={p.color} scale={0.4} />
@@ -729,8 +826,39 @@ export default function LobbyPage() {
                   </button>
                 </div>
               ))}
+              <Pager page={partyPage} pages={partyPages} set={setPartyPg} />
+              </>
+            )}
+            {tab === 'rank' && (
+              <>
+                <h3 className="h-title">리더보드</h3>
+                <Leaderboard rows={leaders} diffs={diffs} teachers={teachers} jobs={jobs} />
+              </>
+            )}
+            </div>
+            <div className="go-bar">
+              <span className="pick">
+                {myJob?.name} <small>으로</small> {myTeacher?.name} · {myDiff?.name}
+              </span>
+              <button className="btn btn-pink btn-lg" onClick={createParty}>
+                파티 만들기 →
+              </button>
             </div>
           </aside>
+
+          <section className="card room">
+            <canvas ref={canvasRef} width={W} height={H} />
+            <button className="top3" onClick={() => setTab('rank')}>
+              <b>명예의 전당</b>
+              {leaders.length === 0 && <span>아직 기록이 없어. 첫 번째 주인공이 되어봐!</span>}
+              {leaders.slice(0, 3).map((r, i) => (
+                <span key={i} className="one">
+                  <i style={{ background: MEDAL[i] }}>{i + 1}</i>
+                  <em>{namesOf(r)}</em> {r.score.toLocaleString()}
+                </span>
+              ))}
+            </button>
+          </section>
         </div>
       </div>
     </main>

@@ -9,7 +9,7 @@ export type Teacher = {
   desc: string;
   phases: string[];
 };
-export type ShotSpec = { speed?: number; r?: number; count?: number; spread?: number };
+export type ShotSpec = { speed?: number; r?: number; count?: number; spread?: number; range?: number };
 export type Skill = ShotSpec & { name: string; cd: number; type?: string; dmg?: number; radius?: number };
 export type Job = {
   id: string;
@@ -23,7 +23,7 @@ export type Job = {
   basic: Skill;
   q: Skill;
   e: Skill;
-  ult: { name: string; desc: string; type: string; max: number };
+  ult: { name: string; desc: string; type: string; max: number; radius?: number };
 };
 export type Diff = {
   id: string;
@@ -49,6 +49,18 @@ export type Config = {
   SEAL_LIMIT: number;
 };
 export type Meta = { teachers: Teacher[]; jobs: Job[]; diffs: Diff[]; config: Config };
+
+// 리더보드 한 줄 (leaderboard.js)
+export type LeaderRow = {
+  score: number;
+  rank: string;
+  won: boolean;
+  diff: string;
+  teacherId: string;
+  time: number;
+  at: number;
+  players: { name: string; job: string }[];
+};
 
 export const sec = (ms: number) => `${+(ms / 1000).toFixed(1)}초`;
 

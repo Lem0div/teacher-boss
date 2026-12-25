@@ -4,6 +4,7 @@ const next = require('next');
 const { Server } = require('socket.io');
 const G = require('./game');
 const M = require('./shared/movement');
+const LB = require('./leaderboard');
 
 const dev = process.env.NODE_ENV !== 'production';
 const port = process.env.PORT || 3000;
@@ -81,6 +82,7 @@ app.prepare().then(() => {
       });
       socket.join('lobby');
       socket.emit('parties', partiesList());
+      socket.emit('leaderboard', LB.all());
     });
 
     socket.on('lobbyJob', (job) => {
@@ -178,7 +180,9 @@ app.prepare().then(() => {
         removed = true;
         continue;
       }
+      const was = party.status;
       G.update(party, now, DT);
+      if (was === 'playing' && party.status !== 'playing' && LB.add(G.result(party, now))) io.to('lobby').emit('leaderboard', LB.all());
       io.to(party.id).emit('partyState', G.snapshot(party, now));
       party.events = [];
     }

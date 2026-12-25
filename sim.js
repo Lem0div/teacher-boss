@@ -231,6 +231,8 @@ function prefer(party, p, d, goal) {
   if (b) {
     const db = Math.hypot(q.x - b.x, q.y - b.y);
     s += db < 170 ? (170 - db) * 1.2 : 0; // 보스와 거리 두기
+    const far = p.job.basic.range ? db - p.job.basic.range + 10 : 0; // 중거리 직업은 사거리 안으로
+    if (far > 0) s += far * 1.5;
     s += Math.abs(q.x - b.x) * 0.04;
   }
   if (q.x < 40 || q.x > C.W - 40) s += 60;
@@ -338,6 +340,7 @@ function botAct(party, p, bot, now) {
   if (p.ult >= u.max) {
     let use = true;
     if (u.type === 'convert') use = party.bullets.length >= 25;
+    else if (u.type === 'whirl') use = Math.hypot(b.x - p.x, b.y - p.y) < u.radius + 60;
     else if (u.type === 'rally')
       use = all.some((t) => t.state === 'respawning' || t.state === 'down' || (t.state === 'alive' && t.hp <= t.maxHp - 3));
     else if (u.type === 'fortress') use = scared || party.bullets.length >= 40 || party.hazards.length >= 3;
