@@ -119,8 +119,9 @@ type PartyState = {
   hazards: Hz[];
   // 벽(책장): id, 가운데 x, y, 폭, 높이, 단단해졌는지
   walls: [number, number, number, number, number, number][];
-  // 산타 선물: x, y, vx, vy, 종류(C D E -), id
+  // 산타 선물: x, y, vx, vy, 종류(B C D E, 0 = 0점, - = 감점), id
   gifts: [number, number, number, number, string, number][];
+  santa: [number, number, number] | null; // x, y, vx
   // x, y, r, kind(0 쫓아옴 1 튕김 2 부숴야 하는 것), 체력%, id, 모양, 남은 시간
   minions: [number, number, number, number, number, number, string, number][];
   // x, y, r, vx, vy, 피해, 모양, 색
@@ -149,7 +150,7 @@ type Boom = { x: number; y: number; r: number; word: string; color: string; life
 type Laser = { x: number; y: number; ang: number; len: number; color: string; life: number; w: number };
 // 서버를 기다리지 않고 내 화면에서 바로 날아가는 내 총알 (피해 계산은 서버가 함)
 type MyShot = { x: number; y: number; vx: number; vy: number; r: number; kind: number; ji: number; hit?: Set<number> };
-const SANTA_FILES = ['boss_english_sled', 'boss_english_sled_kkkk', 'proj_card_C', 'proj_card_D', 'proj_card_E', 'proj_minus'];
+const SANTA_FILES = ['boss_english_sled', 'boss_english_sled_kkkk_left', 'proj_card_B', 'proj_card_C', 'proj_card_D', 'proj_card_E', 'proj_card_0', 'proj_minus100'];
 type Banner = { title: string; sub: string; job: string; color: string; life: number };
 type BigText = { text: string; sub: string; color: string; life: number; max: number };
 type Callout = { text: string; life: number };
@@ -641,6 +642,10 @@ export default function PartyPage() {
             floater(x, y - 26, `-${n(5)}점`, RED, 24, 1);
             burst(x, y, 10, [RED, '#ffffff'], 180, 4, 0.4);
             sfx('hurt', 1.5);
+          } else if (g === '0') {
+            bigText('0점!', `${playerOf(String(e[1]))?.name || ''}이(가) 0점 시험지를 받았다`, RED, 1.5);
+            burst(x, y, 24, [RED, INK, '#fbf0d9'], 260, 5, 0.7);
+            sfx('brk', 0.6);
           } else {
             const c = RANK_COLORS[g] || INK;
             bigText(`${g} 등급!`, `${playerOf(String(e[1]))?.name || ''}이(가) 성적표를 받았다`, c, 1.5);
@@ -1731,7 +1736,6 @@ export default function PartyPage() {
     };
     // 머리 쓰는 패턴의 안내말. 무궁화는 한 글자씩 세다가 돌아보면 "멈춰!"
     const hintOf = (s: PartyState): { text: string; rem: number; hot?: boolean } | null => {
-      if (s.boss?.act.startsWith('santa')) return { text: '산타 선생님이다! 성적표 조심!', rem: Number(s.boss.act.split(':')[1]) || 0 };
       const g = s.hazards.find((h) => h.k === 'gaze' && h.rem > 0);
       if (g) return { text: '벽 뒤에 숨어!', rem: g.rem };
       const m = s.hazards.find((h) => h.k === 'mugung');
@@ -1749,6 +1753,7 @@ export default function PartyPage() {
       if (bm) return { text: '시간 안에 부숴!', rem: bm[7], hot: bm[7] < 4 };
       const d = s.hazards.find((h) => h.k === 'dash');
       if (d && s.walls?.length) return { text: '벽에 박치기 시켜!', rem: d.rem };
+      if (s.santa) return { text: '산타 선생님이다! 성적표 조심!', rem: Math.max(0, (s.santa[0] + 130) / -s.santa[2]) };
       return null;
     };
 
@@ -1906,30 +1911,32 @@ export default function PartyPage() {
       };
       img.src = `/santa/${name}.svg`;
     }
-    const drawSanta = (ctx: Ctx, b: Boss, t: number) => {
+    const drawSanta = (ctx: Ctx, s: PartyState, t: number, ahead: number) => {
+      if (!s.santa) return;
+      const x = s.santa[0] + s.santa[2] * ahead;
+      const y = s.santa[1];
       const w = 200;
       const h = (w * 320) / 620;
       // 땅에 비친 그림자를 멀리 떨어뜨려서 하늘에 떠 있는 느낌
       ctx.beginPath();
-      ctx.ellipse(rboss.x, rboss.y + 92, 70, 12, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, y + 92, 70, 12, 0, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(43,34,51,0.14)';
       ctx.fill();
-      const left = b.vx < -20;
-      // 말풍선 글자가 뒤집히지 않게, 왼쪽으로 갈 때는 말풍선 없는 그림
-      const img = santaArt.get(!left && t % 2 < 1.2 ? 'boss_english_sled_kkkk' : 'boss_english_sled');
+      // 왼쪽으로 날아가므로 뒤집어 그린다. 말풍선 그림은 글자가 뒤집히지 않게 따로 만든 왼쪽용
+      const talk = santaArt.get('boss_english_sled_kkkk_left');
+      const img = talk && t % 2 < 1.2 ? talk : santaArt.get('boss_english_sled');
       if (!img) return;
       ctx.save();
-      ctx.translate(rboss.x, rboss.y + Math.sin(t * 6) * 5);
-      if (left) ctx.scale(-1, 1);
+      ctx.translate(x, y + Math.sin(t * 6) * 5);
+      if (img !== talk) ctx.scale(-1, 1);
       ctx.rotate(Math.sin(t * 4) * 0.05);
-      const k = 1 + fx.bossHit * 0.05;
-      ctx.drawImage(img, (-w * k) / 2, (-h * k) / 2, w * k, h * k);
+      ctx.drawImage(img, -w / 2, -h / 2, w, h);
       ctx.restore();
-      if (Math.random() < 0.5) burst(rboss.x + (left ? 80 : -80), rboss.y + 40, 1, ['#ffffff', '#ffd84d', '#bde6ff'], 60, 4, 0.7);
+      if (Math.random() < 0.5) burst(x + 80, y + 40, 1, ['#ffffff', '#ffd84d', '#bde6ff'], 60, 4, 0.7);
     };
     const drawGifts = (ctx: Ctx, s: PartyState, t: number, ahead: number) => {
       for (const [x, y, vx, vy, g, id] of s.gifts || []) {
-        const img = santaArt.get(g === '-' ? 'proj_minus' : `proj_card_${g}`);
+        const img = santaArt.get(g === '-' ? 'proj_minus100' : `proj_card_${g}`);
         if (!img) continue;
         const h = g === '-' ? 36 : 54;
         const w = (h * img.width) / img.height;
@@ -1949,7 +1956,6 @@ export default function PartyPage() {
       const mood = b.stun > 0 ? 3 : b.trans > 0 ? 2 : Math.min(2, b.phase);
       const lift = b.air * 150;
       const [actType, stage] = b.act.split(':');
-      if (actType === 'santa') return drawSanta(ctx, b, t);
       const running = actType === 'charge' && stage === 'run';
       const aiming = actType === 'charge' && stage === 'aim';
       const crouch = actType === 'jump' && stage === 'up' && b.air < 0.3;
@@ -2546,6 +2552,7 @@ export default function PartyPage() {
 
           // 선생님
           drawBoss(ctx, s, t, frozen);
+          drawSanta(ctx, s, t, sinceState);
           drawGifts(ctx, s, t, sinceState);
 
           // 플레이어 탄

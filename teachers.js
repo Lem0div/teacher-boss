@@ -205,9 +205,9 @@ module.exports = [
     color: '#9b6bff',
     hp: 230,
     speed: 1.05,
-    // 공격할 차례마다 chance 확률로 공격 대신 산타가 되어 선물을 뿌림 (그림: public/santa/)
-    special: { type: 'santa', chance: 1.00 },
-    desc: '[산타 선생님] 하늘을 돌며 성적표와 -10점을 뿌려요. [객관식 시험] 정답 단어가 있는 줄로! [Red Light, Green Light] Red Light! 하면 멈춰요. [알람 시계] 시간 안에 부숴요!',
+    // 공격할 차례마다 chance 확률로 산타가 따로 날아와 선물을 뿌림 (그림: public/santa/)
+    special: { type: 'santa', chance: 0.15 },
+    desc: '[산타 선생님] 하늘을 날며 지금보다 낮은 성적표와 -100점을 뿌려요. [객관식 시험] 정답 단어가 있는 줄로! [Red Light, Green Light] Red Light! 하면 멈춰요. [알람 시계] 시간 안에 부숴요!',
     phases: [
       {
         name: 'Hello!',
