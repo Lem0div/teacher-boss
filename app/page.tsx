@@ -24,6 +24,8 @@ type PartyInfo = {
 
 const W = 800;
 const H = 600;
+// 교실 오른쪽 벽의 PVP서버 문. 걸어서 닿으면 들어간다
+const DOOR = { x: 752, y: 350, w: 84, h: 128 };
 const cssVar = (c: string) => ({ '--c': c }) as CSSProperties;
 const LOGO_COLORS = ['#ff6b9a', '#ffd84d', '#4c9bff', '#3dbf6e', '#9b6bff', '#ff9f1c'];
 
@@ -273,6 +275,23 @@ function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs:
       ),
     },
     {
+      title: 'PVP서버',
+      content: (
+        <>
+          <p>
+            홈 교실에서 <b>WASD</b>로 걸어서 오른쪽 벽의 <b>보라색 문</b>에 들어가면 플레이어끼리 싸우는 곳이야. 최대 8명, 아무 때나 들어오고 나갈 수 있어.
+          </p>
+          <p>
+            한 판은 <b>3분</b>. 가장 많이 쓰러뜨린 사람이 1등! 쓰러져도 잠깐 뒤에 다시 나오고, 상대를 쓰러뜨리면 체력이 조금 차.
+          </p>
+          <p>
+            <b>책장</b>은 총알과 레이저를 막아줘. <b>대시</b> 중에는 총알이 그냥 지나가.
+          </p>
+          <p className="muted">몇몇 스킬은 PVP에 맞게 바뀌어. 시간 정지는 가까운 상대를 얼리고, 요약 정리는 상대 총알을 지우고 유도탄을 쏴.</p>
+        </>
+      ),
+    },
+    {
       title: '점수 · 등급',
       content: (
         <>
@@ -421,6 +440,7 @@ export default function LobbyPage() {
   const teachersRef = useRef<Teacher[]>([]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const jobRef = useRef('');
+  const pvpCountRef = useRef(0);
 
   // 파티에서 나오면 제목 화면을 건너뛰고 바로 홈 (inLobby: 이 탭에서 게임을 시작했는지)
   useLayoutEffect(() => {
@@ -454,7 +474,17 @@ export default function LobbyPage() {
         return v;
       });
     });
-    socket.on('lobbyState', (list: LobbyPlayer[]) => (playersRef.current = list));
+    let gone = false;
+    socket.on('lobbyState', (list: LobbyPlayer[]) => {
+      playersRef.current = list;
+      const me = list.find((p) => p.id === socket.id);
+      if (!gone && me && Math.abs(me.x - DOOR.x) < DOOR.w / 2 && Math.abs(me.y - DOOR.y) < DOOR.h / 2) {
+        gone = true;
+        localStorage.setItem('playerJob', jobRef.current);
+        router.push('/pvp');
+      }
+    });
+    socket.on('pvpCount', (n: number) => (pvpCountRef.current = n));
     socket.on('parties', (list: PartyInfo[]) => setParties(list));
     socket.on('leaderboard', (list: LeaderRow[]) => setLeaders(list));
 
@@ -549,6 +579,43 @@ export default function LobbyPage() {
           ctx.stroke();
           ctx.restore();
         });
+        // PVP서버 문
+        {
+          const { x, y, w, h } = DOOR;
+          const glow = 0.5 + 0.5 * Math.sin(s * 3);
+          ctx.fillStyle = `rgba(155,107,255,${0.1 + glow * 0.1})`;
+          ctx.beginPath();
+          ctx.ellipse(x - 8, y + h / 2, w * 0.85, 18, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = INK;
+          ctx.beginPath();
+          ctx.roundRect(x - w / 2, y - h / 2, w, h, [38, 38, 4, 4]);
+          ctx.fillStyle = '#c98d4f';
+          ctx.fill();
+          ctx.stroke();
+          ctx.save();
+          ctx.beginPath();
+          ctx.roundRect(x - w / 2 + 9, y - h / 2 + 9, w - 18, h - 9, [30, 30, 0, 0]);
+          ctx.fillStyle = '#4b2f8f';
+          ctx.fill();
+          ctx.stroke();
+          ctx.clip();
+          for (let i = 0; i < 4; i++) {
+            const r = ((s * 22 + i * 18) % 72) + 2;
+            ctx.beginPath();
+            ctx.arc(x, y + 8, r, 0, Math.PI * 2);
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = `rgba(201,168,255,${1 - r / 74})`;
+            ctx.stroke();
+          }
+          ctx.restore();
+          txt(ctx, 'VS', x, y + 18, 30, '#ffd84d', 'center', INK, 'title', 7);
+          txt(ctx, 'PVP서버', x - 6, y - h / 2 - 14, 21, '#9b6bff', 'center', '#fff', 'title', 6);
+          txt(ctx, pvpCountRef.current ? `${pvpCountRef.current}명 싸우는 중` : '걸어서 입장', x - 6, y + h / 2 + 22, 14, INK, 'center', '#fff', 'title', 5);
+          const ax = x - w / 2 - 34 + Math.sin(s * 5) * 5;
+          txt(ctx, '→', ax, y + 14, 34, '#9b6bff', 'center', '#fff', 'title', 6);
+        }
         txt(ctx, 'W A S D 로 돌아다니기', W / 2, H - 16, 14, 'rgba(43,34,51,0.35)', 'center', '', 'title');
 
         const list = playersRef.current;
@@ -609,7 +676,7 @@ export default function LobbyPage() {
       window.removeEventListener('blur', onBlur);
       socket.disconnect();
     };
-  }, [entered, name]);
+  }, [entered, name, router]);
 
   const pickJob = (id: string) => {
     setJob(id);

@@ -21,9 +21,11 @@ app.prepare().then(() => {
 
   const lobby = new Map();
   const parties = new Map();
+  const pvp = G.createPvp(Date.now()); // 홈 교실에서 걸어 들어가는 PVP서버
+  parties.set(pvp.id, pvp);
 
   const partiesList = () =>
-    [...parties.values()].map((p) => ({
+    [...parties.values()].filter((p) => !p.pvp).map((p) => ({
       id: p.id,
       teacherName: p.teacher.name,
       teacherId: p.teacher.id,
@@ -73,8 +75,8 @@ app.prepare().then(() => {
         name: String(name || '익명').slice(0, 12),
         job: j.id,
         color: j.color,
-        x: 100 + Math.random() * 600,
-        y: 100 + Math.random() * 400,
+        x: 100 + Math.random() * 500, // 오른쪽 벽의 PVP 문에서 떨어진 곳
+        y: 180 + Math.random() * 340,
         moveT: 0,
         dashLeft: 0,
         dashDx: 0,
@@ -120,7 +122,7 @@ app.prepare().then(() => {
       socket.join(partyId);
       socket.data.partyId = partyId;
 
-      cb && cb({ ok: true, teacher: G.publicTeacher(party.teacher), diff: G.publicDiff(party.diff), ...meta() });
+      cb && cb({ ok: true, teacher: party.pvp ? undefined : G.publicTeacher(party.teacher), diff: party.pvp ? undefined : G.publicDiff(party.diff), ...meta() });
     });
 
     socket.on('partyInput', (input) => G.setInput(partyOf(socket), socket.id, input));
@@ -197,6 +199,7 @@ app.prepare().then(() => {
     }
 
     if (removed || tickCount % 30 === 0) io.to('lobby').emit('parties', partiesList());
+    if (tickCount % 30 === 0) io.to('lobby').emit('pvpCount', pvp.players.size);
   }, TICK_MS);
 
   httpServer.listen(port, () => {

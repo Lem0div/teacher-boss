@@ -63,6 +63,10 @@ type PPlayer = {
   rev: number;
   dealt: number;
   revives: number;
+  // PVP서버에서만: 처치, 쓰러진 횟수, 얼어 있는 시간
+  k?: number;
+  d?: number;
+  ice?: number;
 };
 type Hz = {
   i: number;
@@ -135,6 +139,7 @@ type PartyState = {
   bullets: [number, number, number, number, number, number, number, number][];
   // x, y, r, kind(0 기본 1 형광펜 2 백과사전 3 유도탄 4 스킬 5 왕복·공전하는 공), vx, vy, 직업 번호
   shots: [number, number, number, number, number, number, number, number?][];
+  pvp?: { left: number; over: number; alone: boolean };
   ev: GameEvent[];
   bt: number;
 };
@@ -187,6 +192,7 @@ const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).
 
 export default function PartyPage() {
   const { PartyId } = useParams<{ PartyId: string }>();
+  const isPvp = PartyId === 'pvp'; // 홈 교실에서 걸어 들어오는 PVP서버
   const router = useRouter();
   // 제목 화면 말고 홈으로 (초대 링크로 바로 들어온 사람도)
   const goHome = useCallback(() => {
@@ -279,6 +285,7 @@ export default function PartyPage() {
     let rankPop = 0;
     let resultShown = false;
     let lastHitSfx = 0;
+    const feed: { k: string; kc: string; v: string; vc: string; life: number }[] = []; // PVP 처치 기록
     let lastBlk = 0;
     let rosterKey = '';
     let gazeFx: { x: number; y: number; walls: number[][]; life: number } | null = null; // 노려보기가 터진 순간
@@ -408,6 +415,14 @@ export default function PartyPage() {
         fx.shake = Math.max(fx.shake, 4);
       }
     };
+    // PVP: 책장에 막히는 거리 (보스전은 끝까지)
+    const rayLen = (x: number, y: number, ang: number) => {
+      const s = stateRef.current;
+      if (!s?.pvp) return 1600;
+      for (let d = 0; d < 1600; d += 6) if (inWall(s, x + Math.cos(ang) * d, y + Math.sin(ang) * d)) return d;
+      return 1600;
+    };
+    const inWall = (s: PartyState, x: number, y: number) => s.walls.some((q) => Math.abs(x - q[1]) < q[3] / 2 && Math.abs(y - q[2]) < q[4] / 2);
     // 화면에 보이는 과녁들 [x, y, r, 부하 id (보스는 -1)]
     const targets = () => {
       const s = stateRef.current;
@@ -416,6 +431,11 @@ export default function PartyPage() {
         const r = rmin.get(m[5]);
         out.push([r?.x ?? m[0], r?.y ?? m[1], m[2], m[5]]);
       }
+      if (s?.pvp)
+        s.players.forEach((p, i) => {
+          const r = rp.get(p.id);
+          if (r && p.id !== socket.id && p.state === 'alive' && !p.dinv) out.push([r.x, r.y, 14, -10 - i]);
+        });
       if (s?.boss && s.boss.air <= 0) out.push([rboss.x, rboss.y, BOSS_HIT_R, -1]);
       return out;
     };
@@ -449,6 +469,11 @@ export default function PartyPage() {
           if (id !== -1 && s.kind === 1) (s.hit = s.hit || new Set()).add(id); // 형광펜은 부하를 뚫고 지나감
           else if (s.ball) (s.hit = s.hit || new Set()).add(id); // 체육대회 공은 뚫고 갔다가 돌아옴
           else return false;
+        }
+        const st = stateRef.current;
+        if (st?.pvp && inWall(st, s.x, s.y)) {
+          burst(s.x, s.y, 3, ['#c98d4f', '#ffffff'], 90, 4, 0.25);
+          return false;
         }
         if (s.left != null) {
           s.left -= Math.sqrt(l2);
@@ -536,6 +561,36 @@ export default function PartyPage() {
           if (id === socket.id) {
             fx.shake = Math.max(fx.shake, 22);
             sfx('die');
+          }
+          break;
+        }
+        // PVP: 맞음 [맞은 사람, x, y, 피해, 때린 사람]
+        case 'pvh': {
+          const mine = String(e[1]) === socket.id;
+          const byMe = String(e[5]) === socket.id;
+          floater(n(2) + (Math.random() - 0.5) * 22, n(3) - 24, String(e[4]), mine ? RED : byMe ? '#ffd84d' : '#ffffff', mine || byMe ? 19 : 14, 0.6);
+          if (mine) {
+            fx.shake = Math.max(fx.shake, 5);
+            fx.hurt = Math.max(fx.hurt, 0.6);
+            sfx('hurt');
+          } else if (byMe) sfx('hit');
+          break;
+        }
+        // PVP: 처치 [쓰러진 사람, x, y, 처치한 사람, 연속 처치]
+        case 'pk': {
+          const v = String(e[1]);
+          const k = String(e[4]);
+          boom(n(2), n(3), 60, '퍽!', colorOf(v), 0.7);
+          burst(n(2), n(3), 30, [colorOf(v), INK, '#ffffff'], 280, 5, 0.8, 300);
+          feed.unshift({ k: playerOf(k)?.name || '?', kc: colorOf(k), v: playerOf(v)?.name || '?', vc: colorOf(v), life: 5 });
+          feed.length = Math.min(feed.length, 4);
+          if (v === socket.id) {
+            specIdRef.current = k; // 나를 쓰러뜨린 사람부터 관전
+            fx.shake = Math.max(fx.shake, 20);
+            sfx('die');
+          } else if (k === socket.id) {
+            bigText(n(5) >= 2 ? `${n(5)}연속 처치!` : '처치!', `${playerOf(v)?.name || ''} 쓰러뜨림`, '#ffd84d', 1.1);
+            sfx('win');
           }
           break;
         }
@@ -910,7 +965,7 @@ export default function PartyPage() {
     const tryDash = () => {
       const now = Date.now();
       // 서버가 알려준 쿨타임도 끝났을 때만 (서버가 대시를 거부하면 뒤로 끌려감)
-      if (now < local.dashCdAt || local.dashLeft > 0 || (meNow()?.dash ?? 0) > 0) return;
+      if (now < local.dashCdAt || local.dashLeft > 0 || (meNow()?.ice ?? 0) > 0 || (meNow()?.dash ?? 0) > 0) return;
       const fromX = local.x;
       const fromY = local.y;
       if (!Movement.startDash(local, keys)) return;
@@ -990,7 +1045,7 @@ export default function PartyPage() {
             if (type === 'spread') fireLocal(job, spec, ang, 4);
             else if (type === 'breaker') fireLocal(job, spec, ang, 1);
             else if (type === 'big') fireLocal(job, spec, ang, 2);
-            else if (type === 'laser') fx.lasers.push({ x: local.x, y: local.y, ang, len: 1600, color: job.color, life: 0.32, w: 22 });
+            else if (type === 'laser') fx.lasers.push({ x: local.x, y: local.y, ang, len: rayLen(local.x, local.y, ang), color: job.color, life: 0.32, w: 22 });
             else if (type === 'barrier') ring(local.x, local.y, spec.radius || 100, '#b388ff', 0.45, 0.25, 5);
           }
           sfx(type === 'laser' ? 'laser' : 'skill');
@@ -1063,7 +1118,7 @@ export default function PartyPage() {
     const shootTimer = setInterval(() => {
       const s = stateRef.current;
       const me = meNow();
-      const can = !!s && s.status === 'playing' && !!me && me.state === 'alive';
+      const can = !!s && s.status === 'playing' && !s.pvp?.over && !!me && me.state === 'alive';
       const now = Date.now();
       if (!can) {
         if (shootingSent) {
@@ -1924,6 +1979,15 @@ export default function PartyPage() {
         txt(ctx, label, px, py + 32, 14, INK, 'center', '#fff', 'title', 5);
       };
       if (s.boss) point(rboss.x, rboss.y, BOSS_HIT_R, RED, '선생님');
+      if (s.pvp) {
+        // PVP: 제일 가까운 상대
+        const at = s.players.find((p) => p.id === socket.id);
+        const near = s.players
+          .filter((p) => p.id !== socket.id && p.state === 'alive')
+          .map((p) => ({ p, q: posOf(p) }))
+          .sort((a, b) => Math.hypot(a.q.x - cam.x, a.q.y - cam.y) - Math.hypot(b.q.x - cam.x, b.q.y - cam.y))[0];
+        if (near && at?.state === 'alive') point(near.q.x, near.q.y, 10, near.p.color, near.p.name);
+      }
       for (const m of s.minions || []) if (m[3] === 2) point(m[0], m[1], m[2], '#ff9f1c', '부숴!');
       for (const [x, y, on] of s.seal?.pads || []) if (!on) point(x, y, 40, '#4c9bff', s.seal?.r ? '모여!' : '발판');
       for (const h of s.hazards) if (h.k === 'share' && h.rem > 0) point(h.x ?? 0, h.y ?? 0, h.r ?? 60, '#ffd84d', '같이 맞기');
@@ -1970,6 +2034,67 @@ export default function PartyPage() {
       ctx.strokeStyle = 'rgba(43,34,51,0.55)';
       ctx.strokeRect(cam.x - W / 2 / cam.z, cam.y - H / 2 / cam.z, W / cam.z, H / cam.z);
       ctx.restore();
+    };
+    // PVP 화면: 내 체력, 남은 시간, 순위, 처치 기록, 판 결과
+    const drawPvp = (ctx: Ctx, s: PartyState, v: NonNullable<PartyState['pvp']>, dt: number) => {
+      const list = [...s.players].sort((a, b) => (b.k ?? 0) - (a.k ?? 0) || (a.d ?? 0) - (b.d ?? 0));
+      const cut = (t: string, n: number) => ([...t].length > n ? `${[...t].slice(0, n).join('')}…` : t);
+      const me = s.players.find((p) => p.id === socket.id);
+      if (me) {
+        card(ctx, 8, 8, 210, 56, '#fffdf7', 12);
+        drawArt(ctx, playerArt(me.job, me.color, 0, true), 34, 37, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 0.85 });
+        txt(ctx, cut(me.name, 6), 60, 28, 15, INK, 'left');
+        txt(ctx, `${me.hp} / ${me.maxHp}`, 208, 28, 13, INK, 'right');
+        gauge(ctx, 60, 36, 148, 14, me.hp / me.maxHp, ghostOf('p:' + me.id, me.hp, me.maxHp, dt) / me.maxHp, me.hp <= me.maxHp * 0.25 ? RED : '#3dbf6e');
+      }
+      card(ctx, W / 2 - 80, 8, 160, 50, v.left <= 20 && !v.alone ? '#ffd9df' : '#fffdf7', 12);
+      txt(ctx, 'PVP서버', W / 2, 25, 13, '#9b6bff', 'center');
+      txt(ctx, mmss(v.left), W / 2, 49, 23, v.left <= 20 ? RED : INK, 'center');
+      // 순위
+      card(ctx, 622, 8, 170, 28 + list.length * 24, '#fffdf7', 10, 2);
+      txt(ctx, '순위', 632, 27, 14, INK, 'left');
+      txt(ctx, '처치 / 쓰러짐', 782, 27, 11, 'rgba(43,34,51,0.6)', 'right');
+      list.forEach((p, i) => {
+        const y = 34 + i * 24;
+        ctx.beginPath();
+        ctx.roundRect(630, y, 154, 19, 6);
+        ctx.globalAlpha = p.id === socket.id ? 0.6 : 0.25;
+        ctx.fillStyle = p.color;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        txt(ctx, `${i + 1}. ${cut(p.name, 6)}`, 636, y + 14, 12, p.id === socket.id ? RED : INK, 'left');
+        txt(ctx, `${p.k ?? 0} / ${p.d ?? 0}`, 780, y + 14, 12, INK, 'right');
+      });
+      // 처치 기록
+      for (const f of feed) f.life -= dt;
+      while (feed.length && feed[feed.length - 1].life <= 0) feed.pop();
+      feed.forEach((f, i) => {
+        const y = 90 + i * 24;
+        ctx.globalAlpha = clampN(f.life, 0, 1);
+        txt(ctx, cut(f.k, 6), 92, y, 14, f.kc, 'right', INK, 'title', 4);
+        txt(ctx, '→', 108, y, 14, INK, 'center', '#fff', 'title', 4);
+        txt(ctx, cut(f.v, 6), 124, y, 14, f.vc, 'left', INK, 'title', 4);
+        ctx.globalAlpha = 1;
+      });
+      if (v.alone) {
+        card(ctx, W / 2 - 170, 70, 340, 40, '#fff7d6', 12);
+        txt(ctx, '상대를 기다리는 중… 들어오면 바로 시작!', W / 2, 96, 16, INK, 'center');
+      }
+      if (v.over > 0) {
+        const h = 118 + list.length * 34;
+        const y0 = H / 2 - h / 2;
+        card(ctx, W / 2 - 190, y0, 380, h, '#fffdf7', 18);
+        const top = list[0];
+        const tie = list.length > 1 && (list[1].k ?? 0) === (top?.k ?? 0) && (list[1].d ?? 0) === (top?.d ?? 0);
+        txt(ctx, !top || tie ? '무승부!' : top.id === socket.id ? '네가 1등!' : `${cut(top.name, 8)} 1등!`, W / 2, y0 + 44, 32, '#9b6bff', 'center');
+        list.forEach((p, i) => {
+          const y = y0 + 62 + i * 34;
+          drawArt(ctx, playerArt(p.job, p.color, 0, true), W / 2 - 150, y + 14, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 0.65 });
+          txt(ctx, `${i + 1}등  ${cut(p.name, 8)}`, W / 2 - 125, y + 20, 17, p.id === socket.id ? RED : INK, 'left');
+          txt(ctx, `${p.k ?? 0}처치  ${p.d ?? 0}쓰러짐`, W / 2 + 165, y + 20, 15, INK, 'right');
+        });
+        txt(ctx, `${v.over}초 뒤 다음 판`, W / 2, y0 + h - 16, 16, 'rgba(43,34,51,0.65)', 'center');
+      }
     };
     const drawDamage = (ctx: Ctx, s: PartyState, y0: number) => {
       const list = [...s.players].sort((a, b) => b.dealt - a.dealt);
@@ -2971,9 +3096,18 @@ export default function PartyPage() {
               ctx.strokeStyle = RED;
               ctx.stroke();
             }
+            if ((p.ice ?? 0) > 0) {
+              // PVP 시간 정지에 걸림
+              circlePath(ctx, pos.x, pos.y, 24);
+              ctx.fillStyle = 'rgba(189,230,255,0.6)';
+              ctx.fill();
+              ctx.lineWidth = 3;
+              ctx.strokeStyle = '#56c2f5';
+              ctx.stroke();
+            }
             // 머리 위 체력바 + 이름
             const gv = ghostOf('h:' + p.id, p.hp, p.maxHp, dt);
-            gauge(ctx, pos.x - 17, pos.y - 37, 34, 7, p.hp / p.maxHp, gv / p.maxHp, p.hp <= 3 ? RED : '#3dbf6e');
+            gauge(ctx, pos.x - 17, pos.y - 37, 34, 7, p.hp / p.maxHp, gv / p.maxHp, (s.pvp ? !isMe : p.hp <= 3) ? RED : '#3dbf6e');
             txt(ctx, p.name, pos.x, pos.y - 42, 13, isMe ? RED : INK, 'center', '#fff', 'title', 4);
           }
 
@@ -3041,7 +3175,8 @@ export default function PartyPage() {
             if (p.state !== 'alive' || p.beam <= 0) continue;
             const pos = posOf(p);
             const ang = aimOf(p);
-            beam(ctx, pos.x, pos.y, pos.x + Math.cos(ang) * 1600, pos.y + Math.sin(ang) * 1600, 26, '#ff9f1c', t);
+            const len = rayLen(pos.x, pos.y, ang);
+            beam(ctx, pos.x, pos.y, pos.x + Math.cos(ang) * len, pos.y + Math.sin(ang) * len, 26, '#ff9f1c', t);
             if (Math.random() < 0.6) burst(pos.x + Math.cos(ang) * 16, pos.y + Math.sin(ang) * 16, 1, ['#ffd84d', '#ffffff'], 200, 4, 0.25);
           }
           // 플레이어 레이저 스킬
@@ -3120,7 +3255,7 @@ export default function PartyPage() {
             ctx.fillStyle = `rgba(${fx.flashColor},${fx.flash * 0.4})`;
             ctx.fillRect(0, 0, W, H);
           }
-          const lowPulse = myS && myS.state === 'alive' && myS.hp <= 3 && playing ? 0.1 + 0.05 * Math.sin(nowMs / 150) : 0;
+          const lowPulse = myS && myS.state === 'alive' && myS.hp <= (s.pvp ? myS.maxHp * 0.25 : 3) && playing ? 0.1 + 0.05 * Math.sin(nowMs / 150) : 0;
           const vig = Math.max(fx.hurt * 0.32, lowPulse);
           if (vig > 0) {
             const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.45, W / 2, H / 2, H * 0.9);
@@ -3184,6 +3319,8 @@ export default function PartyPage() {
 
           // ================= HUD =================
           if (s.status !== 'waiting') {
+            if (s.pvp) drawPvp(ctx, s, s.pvp, dt);
+            else {
             // 등급 도장 + 점수
             const rc = RANK_COLORS[s.rank] || INK;
             if (s.rank !== rankShown) {
@@ -3209,6 +3346,8 @@ export default function PartyPage() {
             ctx.restore();
             txt(ctx, 'SCORE', 68, 28, 12, 'rgba(43,34,51,0.55)', 'left');
             txt(ctx, s.score.toLocaleString(), 68, 52, 23, INK, 'left');
+
+            }
 
             // 선생님 체력
             const b = s.boss;
@@ -3296,11 +3435,11 @@ export default function PartyPage() {
               txt(ctx, `시간 정지 ${(s.freeze / 1000).toFixed(1)}`, 707, 72, 15, '#1d7fb8', 'center');
             }
 
-            drawDamage(ctx, s, 50 + (s.seal ? 70 : frozen ? 40 : 0));
+            if (!s.pvp) drawDamage(ctx, s, 50 + (s.seal ? 70 : frozen ? 40 : 0));
             if (playing) drawMinimap(ctx, s, posOf);
 
             // 파티원
-            s.players.forEach((p, i) => {
+            (s.pvp ? [] : s.players).forEach((p, i) => {
               const y = 74 + i * 46;
               const isMe = p.id === socket.id;
               ctx.globalAlpha = p.state === 'out' ? 0.45 : 1;
@@ -3327,7 +3466,7 @@ export default function PartyPage() {
             });
 
             // 내 스킬바
-            if (myS && myS.state !== 'out' && playing && myJob) {
+            if (myS && myS.state !== 'out' && !(spectating && target) && playing && myJob) {
               const near = myS.state === 'alive' && (local.y - cam.y) * cam.z + H / 2 > H - 110 && Math.abs((local.x - cam.x) * cam.z) < 210;
               ctx.globalAlpha = near ? 0.28 : 1;
               const S = 50;
@@ -3454,7 +3593,7 @@ export default function PartyPage() {
       <header className="battle-top">
         <div className="ttl">
           {teacher && <BossSprite id={teacher.id} color={teacher.color} scale={0.38} />}
-          <span>{teacher ? teacher.name : '…'}</span>
+          <span>{isPvp ? 'PVP서버' : teacher ? teacher.name : '…'}</span>
           {diff && (
             <span className="tag" style={cssVar(dc)}>
               {diff.name}
@@ -3487,7 +3626,7 @@ export default function PartyPage() {
       <div className="stage">
         <canvas ref={canvasRef} width={W} height={H} />
 
-        {status !== 'playing' && (
+        {status !== 'playing' && !isPvp && (
           <div className="overlay">
             {status === 'waiting' && (
               <div className="ov-card card tape">

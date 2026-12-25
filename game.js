@@ -276,7 +276,8 @@ function resetToWaiting(party) {
   for (const p of party.players.values()) resetPlayer(p, i++, n);
 }
 
-function addPlayer(party, id, name, jobId) {
+function addPlayer(party, id, name, jobId, now = Date.now()) {
+  if (party.pvp) return PVP.join(party, id, name, jobId, now);
   if (!party.players.has(id)) {
     if (party.status !== 'waiting') return { error: '이미 시작된 파티야' };
     if (party.players.size >= C.MAX_PLAYERS) return { error: `파티가 꽉 찼어 (최대 ${C.MAX_PLAYERS}명)` };
@@ -311,6 +312,7 @@ function removePlayer(party, id) {
 
 // 아무도 없는 파티: 한 번이라도 누가 들어왔다 다 나갔으면 바로, 아무도 안 들어왔으면 60초 뒤 삭제
 function shouldDelete(party, now) {
+  if (party.pvp) return false; // PVP서버는 항상 열려 있다
   if (party.players.size > 0) return false;
   if (party.hadPlayers) return true;
   return now - party.createdAt > C.EMPTY_PARTY_MS;
@@ -360,7 +362,7 @@ function restart(party) {
 
 // ---------- 입력 ----------
 const getP = (party, id) => party && party.players.get(id);
-const canAct = (party, p) => !!party && !!p && party.status === 'playing' && p.state === 'alive';
+const canAct = (party, p) => !!party && !!p && party.status === 'playing' && p.state === 'alive' && !p.iced;
 
 function setInput(party, id, input) {
   const p = getP(party, id);
@@ -410,7 +412,7 @@ function skill(party, id, key, angle, now) {
 
   if (key === 'r') {
     const u = p.job.ult;
-    if (p.ult < u.max || !party.boss) return false;
+    if (p.ult < u.max || !(party.boss || party.pvp) || party.over > 0) return false;
     if (u.type === 'timeStop' && (party.wave || now < party.freezeUntil)) return false;
     if ((u.type === 'beam' || u.type === 'whirl') && now < Math.max(p.beamUntil, p.whirlUntil)) return false;
     p.ult = 0;
@@ -498,6 +500,7 @@ const alivePlayers = (party) => [...party.players.values()].filter((p) => p.stat
 const inGame = (party) => [...party.players.values()].filter((p) => p.state !== 'out');
 
 function useSkill(party, p, spec, angle, now) {
+  if (party.pvp && PVP.skill(party, p, spec, angle, now)) return;
   const ev = (kind, ...rest) => party.events.push([kind, p.id, Math.round(p.x), Math.round(p.y), ...rest]);
   switch (spec.type) {
     case 'spread':
@@ -585,6 +588,7 @@ function reviveNow(party, t, now, extraHp) {
 }
 
 function useUlt(party, p, u, angle, now) {
+  if (party.pvp) return PVP.ult(party, p, u, angle, now);
   switch (u.type) {
     case 'timeStop':
       party.wave = { x: p.x, y: p.y, r: 0, owner: p.id, dur: u.dur };
@@ -1954,10 +1958,25 @@ function updateDown(party, now, dt) {
 }
 
 // 지금 이동 속도 배율 (직업 x 속도 버프)
-const moveMul = (p, now) => p.job.move * (now < p.hasteUntil ? p.haste : 1);
+const moveMul = (p, now) => (p.iced ? 0 : 1) * p.job.move * (now < p.hasteUntil ? p.haste : 1);
 
 // ---------- 한 틱 ----------
+// 기본 공격 자동 연사
+function autoFire(party, now) {
+  for (const p of party.players.values()) {
+    if (p.state !== 'alive' || !p.shooting || p.iced) continue;
+    const basic = p.job.basic;
+    const cd = basic.cd / (now < p.rapidUntil ? p.job.q.rate || 1 : 1);
+    const since = now - p.lastShot;
+    if (since < cd) continue;
+    // 틱 간격(33ms) 때문에 연사 속도가 깎이지 않도록 쿨타임 단위로 누적
+    p.lastShot = since < cd * 2 ? p.lastShot + cd : now;
+    fan(party, p, p.shootAngle, basic, SHOT.basic);
+  }
+}
+
 function update(party, now, dt) {
+  if (party.pvp) return PVP.update(party, now, dt);
   // 부활 + 이동
   for (const p of party.players.values()) {
     if (party.status === 'playing' && p.state === 'respawning' && now >= p.respawnAt) {
@@ -1984,17 +2003,7 @@ function update(party, now, dt) {
   if (!frozen) party.bt += dt;
   const bt = party.bt;
 
-  // 기본 공격 자동 연사
-  for (const p of party.players.values()) {
-    if (p.state !== 'alive' || !p.shooting) continue;
-    const basic = p.job.basic;
-    const cd = basic.cd / (now < p.rapidUntil ? p.job.q.rate || 1 : 1);
-    const since = now - p.lastShot;
-    if (since < cd) continue;
-    // 틱 간격(33ms) 때문에 연사 속도가 깎이지 않도록 쿨타임 단위로 누적
-    p.lastShot = since < cd * 2 ? p.lastShot + cd : now;
-    fan(party, p, p.shootAngle, basic, SHOT.basic);
-  }
+  autoFire(party, now);
 
   // 올나이트 레이저 (벼락치기 궁극기): 마우스 방향, 닿는 보스 탄 삭제, 보스에 닿으면 지속 피해
   for (const p of party.players.values()) {
@@ -2405,7 +2414,42 @@ function hazardView(h, bt) {
   return o;
 }
 
+const playerView = (p, now) => ({
+  id: p.id,
+  name: p.name,
+  color: p.color,
+  job: p.job.id,
+  x: p.x,
+  y: p.y,
+  hp: p.hp,
+  maxHp: p.maxHp,
+  lives: p.lives,
+  state: p.state,
+  inv: now < p.invUntil,
+  dinv: now < p.dinvUntil,
+  dashing: p.dashLeft > 0,
+  cdQ: Math.max(0, p.qAt - now),
+  cdE: Math.max(0, p.eAt - now),
+  dash: Math.max(0, p.dashCdAt - now),
+  rapid: Math.max(0, p.rapidUntil - now),
+  haste: Math.max(0, p.hasteUntil - now),
+  mul: moveMul(p, now),
+  beam: Math.max(0, p.beamUntil - now),
+  whirl: Math.max(0, p.whirlUntil - now),
+  buff: Math.max(0, p.buffUntil - now),
+  aim: Math.round(p.shootAngle * 100) / 100,
+  ult: Math.floor(p.ult),
+  ultMax: p.job.ult.max,
+  respawn: p.state === 'respawning' ? Math.max(0, p.respawnAt - now) : 0,
+  down: p.state === 'down' ? Math.max(0, p.downUntil - now) : 0,
+  rev: p.state === 'down' ? r2(p.revive) : 0,
+  dealt: Math.round(p.dealt),
+  revives: p.revives,
+});
+const shotView = (s) => [Math.round(s.x), Math.round(s.y), s.r, s.kind, Math.round(s.vx), Math.round(s.vy), s.ji, s.oi];
+
 function snapshot(party, now) {
+  if (party.pvp) return PVP.snapshot(party, now);
   const b = party.boss;
   const bt = party.bt;
   return {
@@ -2419,38 +2463,7 @@ function snapshot(party, now) {
     time: party.startedAt ? Math.round(((party.endedAt || now) - party.startedAt) / 100) / 10 : 0,
     freeze: Math.max(0, party.freezeUntil - now),
     wave: party.wave ? [Math.round(party.wave.x), Math.round(party.wave.y), Math.round(party.wave.r)] : null,
-    players: [...party.players.values()].map((p) => ({
-      id: p.id,
-      name: p.name,
-      color: p.color,
-      job: p.job.id,
-      x: p.x,
-      y: p.y,
-      hp: p.hp,
-      maxHp: p.maxHp,
-      lives: p.lives,
-      state: p.state,
-      inv: now < p.invUntil,
-      dinv: now < p.dinvUntil,
-      dashing: p.dashLeft > 0,
-      cdQ: Math.max(0, p.qAt - now),
-      cdE: Math.max(0, p.eAt - now),
-      dash: Math.max(0, p.dashCdAt - now),
-      rapid: Math.max(0, p.rapidUntil - now),
-      haste: Math.max(0, p.hasteUntil - now),
-      mul: moveMul(p, now),
-      beam: Math.max(0, p.beamUntil - now),
-      whirl: Math.max(0, p.whirlUntil - now),
-      buff: Math.max(0, p.buffUntil - now),
-      aim: Math.round(p.shootAngle * 100) / 100,
-      ult: Math.floor(p.ult),
-      ultMax: p.job.ult.max,
-      respawn: p.state === 'respawning' ? Math.max(0, p.respawnAt - now) : 0,
-      down: p.state === 'down' ? Math.max(0, p.downUntil - now) : 0,
-      rev: p.state === 'down' ? r2(p.revive) : 0,
-      dealt: Math.round(p.dealt),
-      revives: p.revives,
-    })),
+    players: [...party.players.values()].map((p) => playerView(p, now)),
     boss: b && {
       x: b.x,
       y: b.y,
@@ -2491,13 +2504,19 @@ function snapshot(party, now) {
       bl.sh,
       bl.co,
     ]),
-    shots: party.shots.map((s) => [Math.round(s.x), Math.round(s.y), s.r, s.kind, Math.round(s.vx), Math.round(s.vy), s.ji, s.oi]),
+    shots: party.shots.map(shotView),
     ev: party.events,
     bt: r1(bt),
   };
 }
 
+const PVP = require('./pvp')({
+  C, M, SHOT, JOBS, DIFFS, jobOf, sanitizeInput, resetPlayer, resetToWaiting, moveMul, autoFire, wallBetween, segDist, stepOrbit, turnBall, playerView, shotView,
+});
+
 module.exports = {
+  createPvp: PVP.create,
+  PVP: PVP.P,
   C,
   setLag,
   typeKey: SHOW.type,
