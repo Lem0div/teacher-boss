@@ -2122,7 +2122,7 @@ export default function PartyPage() {
         txt(ctx, label, px, py + 32, 14, INK, 'center', '#fff', 'title', 5);
       };
       if (amBoss()) return;
-      if (s.boss) point(rboss.x, rboss.y, BOSS_HIT_R, RED, '선생님');
+      if (s.boss) point(rboss.x, rboss.y, BOSS_HIT_R, RED, teacherRef.current?.dummy ? '허수아비' : '선생님');
       if (s.btn) point(s.btn[0], s.btn[1], s.btn[2], '#e8475f', '부수기 버튼');
       for (const m of s.minions || []) if (m[3] === 2) point(m[0], m[1], m[2], '#ff9f1c', '부숴!');
       for (const [x, y, on] of s.seal?.pads || []) if (!on) point(x, y, 40, '#4c9bff', s.seal?.r ? '모여!' : '발판');
@@ -2543,7 +2543,7 @@ export default function PartyPage() {
           ctx.globalAlpha = clampN(it / 0.35, 0, 1);
           if (tc.id === 'korean') drawDrop(ctx, 'book', px, py, 17, a);
           else if (tc.id === 'social') drawDrop(ctx, 'globe', px, py, 17, a * 2);
-          else if (tc.id === 'scare') drawArt(ctx, iconArt('kk'), px, py, 12, 12, { scale: 1.6, rot: a });
+          else if (tc.id === 'scare') drawArt(ctx, iconArt('star'), px, py, 12, 12, { scale: 1.6, rot: a });
           else drawMinion(ctx, tc.id === 'nightmare' ? 'gift' : tc.id === 'math' ? 'num' : tc.id === 'science' ? 'flask' : 'abc', px, py, 18, t, i, 1);
         }
         ctx.globalAlpha = 1;
@@ -3725,7 +3725,7 @@ export default function PartyPage() {
                 ctx.stroke();
               }
               const pct = Math.max(0, Math.ceil((b.hp / b.maxHp) * 100));
-              txt(ctx, teacherRef.current?.dummy ? '체력 무한 ∞' : `${phName} · ${pct}%`, 590 - b.phases * 16, 30, 13, pc, 'right');
+              txt(ctx, teacherRef.current?.dummy ? `체력 ${Math.ceil(b.hp).toLocaleString()}` : `${phName} · ${pct}%`, 590 - b.phases * 16, 30, 13, pc, 'right');
               const gv = ghostOf('boss', b.hp, b.maxHp, dt);
               const barCol = b.shield ? '#9cc3ff' : frozen ? '#8fd3ff' : b.stun > 0 ? '#ffd84d' : RED;
               gauge(ctx, 248, 38, 346, 16, b.hp / b.maxHp, gv / b.maxHp, barCol);
@@ -4090,7 +4090,7 @@ export default function PartyPage() {
                 {isBoss && pvp && (
                   <>
                     <div className="pvp-looks">
-                      {teachersRef.current.filter((q) => !q.hidden).map((q) => (
+                      {teachersRef.current.filter((q) => !q.hidden && !q.dummy).map((q) => (
                         <button key={q.id} className={`pvp-look${pvp.look === q.id ? ' on' : ''}`} style={cssVar(q.color)} onClick={() => setBoss({ look: q.id })}>
                           {q.subject}
                         </button>

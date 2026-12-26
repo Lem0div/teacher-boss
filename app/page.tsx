@@ -649,7 +649,7 @@ export default function LobbyPage() {
         ctx.fillStyle = INK;
         ctx.fillRect(0, 126, W, 3);
         txt(ctx, '이번 학기 보스', 60, 30, 16, INK, 'left', '', 'title');
-        const ts = teachersRef.current.filter((q) => !q.hidden);
+        const ts = teachersRef.current.filter((q) => !q.hidden && !q.dummy);
         ts.forEach((tc, i) => {
           const x = W / 2 + 60 + (i - (ts.length - 1) / 2) * Math.min(170, (W - 200) / ts.length);
           const rot = (i % 2 ? 1 : -1) * 0.05;
@@ -978,10 +978,10 @@ export default function LobbyPage() {
               <h3 className="h-title">
                 <span className="num">2</span>선생님 · 시험 고르기
               </h3>
-              <div className={`teacher-grid${teachers.some((t) => t.hidden && canPick(t, jobs, name)) ? ' seven' : ''}`}>
+              <div className={`teacher-grid ${teachers.some((t) => t.hidden && canPick(t, jobs, name)) ? 'seven' : 'six'}`}>
                 {teachers.filter((t) => canPick(t, jobs, name)).map((t) => (
                   <div key={t.id} className={`teacher-card${selected === t.id ? ' on' : ''}`} style={cssVar(t.color)} onClick={() => pickTeacher(t.id)}>
-                    <BossSprite id={t.id} color={t.color} scale={teachers.some((q) => q.hidden && canPick(q, jobs, name)) ? 0.46 : 0.6} mood={selected === t.id ? 1 : 0} />
+                    <BossSprite id={t.id} color={t.color} scale={teachers.some((q) => q.hidden && canPick(q, jobs, name)) ? 0.46 : 0.54} mood={selected === t.id ? 1 : 0} />
                     <span className="nm">{t.name}</span>
                   </div>
                 ))}

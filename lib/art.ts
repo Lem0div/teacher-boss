@@ -476,7 +476,7 @@ function drawNightmare(ctx: Ctx, cx: number, cy: number, mood: number) {
   circle(ctx, 41, -9, 6.5, '#f4f1f8', 2.4);
   ctx.restore();
 }
-// kk허수아비: 자루 얼굴에 밀짚모자, 가슴에 K
+// 허수아비: 자루 얼굴에 밀짚모자, 기운 옷
 function drawScarecrow(ctx: Ctx, cx: number, cy: number) {
   ctx.save();
   ctx.translate(cx, cy);
@@ -500,8 +500,9 @@ function drawScarecrow(ctx: Ctx, cx: number, cy: number) {
   ctx.lineTo(-19, 25);
   ctx.lineTo(-36, 25);
   ctx.closePath();
-  path(ctx, '#4a4458', 2.8);
-  kkMark(ctx, 0, 27, 1.8, '#ffd84d');
+  path(ctx, '#7a9a5a', 2.8);
+  rrect(ctx, -9, 27, 10, 10, 1.5, '#e8b04a', 1.8);
+  rrect(ctx, 6, 15, 8, 8, 1.5, '#8fc4ff', 1.8);
   circle(ctx, 0, -10, 21, '#e8cd9a', 2.8);
   for (const k of [-1, 1]) {
     ctx.beginPath();

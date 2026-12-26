@@ -109,7 +109,7 @@ const publicTeacher = (t) => ({
   speed: t.speed,
   desc: t.desc,
   hidden: t.hidden,
-  dummy: t.dummy,
+  dummy: !!t.dummy || undefined,
   minPhases: t.hard && t.hard.phases,
   phases: t.phases.map((p) => p.name),
 });
@@ -376,7 +376,7 @@ function start(party, now) {
   party.coop = party.diff.coop && n >= 2; // 협동 기믹은 2명 이상일 때만
   if (n < party.diff.minPlayers) return { error: `${party.diff.name}은(는) ${party.diff.minPlayers}명 이상부터 시작할 수 있어` };
   resetToWaiting(party);
-  const maxHp = party.pvp ? PVP.maxHp(n) : bossMaxHp(party.teacher, n, party.diff);
+  const maxHp = party.pvp ? PVP.maxHp(n) : party.teacher.dummy ? party.teacher.dummy.hp : bossMaxHp(party.teacher, n, party.diff);
   party.status = 'playing';
   party.startedAt = now;
   party.boss = {
@@ -870,7 +870,14 @@ function dealDamage(party, owner, baseDmg, x, y, now) {
   if (party.bt < b.stun) dmg *= C.STUN_DMG_MUL;
   dmg = Math.max(1, Math.round(dmg));
   if (party.teacher.dummy && !party.pvp) {
-    // 허수아비: 체력은 그대로, 딜량만 센다
+    // 허수아비: 딜량은 그대로 세고, 체력은 히든 직업만 제대로 깎는다. 그래도 secs 보다 빨리는 못 잡는다
+    const u = party.teacher.dummy;
+    const cap = u.hp / u.secs;
+    b.room = Math.min(cap * 5, (b.room ?? 0) + (party.bt - (b.roomAt ?? 0)) * cap);
+    b.roomAt = party.bt;
+    const cut = Math.min(b.room, dmg * (owner && owner.job.hidden ? 1 : u.weak));
+    b.room -= cut;
+    b.hp = Math.max(0, b.hp - cut);
     if (owner) {
       owner.dealt += dmg;
       if (now >= owner.beamUntil && now >= owner.whirlUntil) gainUlt(owner, dmg * C.ULT_GAIN);
@@ -2776,7 +2783,7 @@ function snapshot(party, now) {
       x: b.x,
       y: b.y,
       vx: Math.round(b.vx),
-      hp: b.hp,
+      hp: Math.ceil(b.hp),
       maxHp: b.maxHp,
       phase: b.phase,
       phases: party.diff.phases,

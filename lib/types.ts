@@ -9,7 +9,7 @@ export type Teacher = {
   desc: string;
   phases: string[];
   hidden?: boolean; // 히든 이름만 고를 수 있음
-  dummy?: boolean; // 체력 무한 허수아비
+  dummy?: boolean; // 때리기 연습용 허수아비
   minPhases?: number; // 난이도와 상관없이 정해진 페이즈 수
 };
 export type ShotSpec = { speed?: number; r?: number; count?: number; spread?: number; range?: number };

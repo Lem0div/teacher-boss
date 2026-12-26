@@ -25,7 +25,7 @@ Start Command: npm start
 - 선생님 그림: teacher-images/ 에 국어.png 처럼 넣기
 - 나머지 그림: lib/art.ts
 - 직업 밸런스, 히든 직업 이름: jobs.js (네크로맨서 해골은 necro.js)
-- 히든 선생님(악몽의 산타, kk허수아비): teachers.js 의 hidden: true
+- 히든 선생님(악몽의 산타): teachers.js 의 hidden: true
 - PVP서버(보스 스킬 목록, 체력): pvp.js
 - 맵 크기: shared/movement.js (W, H)
 - 홈 교실 스킬 이펙트: lib/homeFx.ts
