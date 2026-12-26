@@ -3573,8 +3573,8 @@ export default function PartyPage() {
               ctx.lineWidth = 2;
               ctx.setLineDash([6, 8]);
               ctx.strokeStyle = 'rgba(255,122,107,0.45)';
-              for (const or of [38, 62, 86]) {
-                ctx.lineDashOffset = (or === 62 ? 1 : -1) * t * 60;
+              for (const or of [80, 130, 180]) {
+                ctx.lineDashOffset = (or === 130 ? 1 : -1) * t * 60;
                 ctx.beginPath();
                 ctx.arc(pos.x, pos.y, or, 0, Math.PI * 2);
                 ctx.stroke();

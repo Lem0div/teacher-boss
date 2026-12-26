@@ -526,11 +526,11 @@ function skill(party, id, key, angle, now) {
 // 체육대회 공: 한 번 날아갔다가 던진 사람에게 돌아와, 궤도 3개 중 하나에 붙어서 돈다 (기본 공격과 스킬 공 모두)
 // r 반지름, max 붙는 개수, w 뽑힐 확률, dir 도는 방향. 도는 공은 보스 탄을 막는다
 const ORBITS = [
-  { r: 38, max: 4, w: 0.4, dir: 1 },
-  { r: 62, max: 6, w: 0.35, dir: -1 },
-  { r: 86, max: 8, w: 0.25, dir: 1 },
+  { r: 80, max: 4, w: 0.4, dir: 1 },
+  { r: 130, max: 6, w: 0.35, dir: -1 },
+  { r: 180, max: 8, w: 0.25, dir: 1 },
 ];
-const ORBIT_SPEED = 260;
+const ORBIT_SPEED = 460;
 function joinOrbit(party, s, p) {
   const mine = party.shots.filter((q) => q.owner === p.id && q.orb && !q.dead);
   const on = (i) => mine.filter((q) => q.orb.k === i);

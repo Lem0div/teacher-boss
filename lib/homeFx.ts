@@ -168,7 +168,7 @@ export function createHomeFx() {
       if (a.type === 'guard') bubble(ctx, p, 38, '#7cff6b', fade);
       if (a.type === 'fortress') for (const q of all()) bubble(ctx, q, 36, '#ffd84d', fade);
       if (a.type === 'whirl')
-        [34, 54, 74].forEach((r, k) => {
+        [44, 72, 100].forEach((r, k) => {
           for (let i = 0; i < 3 + k; i++) {
             const g = ((k % 2 ? -1 : 1) * t * 150) / r + (i / (3 + k)) * Math.PI * 2;
             drawArt(ctx, iconArt('ball'), p.x + Math.cos(g) * r, p.y + Math.sin(g) * r, 12, 12, { scale: 1.1 * fade, rot: g });
