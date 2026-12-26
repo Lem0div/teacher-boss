@@ -1093,11 +1093,13 @@ export function bone(ctx: Ctx, x: number, y: number, k: number) {
   ctx.restore();
 }
 
-// 해골 부하. frame 0~7 걸음 (한 바퀴 = 두 걸음), -1 서 있기. 오른쪽을 보는 그림. big: 왕관 쓴 대왕 해골
+// 해골 부하. frame 0~7 걸음 (한 바퀴 = 두 걸음), -1 서 있기, 10~17 뼈다귀로 때리기(10 이 맞는 순간, 이때만 그림이 60×56 이고 기준점 24,26). 오른쪽을 보는 그림. big: 왕관 쓴 대왕 해골
 export function skeletonArt(frame: number, big: boolean, hot = false) {
-  return sticker(`sk:${frame}:${big}:${hot}`, 40, 48, (ctx) => {
-    ctx.translate(20, 20);
-    const ph = (frame / 8) * Math.PI * 2;
+  return sticker(`sk:${frame}:${big}:${hot}`, frame >= 10 ? 60 : 40, frame >= 10 ? 56 : 48, (ctx) => {
+    const hit = frame >= 10 ? frame - 10 : -1;
+    if (hit >= 0) ctx.translate(24, 26);
+    else ctx.translate(20, 20);
+    const ph = hit >= 0 ? 0.9 : (frame / 8) * Math.PI * 2; // 때릴 때는 다리를 벌리고 버틴다
     const go = frame >= 0;
     // 뼈 하나: 관절 a → b
     const limb = (x1: number, y1: number, x2: number, y2: number, x3: number, y3: number, w: number, c: string) => {
@@ -1126,7 +1128,7 @@ export function skeletonArt(frame: number, big: boolean, hot = false) {
     arm(ph, '#cfc7de');
     rrect(ctx, -6, 3, 12, 9, 3, hot ? '#e8475f' : '#8a63d2', 1.8);
     leg(go ? ph : 0, '#f4f1f8');
-    arm(go ? ph + Math.PI : 0, '#f4f1f8');
+    if (hit < 0) arm(go ? ph + Math.PI : 0, '#f4f1f8');
     circle(ctx, 0, -5, 9.5, '#f4f1f8', 2);
     for (const x of go ? [-1.2, 5.2] : [-3.6, 3.6]) circle(ctx, x, -4.5, 2.5, hot ? '#ffb800' : big ? '#e8475f' : INK, big || hot ? 1 : 0, big || hot ? INK : null);
     ctx.beginPath();
@@ -1135,6 +1137,23 @@ export function skeletonArt(frame: number, big: boolean, hot = false) {
       ctx.lineTo(x, 3.6);
     }
     path(ctx, null, 1.2);
+    if (hit >= 0) {
+      // 뼈다귀를 든 팔: 내려친 다음 천천히 머리 위로 다시 든다
+      const g = [0.5, 0.75, 0.5, 0, -0.7, -1.3, -1.8, -2.1][hit];
+      if (hit < 2) {
+        ctx.beginPath();
+        ctx.arc(2, 4, 23, hit ? -0.3 : -1.5, g);
+        path(ctx, null, hit ? 2 : 4.5, hot ? '#ffb800' : '#c9b3ff');
+      }
+      const hx = 2 + Math.cos(g) * 9;
+      const hy = 5 + Math.sin(g) * 9;
+      ctx.save();
+      ctx.translate(hx + Math.cos(g) * 7, hy + Math.sin(g) * 7);
+      ctx.rotate(g);
+      bone(ctx, 0, 0, 0.8);
+      ctx.restore();
+      limb(1, 5, 2 + Math.cos(g + 0.5) * 5, 5 + Math.sin(g + 0.5) * 5, hx, hy, 2.6, '#f4f1f8');
+    }
     if (!big) return;
     ctx.beginPath();
     ctx.moveTo(-7, -11);

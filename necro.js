@@ -103,8 +103,9 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable, isAuto }) => {
       const boss = !t && open;
       const o = t || (boss ? b : p);
       const reach = (t ? t.r : boss ? C.BOSS_R : 55) + a.r;
-      const tx = o.x + Math.cos(a.side) * reach * 0.8;
-      const ty = o.y + Math.sin(a.side) * reach * 0.8;
+      const far = boss ? 1 : 0.8; // 선생님 둘레에 빙 둘러선다 (안쪽으로 들어가면 가려진다)
+      const tx = o.x + Math.cos(a.side) * reach * far;
+      const ty = o.y + Math.sin(a.side) * reach * far;
       const d = Math.hypot(tx - a.x, ty - a.y);
       const sp = Math.min(a.rush ? CFG.RUSH_SPEED : a.big ? CFG.BIG.speed : CFG.SPEED, d * 8);
       const k = Math.min(1, dt * 7);
@@ -112,8 +113,10 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable, isAuto }) => {
       a.vy += ((d ? (ty - a.y) / d : 0) * sp - a.vy) * k;
       a.x += a.vx * dt;
       a.y += a.vy * dt;
-      if ((t || boss) && party.bt >= a.hitAt && Math.hypot(o.x - a.x, o.y - a.y) < reach + 6) {
+      if ((t || boss) && party.bt >= a.hitAt && Math.hypot(o.x - a.x, o.y - a.y) < reach + 10) {
         const dmg = a.rush || (t && t.kind === NUMBER ? NUMBER_DMG : (a.big || p.job.passive.dmg) * power(p, now)) * a.n;
+        a.struck = party.bt; // 때리는 동작용
+        a.side2 = o.x < a.x ? -1 : 1;
         a.hitAt = party.bt + (a.big ? CFG.BIG.hitS : CFG.HIT_S);
         if (t) hitMinion(party, t, dmg, p, now);
         else sum.set(p, (sum.get(p) || 0) + dmg);
@@ -128,6 +131,11 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable, isAuto }) => {
       dealDamage(party, p, dmg, b.x + Math.cos(a) * C.BOSS_R * 0.7, b.y + Math.sin(a) * C.BOSS_R * 0.7, now);
     }
   }
-  const view = (party, now) => party.allies.map((a) => [Math.round(a.x), Math.round(a.y), Math.round(a.vx), Math.round(a.vy), a.big ? 1 : 0, a.id, a.rush ? 1 : 0, a.n, party.players.has(a.owner) && power(party.players.get(a.owner), now) > 1 ? 1 : 0]);
+  // 때리는 동작이 얼마나 지났는지 1~100 (왼쪽을 때리면 음수, 안 때리면 0)
+  const swing = (party, a) => {
+    const u = (party.bt - a.struck) / (a.big ? CFG.BIG.hitS : CFG.HIT_S);
+    return u >= 0 && u < 1.1 ? a.side2 * Math.max(1, Math.min(100, Math.round(u * 100))) : 0;
+  };
+  const view = (party, now) => party.allies.map((a) => [Math.round(a.x), Math.round(a.y), Math.round(a.vx), Math.round(a.vy), a.big ? 1 : 0, a.id, a.rush ? 1 : 0, a.n, party.players.has(a.owner) && power(party.players.get(a.owner), now) > 1 ? 1 : 0, swing(party, a)]);
   return { CFG, power, summon, burst, update, view };
 };

@@ -3329,9 +3329,11 @@ export default function PartyPage() {
           }
 
           // 해골 부하 (네크로맨서). 땅에서 쑥 올라온다
-          for (const a of s.allies || []) {
+          // 선생님보다 아래쪽에 있으면 선생님 앞에 그린다
+          const drawAllies = (front: boolean) => {
+          for (const a of [...(s.allies || [])].sort((m, n) => m[1] - n[1])) {
             const q = rally.get(a[5]);
-            if (!q) continue;
+            if (!q || q.y > rboss.y !== front) continue;
             const up = clampN((t - q.born) / 0.3, 0.05, 1);
             const sc = (a[4] ? 2.6 : 0.95) * up * Math.min(1.5, 1 + ((a[7] || 1) - 1) * 0.04); // 합쳐진 해골은 조금 더 크게
             if (a[6]) burst(q.x, q.y, 1, ['#ff9f1c', '#ffd84d'], 60, 4, 0.25);
@@ -3339,14 +3341,20 @@ export default function PartyPage() {
             ctx.ellipse(q.x, q.y + 23 * sc, 11 * sc, 3.5 * sc, 0, 0, Math.PI * 2);
             ctx.fillStyle = 'rgba(43,34,51,0.16)';
             ctx.fill();
-            const step = Math.hypot(a[2], a[3]) > 25 ? Math.floor(q.walk / (a[4] ? 11 : 5.5)) % 8 : -1;
-            const hop = step < 0 ? 0 : Math.abs(Math.sin((step / 8) * Math.PI * 2)) * 2 * sc;
+            // 때리는 중: 내려치며 앞으로 확 덤볐다가 물러난다
+            const u = a[6] ? 0 : Math.abs(a[9] || 0) / 100;
+            const lunge = u ? (u < 0.25 ? 1 - u * 4 : u > 0.75 ? -(u - 0.75) * 2.4 : 0) : 0;
+            if (u) q.face = Math.sign(a[9]);
+            const step = u ? 10 + Math.min(7, Math.floor(u * 8)) : Math.hypot(a[2], a[3]) > 25 ? Math.floor(q.walk / (a[4] ? 11 : 5.5)) % 8 : -1;
+            const hop = u ? Math.max(0, -lunge) * 10 * sc : step < 0 ? 0 : Math.abs(Math.sin((step / 8) * Math.PI * 2)) * 2 * sc;
             ctx.save();
-            ctx.translate(q.x, q.y - hop);
+            ctx.translate(q.x + q.face * lunge * 7 * sc, q.y - hop);
             ctx.scale(q.face, 1);
-            drawArt(ctx, skeletonArt(step, !!a[4], !!a[8]), 0, 0, 20, 20, { scale: sc, rot: step < 0 ? 0 : a[6] ? 0.22 : 0.06 });
+            drawArt(ctx, skeletonArt(step, !!a[4], !!a[8]), 0, 0, u ? 24 : 20, u ? 26 : 20, { scale: sc, rot: u ? lunge * 0.3 : step < 0 ? 0 : a[6] ? 0.22 : 0.06 });
             ctx.restore();
           }
+          };
+          drawAllies(false);
 
           // 쓰러진 플레이어 (바닥)
           const R_REV = configRef.current?.REVIVE_R ?? 44;
@@ -3370,6 +3378,7 @@ export default function PartyPage() {
           spinAhead = sinceState;
           if (intro) drawIntroBoss(ctx, it, t);
           else drawBoss(ctx, s, t, frozen);
+          drawAllies(true);
           drawSanta(ctx, s, t, sinceState);
           drawSleds(ctx, s, t, sinceState);
           drawGifts(ctx, s, t, sinceState);
