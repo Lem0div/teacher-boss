@@ -1077,20 +1077,44 @@ export function bone(ctx: Ctx, x: number, y: number, k: number) {
   ctx.restore();
 }
 
-// 해골 부하 (위에서 본 머리 + 작은 몸). frame 0/1 걷기, big: 왕관 쓴 대왕 해골
+// 해골 부하. frame 0~7 걸음 (한 바퀴 = 두 걸음), -1 서 있기. 오른쪽을 보는 그림. big: 왕관 쓴 대왕 해골
 export function skeletonArt(frame: number, big: boolean) {
-  return sticker(`sk:${frame}:${big}`, 34, 40, (ctx) => {
-    ctx.translate(17, 20);
-    const f = frame ? 2 : -2;
-    rrect(ctx, -6, 9 + f / 2, 4, 7, 1.5, '#e4deee', 1.6);
-    rrect(ctx, 2, 9 - f / 2, 4, 7, 1.5, '#e4deee', 1.6);
+  return sticker(`sk:${frame}:${big}`, 40, 48, (ctx) => {
+    ctx.translate(20, 20);
+    const ph = (frame / 8) * Math.PI * 2;
+    const go = frame >= 0;
+    // 뼈 하나: 관절 a → b
+    const limb = (x1: number, y1: number, x2: number, y2: number, x3: number, y3: number, w: number, c: string) => {
+      for (const [lw, col] of [[w + 3, INK], [w, c]] as const) {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.lineTo(x3, y3);
+        path(ctx, null, lw, col);
+      }
+    };
+    // 다리: 앞뒤로 휘두르고, 앞으로 옮길 때는 무릎을 굽혀 든다
+    const leg = (p: number, c: string) => {
+      const sw = go ? Math.sin(p) * 7 : 0;
+      const up = go ? Math.max(0, Math.cos(p)) * 5 : 0;
+      const hx = go ? 0 : p ? 3 : -3;
+      limb(hx, 11, hx + sw * 0.5 + up * 0.7, 16 - up * 0.4, hx + sw, 22 - up, 2.6, c);
+      limb(hx + sw, 22 - up, hx + sw + 2, 22 - up, hx + sw + 3.5, 22 - up, 2.6, c);
+    };
+    const arm = (p: number, c: string) => {
+      const sw = go ? Math.sin(p) * 7 : 0;
+      const hx = go ? 0 : p ? 8 : -8;
+      limb(hx * 0.6, 5, hx + sw * 0.6, 9, hx + sw + (go ? 2 : 0), 12, 2.4, c);
+    };
+    leg(ph + Math.PI, '#cfc7de');
+    arm(ph, '#cfc7de');
     rrect(ctx, -6, 3, 12, 9, 3, '#8a63d2', 1.8);
-    circle(ctx, -10, 6 + f, 2.6, '#f4f1f8', 1.5);
-    circle(ctx, 10, 6 - f, 2.6, '#f4f1f8', 1.5);
+    leg(go ? ph : 0, '#f4f1f8');
+    arm(go ? ph + Math.PI : 0, '#f4f1f8');
     circle(ctx, 0, -5, 9.5, '#f4f1f8', 2);
-    for (const x of [-3.6, 3.6]) circle(ctx, x, -4.5, 2.5, big ? '#e8475f' : INK, big ? 1 : 0, big ? INK : null);
+    for (const x of go ? [-1.2, 5.2] : [-3.6, 3.6]) circle(ctx, x, -4.5, 2.5, big ? '#e8475f' : INK, big ? 1 : 0, big ? INK : null);
     ctx.beginPath();
-    for (const x of [-2.5, 0, 2.5]) {
+    for (const x of go ? [0, 2.4, 4.8] : [-2.5, 0, 2.5]) {
       ctx.moveTo(x, 1);
       ctx.lineTo(x, 3.6);
     }

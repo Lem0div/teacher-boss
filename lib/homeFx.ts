@@ -191,9 +191,9 @@ export function createHomeFx() {
         for (let i = 0; i < n; i++) {
           const g = (i / n) * Math.PI * 2 + t * 0.9;
           const d = a.type === 'corpse' ? 40 + f * 260 : 58;
-          drawArt(ctx, skeletonArt(Math.floor(t * 7 + i) % 2, false), p.x + Math.cos(g) * d, p.y + Math.sin(g) * d * 0.8, 17, 20, { scale: Math.min(1, a.t * 5) * fade });
+          drawArt(ctx, skeletonArt(Math.floor(t * 12 + i) % 8, false), p.x + Math.cos(g) * d, p.y + Math.sin(g) * d * 0.8, 20, 20, { scale: Math.min(1, a.t * 5) * fade });
         }
-        if (a.type === 'giant') drawArt(ctx, skeletonArt(Math.floor(t * 4) % 2, true), p.x, p.y - 62, 17, 20, { scale: 2.6 * Math.min(1, a.t * 3) * fade });
+        if (a.type === 'giant') drawArt(ctx, skeletonArt(Math.floor(t * 9) % 8, true), p.x, p.y - 62, 20, 20, { scale: 2.6 * Math.min(1, a.t * 3) * fade });
       }
       if (a.type === 'heal' || a.type === 'rally')
         for (const q of a.type === 'heal' ? [p] : all())

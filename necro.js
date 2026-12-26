@@ -4,10 +4,10 @@ const CFG = {
   MAX: 60,
   MAX_BIG: 6,
   R: 13,
-  SPEED: 330,
+  SPEED: 200, // 걷는 속도
   HIT_S: 1, // 붙어서 때리는 간격(초)
   RUSH_SPEED: 780,
-  BIG: { r: 42, speed: 250, hitS: 0.5 },
+  BIG: { r: 42, speed: 170, hitS: 0.5 },
 };
 const BOMB = 2; // 부하 종류: 시간 안에 부숴야 하는 것
 const NUMBER = 3; // 문제의 보기. 해골이 멋대로 고르지 않고 주인이 마우스로 가리킨 것만 때린다

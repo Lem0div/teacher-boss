@@ -488,6 +488,7 @@ function dash(party, id, now) {
 }
 
 // less: 해골 less 마리마다 쿨타임 1초 감소, 최소 0.01초 (네크로맨서)
+const AUTO_CD = 100; // 소환 쿨타임(ms)이 이만큼 줄면 자동 소환
 const cdOf = (p, spec) => (spec.less ? Math.max(10, spec.cd - Math.floor(p.pets / spec.less) * 1000) : spec.cd);
 
 // key: 'q' | 'e' | 'r'
@@ -2556,6 +2557,10 @@ function update(party, now, dt) {
 
   if (!frozen || party.seal) updateSeal(party, dt, now);
   updateDown(party, now, dt);
+  // 네크로맨서: 쿨타임이 AUTO_CD 까지 줄면 누르지 않아도 계속 소환한다
+  if (party.status === 'playing')
+    for (const p of party.players.values())
+      if (p.state === 'alive') for (const k of ['q', 'e']) if (p.job[k].less && cdOf(p, p.job[k]) <= AUTO_CD) skill(party, p.id, k, p.shootAngle, now);
   NECRO.update(party, dt, now);
   updateSleds(party, dt, now);
   updateRollers(party, dt);

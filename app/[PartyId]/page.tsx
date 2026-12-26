@@ -182,6 +182,8 @@ type MyShot = { x: number; y: number; vx: number; vy: number; r: number; kind: n
 // 쌓인 배수: x0.5, x6, x1,296, x9.9만
 // 네크로맨서: 해골 less 마리마다 1초 감소 (game.js 의 cdOf 와 같은 계산)
 const cdOf = (p: { pets?: number }, k?: { cd: number; less?: number }) => (k?.less ? Math.max(10, k.cd - Math.floor((p.pets || 0) / k.less) * 1000) : k?.cd || 0);
+// 소환 쿨타임이 0.1초까지 줄면 자동 소환 (game.js 의 AUTO_CD)
+const autoOn = (p: { pets?: number }, k?: { cd: number; less?: number }) => !!k?.less && cdOf(p, k) <= 100;
 const mulText = (m: number) => (m >= Roll.MAX ? 'MAX' : 'x' + (m >= 1e5 ? bigNum(m) : m < 10 ? Math.round(m * 10) / 10 : Math.round(m).toLocaleString()));
 // kk킬러 스킬 칸 글자. i 0 고른 능력의 실제 효과, 1 속도 배수
 const rollView = ([m, rate, perk]: [number, number, Perk], i: number, pvp = false) => {
@@ -313,7 +315,7 @@ export default function PartyPage() {
       return v;
     };
     const rollAt = new Map<string, number>(); // 룰렛이 멈춘 순간 (머리 위 글자가 톡 튀게)
-    const rally = new Map<number, { x: number; y: number; born: number }>();
+    const rally = new Map<number, { x: number; y: number; born: number; walk: number; face: number }>();
     const ringV = new Map<number, { r: number; at: number; v: number }>();
     const ghosts = new Map<string, Ghost>();
     const fx = {
@@ -1204,6 +1206,7 @@ export default function PartyPage() {
         const job = jobOf(me.job);
         // 무제한 궁극기와 쿨타임이 거의 없어진 해골 소환은 누르고 있어도 나간다
         if (e.repeat && !(sk === 'r' ? me.roll && me.roll[1] >= Roll.MAX : cdOf(me, job?.[sk as 'q' | 'e']) < 500)) return;
+        if (sk !== 'r' && autoOn(me, job?.[sk as 'q' | 'e'])) return; // 서버가 자동으로 소환 중
         if (me.roll && sk !== 'r' && me.roll[sk === 'q' ? 0 : 1] >= Roll.MAX) return; // 이미 만랩
         if (sk === 'q' && (me.cdQ > 0 || Date.now() < skillReadyAt.q)) return;
         if (sk === 'e' && (me.cdE > 0 || Date.now() < skillReadyAt.e)) return;
@@ -3124,10 +3127,14 @@ export default function PartyPage() {
           for (const a of s.allies || []) {
             live.add(a[5]);
             const q = rally.get(a[5]);
-            if (!q) rally.set(a[5], { x: a[0], y: a[1], born: t });
+            if (!q) rally.set(a[5], { x: a[0], y: a[1], born: t, walk: a[5] * 7, face: 1 });
             else {
-              q.x += (a[0] - q.x) * k;
-              q.y += (a[1] - q.y) * k;
+              const dx = (a[0] - q.x) * k;
+              const dy = (a[1] - q.y) * k;
+              q.x += dx;
+              q.y += dy;
+              q.walk += Math.hypot(dx, dy); // 실제로 움직인 거리만큼 발을 뗀다
+              if (Math.abs(a[2]) > 25) q.face = a[2] < 0 ? -1 : 1;
             }
           }
           for (const id of [...rally.keys()]) if (!live.has(id)) rally.delete(id);
@@ -3318,10 +3325,16 @@ export default function PartyPage() {
             const sc = (a[4] ? 2.6 : 0.95) * up * Math.min(1.5, 1 + ((a[7] || 1) - 1) * 0.04); // 합쳐진 해골은 조금 더 크게
             if (a[6]) burst(q.x, q.y, 1, ['#ff9f1c', '#ffd84d'], 60, 4, 0.25);
             ctx.beginPath();
-            ctx.ellipse(q.x, q.y + 17 * sc, 11 * sc, 3.5 * sc, 0, 0, Math.PI * 2);
+            ctx.ellipse(q.x, q.y + 23 * sc, 11 * sc, 3.5 * sc, 0, 0, Math.PI * 2);
             ctx.fillStyle = 'rgba(43,34,51,0.16)';
             ctx.fill();
-            drawArt(ctx, skeletonArt(Math.floor(t * (a[6] ? 14 : 7) + a[5]) % 2, !!a[4]), q.x, q.y - Math.abs(Math.sin(t * 9 + a[5])) * 3, 17, 20, { scale: sc, rot: clampN(a[2] / 1500, -0.25, 0.25) });
+            const step = Math.hypot(a[2], a[3]) > 25 ? Math.floor(q.walk / (a[4] ? 11 : 5.5)) % 8 : -1;
+            const hop = step < 0 ? 0 : Math.abs(Math.sin((step / 8) * Math.PI * 2)) * 2 * sc;
+            ctx.save();
+            ctx.translate(q.x, q.y - hop);
+            ctx.scale(q.face, 1);
+            drawArt(ctx, skeletonArt(step, !!a[4]), 0, 0, 20, 20, { scale: sc, rot: step < 0 ? 0 : a[6] ? 0.22 : 0.06 });
+            ctx.restore();
           }
 
           // 쓰러진 플레이어 (바닥)
@@ -3951,9 +3964,24 @@ export default function PartyPage() {
               const rollText = (i: number) => (myS.roll ? rollView(shownRoll(myS.id, myS.roll), i, !!s.pvp) : '');
               drawSlot(ctx, x, yS + (R - S), S, '자동', BASIC_ICON[myJob.id] || 'star', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
               x += S + gap;
-              drawSlot(ctx, x, yS + (R - S), S, 'Q', slotIcon(myJob.id, myJob.q), rollText(0) || (myS.pets ? `해골 ${myS.pets}` : myJob.q.name), Math.max(myS.cdQ, skillReadyAt.q - nowMs), cdOf(myS, myJob.q), myJob.color);
+              drawSlot(ctx, x, yS + (R - S), S, 'Q', slotIcon(myJob.id, myJob.q), rollText(0) || (myS.pets ? `해골 ${myS.pets}` : myJob.q.name), autoOn(myS, myJob.q) ? 0 : Math.max(myS.cdQ, skillReadyAt.q - nowMs), cdOf(myS, myJob.q), myJob.color);
               x += S + gap;
-              drawSlot(ctx, x, yS + (R - S), S, 'E', slotIcon(myJob.id, myJob.e), rollText(1) || myJob.e.name, Math.max(myS.cdE, skillReadyAt.e - nowMs), cdOf(myS, myJob.e), myJob.color);
+              drawSlot(ctx, x, yS + (R - S), S, 'E', slotIcon(myJob.id, myJob.e), rollText(1) || myJob.e.name, autoOn(myS, myJob.e) ? 0 : Math.max(myS.cdE, skillReadyAt.e - nowMs), cdOf(myS, myJob.e), myJob.color);
+              // 네크로맨서: 쿨타임이 0.1초 밑이면 자동 소환 중
+              ([[myJob.q, x - S - gap], [myJob.e, x]] as const).forEach(([spec, sx]) => {
+                if (!autoOn(myS, spec)) return;
+                const cy = yS + (R - S);
+                ctx.save();
+                ctx.lineWidth = 4;
+                ctx.setLineDash([9, 7]);
+                ctx.lineDashOffset = -t * 45;
+                ctx.strokeStyle = '#b98cff';
+                ctx.beginPath();
+                ctx.roundRect(sx - 4, cy - 4, S + 8, S + 8, 13);
+                ctx.stroke();
+                ctx.restore();
+                txt(ctx, '자동 소환!', sx + S / 2, cy - 16 - Math.abs(Math.sin(t * 5)) * 3, 14, '#b98cff', 'center', INK, 'title', 4);
+              });
               x += S + gap;
               const uf = myS.roll && myS.roll[1] >= Roll.MAX ? 1 : clampN(myS.ult / (myS.ultMax || 200), 0, 1);
               const ready = uf >= 1 && myS.beam <= 0 && myS.whirl <= 0;
