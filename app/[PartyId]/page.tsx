@@ -266,6 +266,7 @@ export default function PartyPage() {
   const codeRef = useRef(false);
   const codeOut = useRef<CodeOut | null>(null);
   codeRef.current = codeOpen;
+  const gameNo = useRef(0); // 몇 번째 판인지
   const [pvp, setPvp] = useState<PvpInfo | null>(null);
 
   const [status, setStatus] = useState<PartyState['status']>('waiting');
@@ -318,6 +319,7 @@ export default function PartyPage() {
     let reportAt = 0;
     let sentEp = -1;
     let rtt = 0;
+    let wasPlaying = false;
     let codeMsg = { text: '', at: -1e9 }; // 빌더 터미널의 오류 한 줄
     let blockAt = 0;
     const skillReadyAt = { q: 0, e: 0 }; // 서버 답이 오기 전에도 쿨타임이 바로 돌게
@@ -1038,6 +1040,8 @@ export default function PartyPage() {
       newSnap = true;
       setStatus(s.status);
       if (s.status !== 'playing') setCodeOpen(false);
+      else if (!wasPlaying) gameNo.current = Date.now();
+      wasPlaying = s.status === 'playing';
       setCodeJobs(s.players.find((p) => p.id === socket.id)?.jobs || 0);
       setHostId(s.hostId);
       const key = s.players.map((p) => p.id + p.job + p.name).join('|');
@@ -4398,7 +4402,7 @@ export default function PartyPage() {
 
       <div className="stage">
         <canvas ref={canvasRef} width={W} height={H} />
-        {codeOpen && status === 'playing' && socketRef.current && <CodePane socket={socketRef.current} outRef={codeOut} jobs={codeJobs} onClose={() => setCodeOpen(false)} />}
+        {codeOpen && status === 'playing' && socketRef.current && <CodePane socket={socketRef.current} outRef={codeOut} jobs={codeJobs} game={gameNo.current} onClose={() => setCodeOpen(false)} />}
 
         {status !== 'playing' && (
           <div className="overlay">

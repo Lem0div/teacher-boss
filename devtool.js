@@ -5,7 +5,7 @@ const MAX_TEXT = 3000;
 const MAX_JOBS = 5; // 동시에 도는 코드 수
 const MAX_SHOTS = 300;
 
-module.exports = ({ C, exec, killCheck, surviving, shownName }) => {
+module.exports = ({ C, exec, killCheck, surviving, shownName, clearShow }) => {
   const reset = (p) => {
     p.mod = { damage: 1, speed: 1 };
     p.gun = null;
@@ -15,7 +15,7 @@ module.exports = ({ C, exec, killCheck, surviving, shownName }) => {
     p.codeAt = 0;
     p.codeN = 0;
   };
-  const resetParty = (party) => (party.mod = { damage: 1, speed: 1, attack: true, bulletSpeed: 1, bulletSize: 1 });
+  const resetParty = (party) => (party.mod = { damage: 1, speed: 1, attack: true, guard: true, bulletSpeed: 1, bulletSize: 1 });
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const id = (name) => (String(name).trim().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '') || '이름없음').replace(/^(\d)/, '_$1');
 
@@ -43,7 +43,7 @@ module.exports = ({ C, exec, killCheck, surviving, shownName }) => {
         },
         max_hp: field('최대 체력', q, 'maxHp', 1, INF, HPS, (v) => (q.hp = Math.min(q.hp, v))),
         lives: field('목숨', q, 'lives', 1, 99, [['3', ''], ['99', '아주 많이']]),
-        damage: field('주는 데미지 (배)', q.mod, 'damage', 0, INF, MULS),
+        damage: field('주는 데미지 (배)', q.mod, 'damage', 0, INF, [...MULS, ['inf', '무한 (한 방)']], (v) => pierce(v)),
         speed: field('이동 속도 (배)', q.mod, 'speed', 0.1, 6, [['1', '원래대로'], ['2', '2배'], ['6', '제일 빠르게']]),
         invincible: { d: '무적 (초)', vals: SECS, get: () => Math.max(0, (q.invUntil - now) / 1000), set: (v) => (q.invUntil = now + clamp(v, 0, 1e6) * 1000) },
         x: { d: '가로 위치 (0~1600)', vals: [['800', '가운데']], get: () => q.x, set: (v) => tele(q, v, q.y) },
@@ -57,6 +57,12 @@ module.exports = ({ C, exec, killCheck, surviving, shownName }) => {
       q.bud = 0;
     };
 
+    // inf 데미지를 쓰면 보스의 보호(1초에 깎이는 양 제한, 버티기, 페이즈 전환 무적)를 끈다. 안 끄면 inf 가 안 먹힌다
+    const pierce = (v) => {
+      if (v < INF || !m.guard) return;
+      m.guard = false;
+      say(party, p, `inf 라서 enemy.${bossName}.guard 를 False 로 바꿨어요. 이제 한 방!`, 0);
+    };
     const bossName = id(party.teacher.name);
     const boss = {
       name: bossName,
@@ -66,6 +72,7 @@ module.exports = ({ C, exec, killCheck, surviving, shownName }) => {
         damage: field('주는 데미지 (배, 탄과 광역기 모두)', m, 'damage', 0, 1000, [['0', '안 아프게'], ['1', '원래대로'], ['2', '2배']]),
         speed: field('움직이는 속도 (배)', m, 'speed', 0, 5, [['0', '멈추기'], ['1', '원래대로'], ['3', '3배']]),
         attack: { d: '공격할지 (True, False)', vals: [['False', '공격 안 함'], ['True', '공격함']], get: () => m.attack, set: (v) => (m.attack = !!v) },
+        guard: { d: '한 방에 안 죽게 보호 (True, False)', vals: [['False', 'inf 데미지면 한 방'], ['True', '보호함']], get: () => m.guard, set: (v) => (m.guard = !!v) },
         stun: { d: '기절 (초)', vals: SECS, get: () => Math.max(0, b.stun - party.bt), set: (v) => (b.stun = party.bt + clamp(v, 0, 1e6)) },
         x: { d: '가로 위치 (0~1600)', vals: [['800', '가운데'], ['me.x', '내 자리']], get: () => b.x, set: (v) => { b.x = b.tx = clamp(v, C.BOSS_R, C.W - C.BOSS_R); } },
         y: { d: '세로 위치 (0~1200)', vals: [['600', '가운데'], ['me.y', '내 자리']], get: () => b.y, set: (v) => { b.y = b.ty = clamp(v, C.BOSS_R, C.H - C.BOSS_R); } },
@@ -76,7 +83,7 @@ module.exports = ({ C, exec, killCheck, surviving, shownName }) => {
 
     const gunOf = () => p.gun || (p.gun = Gun.of(p.job.basic));
     const orig = Gun.of(p.job.basic);
-    const part = (d, k, vals) => ({ d, vals: [...vals, [String(orig[k]), '원래대로']], get: () => (p.gun || Gun.of(p.job.basic))[k], set: (v) => (gunOf()[k] = clamp(v, ...Gun.LIMIT[k])) });
+    const part = (d, k, vals) => ({ d, vals: [...vals, [String(orig[k]), '원래대로']], get: () => (p.gun || Gun.of(p.job.basic))[k], set: (v) => { gunOf()[k] = clamp(v, ...Gun.LIMIT[k]); if (k === 'dmg') pierce(v); } });
     const scale = (d, k, a, z, vals, on) => ({ d, vals, get: () => m[k], set: (v) => { const n = clamp(v, a, z); on(n / (m[k] || 0.0001), n); m[k] = n; } });
     const bullet = (q) => ({
       name: 'bullet',
@@ -99,8 +106,26 @@ module.exports = ({ C, exec, killCheck, surviving, shownName }) => {
           size: part('총알 크기', 'r', [['30', '크게'], ['60', '제일 크게']]),
         },
       },
+      attacks: {
+        name: 'attacks', d: '선생님의 공격 전부 (탄, 바닥, 돌진, 특기)',
+        attrs: {
+          count: read('지금 몇 개', () => party.bullets.length + party.hazards.length + (b.act ? 1 : 0) + (party.show ? 1 : 0)),
+          clear: {
+            d: '전부 지우기', noarg: true,
+            call: () => {
+              party.bullets = [];
+              party.hazards = [];
+              party.late = [];
+              b.streams = [];
+              b.act = null;
+              b.air = 0;
+              if (party.show) clearShow(party);
+            },
+          },
+        },
+      },
       bullets: {
-        name: 'bullets', d: '선생님이 쏜 탄 전부', items: () => party.bullets.slice(0, 500).map(bullet), item: bullet,
+        name: 'bullets', d: '선생님이 쏜 탄 (바닥 공격은 attacks)', items: () => party.bullets.slice(0, 500).map(bullet), item: bullet,
         attrs: {
           speed: scale('탄 속도 (배)', 'bulletSpeed', 0.05, 5, [['0.1', '아주 느리게'], ['0.5', '절반'], ['1', '원래대로']], (k) => party.bullets.forEach((q) => { q.vx *= k; q.vy *= k; })),
           size: scale('탄 크기 (배)', 'bulletSize', 0.2, 10, [['0.2', '아주 작게'], ['1', '원래대로'], ['3', '크게']], (k) => party.bullets.forEach((q) => (q.r = Math.max(1, Math.round(q.r * k))))),
@@ -133,6 +158,7 @@ module.exports = ({ C, exec, killCheck, surviving, shownName }) => {
         d, vals: k === 'heal' || k === 'shield' ? [['4', '']] : [['100', ''], ['x', '변수 x 만큼'], ['inf', '무한']],
         call: (v = 1) => {
           if (typeof v !== 'number') throw new ScriptError('TypeError', `${k}( ) 안에는 숫자를 넣어요`);
+          if (k !== 'heal' && k !== 'shield') pierce(v);
           if (p.state === 'alive' && party.shots.length < MAX_SHOTS && p.bombs.length < 60) exec(party, p, k, v, now);
         },
       };
@@ -182,8 +208,10 @@ module.exports = ({ C, exec, killCheck, surviving, shownName }) => {
       say(party, p, e instanceof ScriptError ? e.message : 'SyntaxError: 읽을 수 없어요', 1);
       return true;
     }
+    // 똑같은 코드가 이미 돌고 있으면 새로 갈아 끼운다
+    p.jobs = p.jobs.filter((j) => j.text !== text);
     const w = {};
-    const job = { world: w, it: run(prog, w), at: now };
+    const job = { text, world: w, it: run(prog, w), at: now };
     step(party, p, job, now);
     p.jobs = p.jobs.filter((j) => !j.dead);
     if (job.dead) return true;

@@ -894,6 +894,13 @@ const ENDLESS = 1e15; // 코드 창에서 체력을 inf 로 바꾸면 안 깎인
 function dealDamage(party, owner, baseDmg, x, y, now) {
   const b = party.boss;
   if (!b || b.hp <= 0 || party.status !== 'playing') return;
+  if (!party.mod.guard && b.hp < ENDLESS && baseDmg * dmgMul(owner, !!party.pvp) >= ENDLESS) {
+    // 코드 창에서 보호를 끄고 inf 로 때림: 버티기든 페이즈 전환이든 한 방
+    if (owner) owner.dealt += b.hp;
+    b.hp = 0;
+    party.events.push(['bh', Math.round(x), Math.round(y), ENDLESS, owner ? jobIndex(owner.job) : 0, owner ? owner.id : '']);
+    return;
+  }
   if (!bossVulnerable(party)) {
     if (!party.show) party.events.push(['blk', Math.round(x), Math.round(y)]);
     return;
@@ -918,7 +925,7 @@ function dealDamage(party, owner, baseDmg, x, y, now) {
     party.events.push(['blk', Math.round(x), Math.round(y)]);
     return;
   }
-  const guard = !party.pvp && party.teacher.guard;
+  const guard = !party.pvp && party.mod.guard && party.teacher.guard;
   if (guard) {
     // 1초에 깎을 수 있는 만큼만 (room 은 시간이 지나면 다시 찬다)
     const cap = b.maxHp * guard;
@@ -2962,7 +2969,7 @@ function snapshot(party, now) {
 
 const NECRO = require('./necro')({ C, hitMinion, dealDamage, vulnerable: bossVulnerable, isAuto });
 const BUILD = require('./builder')({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerable: bossVulnerable });
-const DEV = require('./devtool')({ C, exec: BUILD.exec, killCheck, surviving, shownName });
+const DEV = require('./devtool')({ C, exec: BUILD.exec, killCheck, surviving, shownName, clearShow: SHOW.clear });
 const PVP = require('./pvp')({ shownName, C, M, enlarge, teacherOf, sanitizeInput, resetToWaiting, doAction, hasHazard, follow, AUTO_MS, SHOW });
 
 module.exports = {
