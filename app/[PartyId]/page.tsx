@@ -8,7 +8,7 @@ import { useParams, useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
 import Movement from '@/shared/movement';
-import { BULLET_COLORS, ball, skillIcon,
+import { BULLET_COLORS, dashPips, ball, skillIcon,
   BASIC_ICON,
   BOSS_BOX,
   INK,
@@ -178,8 +178,9 @@ type Trail = { x: number; y: number; job: string; color: string; ang: number; li
 type Ghost = { v: number; last: number; hold: number };
 
 // 화면(카메라) 크기와 맵 크기. 맵은 shared/movement.js 와 같다
-const W = 800;
+const W = 1060; // 가로로 넓은 화면 (globals.css 의 .stage 비율과 같이 바꿀 것)
 const H = 600;
+const VIEW_Z = 0.85; // 카메라 배율. 작을수록 더 넓게 보인다
 const MW = Movement.W;
 const MH = Movement.H;
 const BOSS_HIT_R = 75; // game.js 의 BOSS_R
@@ -263,10 +264,9 @@ export default function PartyPage() {
 
     const jobOf = (id: string | undefined) => jobsRef.current.find((j) => j.id === id);
     const introOn = () => (stateRef.current?.status === 'playing' && stateRef.current.boss?.intro || 0) > 0;
-    const dashCd = () => configRef.current?.DASH_CD ?? Movement.DASH_CD;
 
     // ---------- 클라이언트 상태 ----------
-    const local = { x: MW / 2, y: MH - 200, moveT: 0, dashLeft: 0, dashDx: 0, dashDy: 0, vy: 0, init: false, dashCdAt: 0 };
+    const local = { x: MW / 2, y: MH - 200, moveT: 0, dashLeft: 0, dashDx: 0, dashDy: 0, vy: 0, init: false, dashFull: 0 };
     // 서버에 보낸 내 위치들 (번호로 서버 답과 맞춰 본다)
     const sent: { seq: number; x: number; y: number }[] = [];
     let sentSeq = 0;
@@ -294,6 +294,7 @@ export default function PartyPage() {
       trails: [] as Trail[],
       shake: 0,
       hurt: 0,
+      kick: 0, // 대시할 때 화면이 살짝 당겨짐
       flash: 0,
       flashColor: '255,255,255',
       bossHit: 0,
@@ -928,7 +929,7 @@ export default function PartyPage() {
       mouse.y = ((e.clientY - r.top) / r.height) * H;
     };
     // 카메라: 내 캐릭터(또는 관전 중인 친구)를 가운데에 두고, 맵 밖은 보이지 않게
-    const cam = { x: MW / 2, y: MH - H / 2, z: 1, init: false };
+    const cam = { x: MW / 2, y: MH - H / 2, z: VIEW_Z, init: false };
     const aimAngle = () => Math.atan2((mouse.y - H / 2) / cam.z + cam.y - local.y, (mouse.x - W / 2) / cam.z + cam.x - local.x);
     // 문제를 읽거나 맵 전체를 써야 하는 순간에는 카메라가 뒤로 물러나 다 보여준다
     const wideView = (s: PartyState) =>
@@ -944,17 +945,26 @@ export default function PartyPage() {
       specIdRef.current = t[(i + dir + t.length) % t.length].id;
     };
 
+    // 대시 3칸이 다 찰 때까지 남은 시간. 서버 값과 내 화면 값 중 큰 쪽 (서버가 대시를 거부하면 뒤로 끌려감)
+    const dashWait = (now: number) => Math.max(0, local.dashFull - now, (meNow()?.dash ?? 0) - (performance.now() - stateAt));
     const tryDash = () => {
       const now = Date.now();
-      // 서버가 알려준 쿨타임도 끝났을 때만 (서버가 대시를 거부하면 뒤로 끌려감)
-      if (now < local.dashCdAt || local.dashLeft > 0 || (meNow()?.dash ?? 0) > 0) return;
+      if (local.dashLeft > 0 || Movement.dashCount(dashWait(now)) < 1) return;
       const fromX = local.x;
       const fromY = local.y;
       if (!Movement.startDash(local, keys)) return;
-      local.dashCdAt = now + dashCd();
+      const combo = Math.floor(dashWait(now) / Movement.DASH_CD + 0.01); // 이어서 쓸수록 소리가 높아진다
+      local.dashFull = now + dashWait(now) + Movement.DASH_CD;
+      fx.kick = 1;
       burst(fromX, fromY, 8, '#ffffff', 140, 4, 0.3);
+      // 뒤로 날리는 바람
+      for (let i = 0; i < 9 && fx.particles.length < 700; i++) {
+        const side = (Math.random() - 0.5) * 36;
+        const v = 180 + Math.random() * 260;
+        fx.particles.push({ x: fromX - local.dashDy * side, y: fromY + local.dashDx * side, vx: -local.dashDx * v, vy: -local.dashDy * v, life: 0.28, max: 0.28, color: i % 2 ? '#ffffff' : '#bfe0ff', size: 5, rot: Math.random() * 6, vr: 10, g: 0, round: false });
+      }
       ring(fromX, fromY, 10, 'rgba(43,34,51,0.5)', 0.25, 1.5, 2);
-      sfx('dash');
+      sfx('dash', 1 + combo * 0.15);
       socket.emit('dash');
     };
 
@@ -1566,8 +1576,8 @@ export default function PartyPage() {
     // a 가 계속 바뀌므로 기울기는 0.1 단위로. 거의 세로일 때는 아주 큰 값이라 ±로 표시
     const big = (...a: Parameters<typeof txt>) => {
       // 카메라가 물러난 만큼 글씨를 키움
-      a[4] *= MW / W;
-      if (a[9]) a[9] *= MW / W;
+      a[4] *= 2;
+      if (a[9]) a[9] *= 2;
       txt(...a);
     };
     const eq = (ang: number) => {
@@ -2940,6 +2950,7 @@ export default function PartyPage() {
           // 이펙트 업데이트
           fx.shake *= Math.exp(-dt * 9);
           if (fx.shake < 0.1) fx.shake = 0;
+          fx.kick = Math.max(0, fx.kick - dt * 5);
           fx.hurt = Math.max(0, fx.hurt - dt * 2.2);
           fx.flash = Math.max(0, fx.flash - dt * 1.8);
           fx.bossHit = Math.max(0, fx.bossHit - dt * 14);
@@ -3007,7 +3018,7 @@ export default function PartyPage() {
             const at = iAmBoss || look ? rboss : who ? posOf(who) : { x: MW / 2, y: MH / 2 };
             const wide = wideView(s);
             const f = cam.init ? 1 - Math.exp(-dt * 5) : 1;
-            cam.z += ((wide ? W / MW : iAmBoss ? 0.8 : 1) - cam.z) * f; // 보스는 덩치가 커서 조금 더 넓게 본다
+            cam.z += ((wide ? Math.min(W / MW, H / MH) : iAmBoss ? 0.72 : VIEW_Z * (1 + fx.kick * 0.05)) - cam.z) * f; // 보스는 덩치가 커서 조금 더 넓게 본다
             const hw = W / 2 / cam.z;
             const hh = H / 2 / cam.z;
             const m = cam.init ? 1 - Math.exp(-dt * (intro ? 5 : spectating ? 7 : 14)) : 1;
@@ -3396,7 +3407,7 @@ export default function PartyPage() {
           const lowPulse = myS && myS.state === 'alive' && myS.hp <= 3 && playing ? 0.1 + 0.05 * Math.sin(nowMs / 150) : 0;
           const vig = Math.max(fx.hurt * 0.32, lowPulse);
           if (vig > 0) {
-            const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.45, W / 2, H / 2, H * 0.9);
+            const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.45, W / 2, H / 2, W * 0.62);
             g.addColorStop(0, 'rgba(232,71,95,0)');
             g.addColorStop(1, `rgba(232,71,95,${vig})`);
             ctx.fillStyle = g;
@@ -3487,6 +3498,8 @@ export default function PartyPage() {
             // 선생님 체력
             const b = s.boss;
             const tc = teacherRef.current;
+            ctx.save();
+            ctx.translate((W - 800) / 2, 0);
             if (b && tc) {
               card(ctx, 192, 8, 416, 58, '#fffdf7', 12);
               ctx.save();
@@ -3540,7 +3553,11 @@ export default function PartyPage() {
               else if (b.stun > 0) txt(ctx, `기절! 추가 피해 ${b.stun.toFixed(1)}`, 421, 51, 12, INK, 'center', '#fff', 'title', 3);
             }
 
+            ctx.restore();
+
             // 난이도 + 시간
+            ctx.save();
+            ctx.translate(W - 800, 0);
             const d = diffRef.current;
             if (d) {
               const dc = DIFF_COLOR[d.id] || INK;
@@ -3571,6 +3588,7 @@ export default function PartyPage() {
             }
 
             drawDamage(ctx, s, 50 + (s.seal ? 70 : frozen ? 40 : 0));
+            ctx.restore();
             if (playing) drawMinimap(ctx, s, posOf);
 
             // 파티원
@@ -3680,7 +3698,8 @@ export default function PartyPage() {
                 txt(ctx, `${Math.floor(uf * 100)}%`, x + R / 2, yS + R / 2 + 7, 17, INK, 'center', '#fff', 'title', 4);
               } else txt(ctx, 'READY!', x + R / 2, yS - 14, 14, '#e09a00', 'center', INK, 'title', 4);
               x += R + gap;
-              drawSlot(ctx, x, yS + (R - S), S, 'SPACE', 'dash', '대시', myS.dash, dashCd(), '#4c9bff');
+              drawSlot(ctx, x, yS + (R - S), S, 'SPACE', 'dash', '대시', Math.max(0, dashWait(nowMs) - (Movement.DASH_MAX - 1) * Movement.DASH_CD), Movement.DASH_CD, '#4c9bff');
+              dashPips(ctx, x + S / 2, yS + (R - S) - 22, dashWait(nowMs) / Movement.DASH_CD, Movement.DASH_MAX);
               ctx.globalAlpha = 1;
             }
 

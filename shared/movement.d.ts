@@ -13,6 +13,8 @@ declare const Movement: {
   DASH_SPEED: number;
   DASH_CD: number;
   DASH_INV: number;
+  DASH_MAX: number;
+  dashCount(left: number): number;
   speedFactor(moveT: number): number;
   inputDir(input: MoveInput): { x: number; y: number } | null;
   step(m: Mover, input: MoveInput | null, dt: number, mul?: number, walls?: { x: number; y: number; w: number; h: number }[], env?: { floor: number } | null): void;

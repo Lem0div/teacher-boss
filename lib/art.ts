@@ -871,6 +871,31 @@ export function arena(w: number, h: number, tint = 0) {
 }
 
 // ---------- 캔버스 UI ----------
+// 대시 칸: used = 비어 있는 칸 수(소수점은 차는 중)
+export function dashPips(ctx: Ctx, cx: number, y: number, used: number, max: number, k = 1) {
+  const w = 15 * k;
+  const gap = 4 * k;
+  const x0 = cx - (w * max + gap * (max - 1)) / 2;
+  for (let i = 0; i < max; i++) {
+    const f = Math.max(0, Math.min(1, max - used - i));
+    const x = x0 + i * (w + gap);
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, 8 * k, 4 * k);
+    ctx.fillStyle = '#e8e0d0';
+    ctx.fill();
+    if (f > 0) {
+      ctx.beginPath();
+      ctx.roundRect(x, y, w * f, 8 * k, 4 * k);
+      ctx.fillStyle = f >= 1 ? '#4c9bff' : '#a9cdff';
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, 8 * k, 4 * k);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+  }
+}
 // 카툰 카드: 하얀 종이 + 두꺼운 잉크 테두리 + 딱 떨어지는 그림자
 export function card(ctx: Ctx, x: number, y: number, w: number, h: number, fill = '#fffdf7', r = 10, lw = 2.5) {
   ctx.beginPath();

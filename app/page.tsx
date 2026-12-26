@@ -7,7 +7,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
-import { BASIC_ICON, skillIcon, BOSS_BOX, INK, PLAYER_BOX, bossArt, drawArt, paper, playerArt, txt } from '@/lib/art';
+import { BASIC_ICON, skillIcon, BOSS_BOX, INK, PLAYER_BOX, bossArt, drawArt, paper, playerArt, txt, dashPips } from '@/lib/art';
 import { HOME_CD, createHomeFx, drawHomeSlot, homeIcon, specOf, type SkillKey } from '@/lib/homeFx';
 import Movement from '@/shared/movement';
 import { BossSprite, DoodleBg, Icon, PlayerSprite } from '@/components/Art';
@@ -30,7 +30,7 @@ const W = 800;
 const H = 600;
 // 교실 오른쪽 벽의 PVP서버 문. 걸어서 닿으면 들어간다
 const DOOR = { x: 752, y: 350, w: 84, h: 128 };
-const HOME_DASH = 1000; // 홈 대시 쿨타임(ms)
+const HOME_DASH = 1000; // 홈 대시 한 칸이 다시 차는 시간(ms)
 const cssVar = (c: string) => ({ '--c': c }) as CSSProperties;
 const LOGO_COLORS = ['#ff6b9a', '#ffd84d', '#4c9bff', '#3dbf6e', '#9b6bff', '#ff9f1c'];
 
@@ -169,7 +169,7 @@ function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs:
           <p>
             <b>WASD</b> 이동 · <b>마우스</b> 조준 (기본 공격은 자동 연사)
             <br />
-            <b>SPACE</b> 대시: 짧게 휙 튀어나가고 그 뒤로도 잠깐 무적. 쿨타임 {config ? sec(config.DASH_CD) : '2초'}
+            <b>SPACE</b> 대시: 짧게 휙 튀어나가고 그 뒤로도 잠깐 무적. <b>3번까지 모아서</b> 이어 쓸 수 있고, {config ? sec(config.DASH_CD) : '2초'}마다 한 칸씩 차
             <br />
             <b>Q / E</b> 스킬 · <b>R</b> 궁극기 (선생님을 때리면 게이지가 참)
           </p>
@@ -471,7 +471,7 @@ export default function LobbyPage() {
     socketRef.current = socket;
 
     // 내 캐릭터는 이 화면에서 바로 움직이고 위치를 서버에 알려준다 (조작이 밀리지 않게)
-    const my = { x: 0, y: 0, moveT: 0, dashLeft: 0, dashDx: 0, dashDy: 0, vy: 0, init: false, dashAt: 0, sentAt: 0, sx: 0, sy: 0 };
+    const my = { x: 0, y: 0, moveT: 0, dashLeft: 0, dashDx: 0, dashDy: 0, vy: 0, init: false, dashFull: 0, sentAt: 0, sx: 0, sy: 0 };
     const fx = createHomeFx();
     const ready: Record<SkillKey, number> = { q: 0, e: 0, r: 0 };
     const mouse = { x: W / 2, y: 200 };
@@ -544,9 +544,9 @@ export default function LobbyPage() {
     };
     const dash = () => {
       const now = Date.now();
-      if (!my.init || now < my.dashAt || !Movement.startDash(my, keys)) return;
-      my.dashAt = now + HOME_DASH;
-      sfx('dash');
+      if (!my.init || my.dashLeft > 0 || my.dashFull - now > (Movement.DASH_MAX - 1) * HOME_DASH || !Movement.startDash(my, keys)) return;
+      my.dashFull = Math.max(my.dashFull, now) + HOME_DASH;
+      sfx('dash', 1 + 0.15 * Math.round((my.dashFull - now) / HOME_DASH - 1));
       fx.burst(my.x, my.y, 10, ['#ffffff', '#e8dcc4'], 140);
     };
     const onMouse = (e: MouseEvent) => {
@@ -755,7 +755,8 @@ export default function LobbyPage() {
           ctx.globalAlpha = my.y > H - 110 && Math.abs(my.x - W / 2) < 170 ? 0.35 : 1;
           const now = Date.now();
           (['q', 'e', 'r'] as const).forEach((k, i) => drawHomeSlot(ctx, W / 2 - 138 + i * 78, H - 68, k.toUpperCase(), homeIcon(j, k), specOf(j, k).name, Math.max(0, ready[k] - now), HOME_CD[k]));
-          drawHomeSlot(ctx, W / 2 + 96, H - 68, 'SPACE', 'dash', '대시', Math.max(0, my.dashAt - now), HOME_DASH);
+          drawHomeSlot(ctx, W / 2 + 96, H - 68, 'SPACE', 'dash', '대시', Math.max(0, my.dashFull - now - (Movement.DASH_MAX - 1) * HOME_DASH), HOME_DASH);
+          dashPips(ctx, W / 2 + 96 + 22, H - 68 - 20, Math.max(0, my.dashFull - now) / HOME_DASH, Movement.DASH_MAX, 0.8);
           ctx.globalAlpha = 1;
         }
       }

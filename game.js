@@ -243,7 +243,7 @@ function resetPlayer(p, i, n) {
   p.lastShot = 0;
   p.qAt = 0;
   p.eAt = 0;
-  p.dashCdAt = 0;
+  p.dashFull = 0; // 대시 3칸이 다 차는 시각
   p.rapidUntil = 0;
   p.hasteUntil = 0;
   p.beamUntil = 0;
@@ -405,6 +405,7 @@ function setInput(party, id, input) {
 // 내 화면의 위치를 서버가 그대로 따라간다. 서버가 따로 계산하면 지연이 흔들릴 때마다 화면이 뒤로 끌려간다.
 // 대신 갈 수 있는 거리(bud)를 넘으면 그만큼만 움직여 순간 이동을 막는다.
 const AUTO_MS = 400;
+const DASH_SLACK = 150; // 지연이 흔들려 조금 일찍 도착한 대시도 받아 준다 (거절하면 화면이 뒤로 끌려감)
 function follow(o, p, x, y, pad) {
   x = clamp(x, pad, C.W - pad);
   y = clamp(y, pad, C.H - pad);
@@ -440,9 +441,10 @@ function stopShoot(party, id) {
 
 function dash(party, id, now) {
   const p = getP(party, id);
-  if (!canAct(party, p) || SHOW.is(party, 'type') || now < p.dashCdAt || p.dashLeft > 0) return false;
+  if (!canAct(party, p) || SHOW.is(party, 'type') || p.dashFull - now > (M.DASH_MAX - 1) * M.DASH_CD + DASH_SLACK) return false;
+  if (p.dashLeft > 0 && now - p.autoAt >= AUTO_MS) return false;
   if (!M.startDash(p, p.input)) return false;
-  p.dashCdAt = now + M.DASH_CD;
+  p.dashFull = Math.max(p.dashFull, now) + M.DASH_CD;
   p.bud += M.DASH_DIST + 30;
   p.dinvUntil = Math.max(p.dinvUntil, now + M.DASH_INV);
   party.events.push(['dash', p.id, Math.round(p.x), Math.round(p.y)]);
@@ -2584,7 +2586,7 @@ function snapshot(party, now) {
       dashing: p.dashLeft > 0,
       cdQ: Math.max(0, p.qAt - now),
       cdE: Math.max(0, p.eAt - now),
-      dash: Math.max(0, p.dashCdAt - now),
+      dash: Math.max(0, p.dashFull - now),
       rapid: Math.max(0, p.rapidUntil - now),
       haste: Math.max(0, p.hasteUntil - now),
       mul: moveMul(p, now),

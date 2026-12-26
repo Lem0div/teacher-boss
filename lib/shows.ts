@@ -24,7 +24,7 @@ export type Show = {
 };
 
 // 화면 크기와 맵 크기
-const W = 800;
+const W = 1060; // page.tsx 의 W 와 같은 값
 const H = 600;
 const MW = Movement.W;
 const MH = Movement.H;

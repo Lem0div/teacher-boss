@@ -1173,10 +1173,10 @@ b {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 10px 12px 14px 74px;
+  padding: 8px 12px 10px;
 }
 .battle-top {
-  width: min(100%, calc((100vh - 96px) * 4 / 3));
+  width: min(100%, calc((100vh - 78px) * 53 / 30));
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1192,8 +1192,8 @@ b {
 }
 .stage {
   position: relative;
-  width: min(100%, calc((100vh - 96px) * 4 / 3));
-  aspect-ratio: 4 / 3;
+  width: min(100%, calc((100vh - 78px) * 53 / 30));
+  aspect-ratio: 53 / 30;
   border: 3px solid var(--ink);
   border-radius: 14px;
   box-shadow: var(--sh-lg);

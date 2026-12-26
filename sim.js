@@ -372,7 +372,7 @@ function botAct(party, p, bot, now) {
   // 곧 맞을 것 같으면 대시
   const nearDanger = bulletDanger(p, bot.dir, seen, 0.2, frozen) + hazardDanger(party, p, bot.dir, 0.25, frozen) * 0.5;
   if (nearDanger > 250 && Math.random() < lv.dashSkill) {
-    if (now >= p.dashCdAt && bot.dir && !mug) G.dash(party, p.id, now);
+    if (p.dashFull - now <= 4000 && now >= (bot.dashAt || 0) && bot.dir && !mug && G.dash(party, p.id, now)) bot.dashAt = now + 500;
   }
 
   // 스킬
