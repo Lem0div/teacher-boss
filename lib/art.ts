@@ -433,7 +433,7 @@ function isCutout(img: HTMLImageElement) {
   return [0, 31, 31 * 32, 32 * 32 - 1].filter((i) => d[i * 4 + 3] < 40).length >= 3;
 }
 
-// 악몽의 산타: 창백한 얼굴, 빛나는 빨간 눈, 찢어진 웃음
+// 악몽 kk산타: 창백한 얼굴, 빛나는 빨간 눈, 찢어진 웃음
 function drawNightmare(ctx: Ctx, cx: number, cy: number, mood: number) {
   ctx.save();
   ctx.translate(cx, cy);
@@ -1062,7 +1062,7 @@ export const BASIC_ICON: Record<string, string> = {
   notes: 'postit',
   honor: 'book',
   leader: 'plane',
-  necro: 'bone',
+  necro: 'raise',
   kk: 'kk',
 };
 

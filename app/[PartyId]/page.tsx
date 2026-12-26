@@ -1280,7 +1280,7 @@ export default function PartyPage() {
       const job = jobOf(me.job);
       const basic = job && me.roll ? Roll.shot(job.basic, me.roll[1]) : job?.basic;
       const cd = (basic?.cd ?? 250) / (me.rapid > 0 ? 1.6 : 1);
-      if (now - lastShotFx >= cd) {
+      if (!basic?.off && now - lastShotFx >= cd) {
         // 서버와 같은 연사 속도가 되도록 쿨타임 단위로 누적
         lastShotFx = now - lastShotFx < cd * 2 ? lastShotFx + cd : now;
         if (job && basic) fireLocal(job, basic, ang, 0);

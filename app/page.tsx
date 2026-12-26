@@ -69,7 +69,7 @@ function JobDetail({ j, perk, onPerk }: { j: Job; perk: Perk; onPerk: (p: Perk) 
           난이도 <Pips n={j.level} max={3} color="#ffd84d" />
         </div>
         <div className="stat">
-          사거리 <b>{j.basic.range ? '중거리' : '화면 끝까지'}</b>
+          사거리 <b>{j.basic.off ? '해골이 쫓아감' : j.basic.range ? '중거리' : '화면 끝까지'}</b>
         </div>
         <p style={{ margin: '4px 0 0', fontSize: 13, lineHeight: 1.4 }}>{j.desc}</p>
         {j.q.stat === 'perk' && (
@@ -89,7 +89,7 @@ function JobDetail({ j, perk, onPerk }: { j: Job; perk: Perk; onPerk: (p: Perk) 
             <Icon name={BASIC_ICON[j.id] || 'star'} />
           </span>
           <span className="t">
-            {j.basic.name} <small>· 자동 연사</small>
+            {j.basic.name} {!j.basic.off && <small>· 자동 연사</small>}
           </span>
         </div>
         {(['q', 'e'] as const).map((k) => (

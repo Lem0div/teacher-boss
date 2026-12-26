@@ -22,6 +22,7 @@
 //              dmg: 돌면서 맞힐 때 데미지 { 0: 기본 공격, 4: Q 여러 발, 2: E 큰 공 }
 //   rally    : 파티 전원 체력 +heal, 쓰러진/부활 대기 동료 즉시 부활, 전원 invDur(ms) 무적
 //   corpse   : 지금까지 소환한 해골이 모두 달려가 터짐, 한 마리당 dmg (대왕 해골은 bigDmg)
+// basic 의 off: true 면 기본 공격이 없음 (해골만 싸움)
 // passive: { every(초), dmg } 가만히 있어도 해골이 every 초마다 하나씩 끝없이 나옴 (necro.js)
 //   roll    : 주사위. 기본 공격의 stat(dmg 데미지 / rate 연사 속도)에 0.5·1·2·3배나 3승이 계속 곱해져 쌓임 (확률은 game.js 의 ROLL, 계산은 shared/roll.js)
 //   sled    : 산타가 우리 편이 되어 보스에게 passes 번 돌진, 한 번에 dmg
@@ -124,10 +125,10 @@ module.exports = [
     hidden: 'tester',
     desc: '히든 캐릭터! 가만히 있어도 절대 안 죽는 해골 부하가 끝없이 나와서 대신 싸우고 탄도 막아준다. 50마리 모을 때마다 스킬 쿨타임이 1초씩 줄어든다!',
     passive: { every: 0.7, dmg: 0.3 },
-    basic: { name: '뼈다귀', cd: 240, dmg: 9, speed: 850, r: 5, count: 1, spread: 0 },
+    basic: { name: '자동 소환', off: true, cd: 240 },
     q: { name: '일어나라!', type: 'raise', cd: 6000, count: 8, less: 50 },
     e: { name: '대왕 해골', type: 'giant', cd: 4000, dmg: 1, less: 50 },
-    ult: { name: '전부 폭발', desc: '지금까지 소환한 해골이 전부 달려가 터진다. 많이 모을수록 엄청나게 세다', type: 'corpse', max: 260, dmg: 5, bigDmg: 25 },
+    ult: { name: '전부 폭발', desc: '지금까지 소환한 해골이 전부 달려가 터진다. 많이 모을수록 엄청나게 세다', type: 'corpse', max: 260, dmg: 15, bigDmg: 50 },
   },
   {
     id: 'kk',

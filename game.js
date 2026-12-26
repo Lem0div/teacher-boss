@@ -123,7 +123,7 @@ const publicJob = (j) => ({
   hp: j.hp,
   move: j.move,
   desc: j.desc,
-  basic: { name: j.basic.name, cd: j.basic.cd, dmg: j.basic.dmg, count: j.basic.count || 1, speed: j.basic.speed, r: j.basic.r, spread: j.basic.spread || 0, range: j.basic.range },
+  basic: { name: j.basic.name, off: j.basic.off, cd: j.basic.cd, dmg: j.basic.dmg, count: j.basic.count || 1, speed: j.basic.speed, r: j.basic.r, spread: j.basic.spread || 0, range: j.basic.range },
   q: j.q,
   e: j.e,
   ult: { name: j.ult.name, desc: j.ult.desc, type: j.ult.type, max: j.ult.max, cd: j.ult.cd },
@@ -2297,7 +2297,7 @@ function update(party, now, dt) {
 
   // 기본 공격 자동 연사
   for (const p of party.players.values()) {
-    if (p.state !== 'alive' || !p.shooting) continue;
+    if (p.state !== 'alive' || !p.shooting || p.job.basic.off) continue;
     const basic = p.job.q.type === 'roll' ? Roll.shot(p.job.basic, p.roll.rate) : p.job.basic;
     const cd = basic.cd / (now < p.rapidUntil ? p.job.q.rate || 1 : 1);
     const since = now - p.lastShot;

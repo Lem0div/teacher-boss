@@ -10,7 +10,8 @@ const CFG = {
   BIG: { r: 42, speed: 250, hitS: 0.5 },
 };
 const BOMB = 2; // 부하 종류: 시간 안에 부숴야 하는 것
-const NUMBER = 3; // 문제의 보기 (해골이 멋대로 고르면 안 됨)
+const NUMBER = 3; // 문제의 보기. 해골이 멋대로 고르지 않고 주인이 마우스로 가리킨 것만 때린다
+const NUMBER_DMG = 3;
 
 module.exports = ({ C, hitMinion, dealDamage, vulnerable }) => {
   const mine = (party, id, big) => party.allies.filter((a) => a.owner === id && !!a.big === big && !a.rush);
@@ -59,6 +60,20 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable }) => {
     const open = vulnerable(party);
     const foes = party.minions.filter((m) => !m.dead && m.kind !== NUMBER);
     const bomb = foes.find((m) => m.kind === BOMB);
+    const numbers = party.minions.filter((m) => !m.dead && m.kind === NUMBER);
+    const pick = new Map();
+    if (numbers.length)
+      for (const p of party.players.values()) {
+        let best = 0.35; // 가리킨 방향에서 이만큼(라디안) 안에 있는 숫자
+        for (const m of numbers) {
+          const d = Math.atan2(m.y - p.y, m.x - p.x) - p.shootAngle;
+          const off = Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+          if (off < best) {
+            best = off;
+            pick.set(p.id, m);
+          }
+        }
+      }
     const sum = new Map(); // 주인마다 이번 틱에 보스에게 준 피해 (숫자가 너무 많이 뜨지 않게 모아서)
     for (const a of party.allies) {
       const p = party.players.get(a.owner);
@@ -67,7 +82,8 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable }) => {
         continue;
       }
       // 목표: 부숴야 하는 것 → 가까운 부하 → 선생님. 선생님을 못 때릴 때는 주인 곁을 지킨다
-      let t = bomb;
+      let t = bomb || pick.get(p.id);
+      if (t && t.dead) t = null;
       if (!t) {
         let best = 260;
         for (const m of foes) {
@@ -91,7 +107,7 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable }) => {
       a.x += a.vx * dt;
       a.y += a.vy * dt;
       if ((t || boss) && party.bt >= a.hitAt && Math.hypot(o.x - a.x, o.y - a.y) < reach + 6) {
-        const dmg = a.rush || (a.big || p.job.passive.dmg) * a.n;
+        const dmg = a.rush || (t && t.kind === NUMBER ? NUMBER_DMG : a.big || p.job.passive.dmg) * a.n;
         a.hitAt = party.bt + (a.big ? CFG.BIG.hitS : CFG.HIT_S);
         if (t) hitMinion(party, t, dmg, p, now);
         else sum.set(p, (sum.get(p) || 0) + dmg);
