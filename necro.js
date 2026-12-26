@@ -13,7 +13,7 @@ const BOMB = 2; // 부하 종류: 시간 안에 부숴야 하는 것
 const NUMBER = 3; // 문제의 보기. 해골이 멋대로 고르지 않고 주인이 마우스로 가리킨 것만 때린다
 const NUMBER_DMG = 3;
 
-module.exports = ({ C, hitMinion, dealDamage, vulnerable }) => {
+module.exports = ({ C, hitMinion, dealDamage, vulnerable, isAuto }) => {
   const mine = (party, id, big) => party.allies.filter((a) => a.owner === id && !!a.big === big && !a.rush);
 
   // 해골 강화 배수. always 마리를 넘기면 항상 켜져 있다
@@ -58,7 +58,7 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable }) => {
       if (!s || p.state !== 'alive') continue;
       p.summonIn = (p.summonIn ?? 0) - dt;
       if (p.summonIn <= 0) {
-        p.summonIn += s.every;
+        p.summonIn += isAuto(p, p.job.e) ? s.fast : s.every;
         summon(party, p, 1);
       }
     }

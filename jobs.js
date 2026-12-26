@@ -23,7 +23,7 @@
 //   rally    : 파티 전원 체력 +heal, 쓰러진/부활 대기 동료 즉시 부활, 전원 invDur(ms) 무적
 //   corpse   : 지금까지 소환한 해골이 모두 달려가 터짐, 한 마리당 dmg (대왕 해골은 bigDmg)
 // basic 의 off: true 면 기본 공격이 없음 (해골만 싸움)
-// passive: { every(초), dmg } 가만히 있어도 해골이 every 초마다 하나씩 끝없이 나옴 (necro.js)
+// passive: { every(초), fast, dmg } 가만히 있어도 해골이 every 초마다 하나씩 끝없이 나옴. E 가 자동 소환이 되면 fast 초마다 (necro.js)
 //   roll    : 주사위. 기본 공격의 stat(dmg 데미지 / rate 연사 속도)에 0.5·1·2·3배나 3승이 계속 곱해져 쌓임 (확률은 game.js 의 ROLL, 계산은 shared/roll.js)
 //   sled    : 산타가 우리 편이 되어 보스에게 passes 번 돌진, 한 번에 dmg
 // hidden: 이 이름인 사람만 쓸 수 있는 히든 직업 (소문자로 적기. 대소문자는 상관없음)
@@ -123,8 +123,8 @@ module.exports = [
     hp: 13,
     move: 1.06,
     hidden: 'tester',
-    desc: '히든 캐릭터! 가만히 있어도 절대 안 죽는 해골 부하가 끝없이 나와서 대신 싸우고 탄도 막아준다. 많이 모을수록 쿨타임이 줄고, 대왕 해골은 200마리부터 저절로 나온다. 해골 강화는 10초 동안 데미지 10배, 1000마리부터는 항상!',
-    passive: { every: 0.35, dmg: 0.3 },
+    desc: '히든 캐릭터! 가만히 있어도 절대 안 죽는 해골 부하가 끝없이 나와서 대신 싸우고 탄도 막아준다. 많이 모을수록 쿨타임이 줄고, 200마리부터는 대왕 해골도 저절로, 자동 소환은 0.1초마다! 해골 강화는 10초 동안 데미지 10배, 1000마리부터는 항상!',
+    passive: { every: 0.35, fast: 0.1, dmg: 0.3 },
     basic: { name: '자동 소환', off: true, cd: 240 },
     q: { name: '해골 강화', type: 'empower', cd: 20000, min: 10000, less: 100, dur: 10000, mul: 10, always: 1000 },
     e: { name: '대왕 해골', type: 'giant', cd: 4000, dmg: 1, less: 50 },

@@ -3979,7 +3979,7 @@ export default function PartyPage() {
               x += S + gap;
               drawSlot(ctx, x, yS + (R - S), S, 'E', slotIcon(myJob.id, myJob.e), rollText(1) || myJob.e.name, autoOn(myS, myJob.e) ? 0 : Math.max(myS.cdE, skillReadyAt.e - nowMs), cdOf(myS, myJob.e), myJob.color);
               // 네크로맨서: 쿨타임이 0.1초 밑이면 자동 소환 중
-              ([[myJob.q, x - S - gap], [myJob.e, x]] as const).forEach(([spec, sx]) => {
+              ([[myJob.e, x - (S + gap) * 2, '0.1초!'], [myJob.q, x - S - gap, ''], [myJob.e, x, '자동 소환!']] as const).forEach(([spec, sx, label]) => {
                 const emp = spec.type === 'empower' && !!myS.emp;
                 const always = emp && (myS.pets || 0) >= (spec.always || Infinity);
                 if (!emp && !autoOn(myS, spec)) return;
@@ -3994,7 +3994,7 @@ export default function PartyPage() {
                 ctx.roundRect(sx - 4, cy - 4, S + 8, S + 8, 13);
                 ctx.stroke();
                 ctx.restore();
-                txt(ctx, emp ? (always ? '상시 10배!' : `10배 ${((myS.emp || 0) / 1000).toFixed(1)}`) : '자동 소환!', sx + S / 2, cy - 16 - Math.abs(Math.sin(t * 5)) * 3, 14, c, 'center', INK, 'title', 4);
+                txt(ctx, emp ? (always ? '상시 10배!' : `10배 ${((myS.emp || 0) / 1000).toFixed(1)}`) : label, sx + S / 2, cy - 16 - Math.abs(Math.sin(t * 5)) * 3, 14, c, 'center', INK, 'title', 4);
               });
               x += S + gap;
               const uf = myS.roll && myS.roll[1] >= Roll.MAX ? 1 : clampN(myS.ult / (myS.ultMax || 200), 0, 1);

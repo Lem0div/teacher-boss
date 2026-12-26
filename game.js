@@ -493,6 +493,8 @@ const AUTO_CD = 100; // 소환 쿨타임(ms)이 이만큼 줄면 자동 소환
 const cdOf = (p, spec) => (spec.less ? Math.max(spec.min || 10, spec.cd - Math.floor(p.pets / spec.less) * 1000) : spec.cd);
 
 // key: 'q' | 'e' | 'r'
+// 쿨타임이 다 줄어서 저절로 나오는 스킬인지
+const isAuto = (p, spec) => !!spec.less && cdOf(p, spec) <= AUTO_CD;
 function skill(party, id, key, angle, now) {
   const p = getP(party, id);
   if (!canAct(party, p) || inIntro(party) || SHOW.is(party, 'type')) return false;
@@ -2562,7 +2564,7 @@ function update(party, now, dt) {
   // 네크로맨서: 쿨타임이 AUTO_CD 까지 줄면 누르지 않아도 계속 소환한다
   if (party.status === 'playing')
     for (const p of party.players.values())
-      if (p.state === 'alive') for (const k of ['q', 'e']) if (p.job[k].less && cdOf(p, p.job[k]) <= AUTO_CD) skill(party, p.id, k, p.shootAngle, now);
+      if (p.state === 'alive') for (const k of ['q', 'e']) if (isAuto(p, p.job[k])) skill(party, p.id, k, p.shootAngle, now);
   NECRO.update(party, dt, now);
   updateSleds(party, dt, now);
   updateRollers(party, dt);
@@ -2933,7 +2935,7 @@ function snapshot(party, now) {
   };
 }
 
-const NECRO = require('./necro')({ C, hitMinion, dealDamage, vulnerable: bossVulnerable });
+const NECRO = require('./necro')({ C, hitMinion, dealDamage, vulnerable: bossVulnerable, isAuto });
 const PVP = require('./pvp')({ C, M, enlarge, teacherOf, sanitizeInput, resetToWaiting, doAction, hasHazard, follow, AUTO_MS, SHOW });
 
 module.exports = {
