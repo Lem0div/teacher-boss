@@ -880,7 +880,7 @@ function gainUlt(p, v) {
 }
 
 // kk킬러가 데미지를 골랐을 때 커지는 배수
-const dmgMul = (p, pvp) => (p && p.job.q.type === 'roll' ? Roll.dmg(p.perk, p.roll.perk, pvp) : p && p.job.build && pvp ? 0.25 : 1);
+const dmgMul = (p, pvp) => (p && p.job.q.type === 'roll' ? Roll.dmg(p.perk, p.roll.perk, pvp) : p && p.job.build ? (pvp ? 0.25 : p.job.build) : 1);
 function dealDamage(party, owner, baseDmg, x, y, now) {
   const b = party.boss;
   if (!b || b.hp <= 0 || party.status !== 'playing') return;

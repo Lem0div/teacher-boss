@@ -20,7 +20,7 @@ export type Job = {
   name: string;
   role: string;
   level: number;
-  build?: boolean; // 빌더: 블록 8개 (shared/builder.js)
+  build?: number; // 빌더: 블록 8개 (shared/builder.js)
   hidden?: string; // 이 이름인 사람만 쓸 수 있는 히든 직업
   color: string;
   hp: number;
