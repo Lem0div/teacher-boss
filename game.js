@@ -2977,7 +2977,7 @@ function snapshot(party, now) {
 const NECRO = require('./necro')({ C, hitMinion, dealDamage, vulnerable: bossVulnerable, isAuto });
 const BUILD = require('./builder')({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerable: bossVulnerable });
 const DEV = require('./devtool')({ C, exec: BUILD.exec, killCheck, surviving, shownName, clearShow: SHOW.clear, pvp: () => PVP });
-const PVP = require('./pvp')({ shownName, C, M, enlarge, teacherOf, sanitizeInput, resetToWaiting, doAction, hasHazard, follow, AUTO_MS, SHOW, DEV, canCode: (name) => JOBS.some((j) => j.build && j.hidden === nameKey(name)) });
+const PVP = require('./pvp')({ shownName, C, M, enlarge, teacherOf, sanitizeInput, resetToWaiting, doAction, hasHazard, follow, AUTO_MS, SHOW, DEV, kindOf: (name) => (JOBS.find((j) => j.hidden && j.hidden === nameKey(name)) || {}).id || '' });
 
 // 코드 창을 쓰는 사람 (PVP 에서는 보스)
 const coder = (party, id) => party && (party.players.get(id) || (party.bossP && party.bossP.id === id ? party.bossP : null));
@@ -3035,6 +3035,7 @@ module.exports = {
   code: (party, id, text, now) => !!party && DEV.code(party, coder(party, id), text, now),
   codeInfo: (party, id, now) => (party ? DEV.info(party, coder(party, id), now) : null),
   codeOpen: (party, id, on) => !!coder(party, id) && DEV.open(party, coder(party, id), on),
+  bossPower: (party, id, key) => PVP.power(party, id, key),
   bug: (party, id, now) => DEV.bug(party, getP(party, id), now),
   update,
   snapshot,

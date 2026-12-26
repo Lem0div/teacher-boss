@@ -165,7 +165,14 @@ type PartyState = {
   pvp?: PvpInfo;
 };
 // PVP서버: 한 명이 보스. 대기실에서 보스가 선생님 모습과 스킬 6개를 고른다
-type PvpInfo = { bossId: string; bossName: string; look: string; picks: string[]; cds: number[]; seq: number; ep: number; spd: number; left: number; canCode?: boolean; code?: boolean; jobs?: number; bug?: [number, number] };
+type PvpInfo = { bossId: string; bossName: string; look: string; picks: string[]; cds: number[]; seq: number; ep: number; spd: number; left: number; canKind?: Kind; kind?: Kind; pw?: [number, number, number, number, number]; code?: boolean; jobs?: number; bug?: [number, number] };
+// 히든 이름만 고를 수 있는 특수 보스와, 그때 도전자가 쓰는 막는 기술(F)
+type Kind = 'builder' | 'necro' | 'kk';
+const KINDS: Record<Kind, { name: string; color: string; skill: string; big: string; word: string; mine: string; end: string; endMine: string; endAll: string; boss: string; foe: string }> = {
+  builder: { name: '빌더', color: '#2fbf71', skill: '버그발생', big: '버그 발생!', word: 'ERROR!', mine: '코드를 못 써요', end: '버그 수정됨', endMine: '다시 코드를 쓸 수 있어요 (Y)', endAll: '코드가 다시 돌아가요', boss: 'Y 로 코드 창을 열어 코드로 싸워요.', foe: '코드로 나까지 조종하는 보스!' },
+  necro: { name: '네크로맨서', color: '#8a63d2', skill: '해골 무효화', big: '해골 무효화!', word: '소멸!', mine: '해골이 안 나와요', end: '해골이 돌아왔다', endMine: '다시 해골을 부를 수 있어요 (Q, E)', endAll: '해골이 다시 나와요', boss: '해골이 저절로 나와요. Q 해골 강화, E 대왕 해골.', foe: '해골이 끝없이 쫓아오는 보스!' },
+  kk: { name: 'kk킬러', color: '#4a4458', skill: '룰렛 부수기', big: '룰렛 부수기!', word: '와장창!', mine: '룰렛을 못 돌려요', end: '룰렛 수리 끝', endMine: '1배부터 다시 돌려요 (Q, E)', endAll: '룰렛이 다시 돌아가요', boss: '룰렛을 돌릴수록 세져요. Q 데미지, E 속도.', foe: '룰렛을 돌릴수록 세지는 보스!' },
+};
 type BossSkill = { id: string; name: string; icon: string; cd: number; desc: string; big: boolean; star: number; aim: '' | 'spot' | 'move' | 'dir'; r: number };
 // 보스 스킬 칸: 1~3번은 1성(1페이즈부터), 4~5번은 2성(2페이즈부터), 6번은 3성(3페이즈부터)
 const SLOT_STAR = [1, 1, 1, 2, 2, 3];
@@ -705,17 +712,32 @@ export default function PartyPage() {
         }
         case 'bug': {
           const mine = amBoss();
-          bigText('버그 발생!', mine ? `${n(4)}초 동안 코드를 못 써요. 도망가요!` : `${String(e[3])}의 버그! ${n(4)}초 동안 피해 3배, 지금 때려!`, '#a45bff', 2);
-          boom(n(1), n(2), 110, 'ERROR!', '#ff5d5d', 0.9);
+          const kd = KINDS[stateRef.current?.pvp?.kind || 'builder'];
+          bigText(kd.big, mine ? `${n(4)}초 동안 ${kd.mine}. 도망가요!` : `${String(e[3])}의 기술! ${n(4)}초 동안 피해 3배, 지금 때려!`, '#a45bff', 2);
+          boom(n(1), n(2), 110, kd.word, '#ff5d5d', 0.9);
           burst(n(1), n(2), 40, ['#ff5d5d', '#4dff9a', '#ffffff'], 380, 6, 0.9);
           fx.shake = Math.max(fx.shake, 18);
           sfx('phase');
           break;
         }
-        case 'bugend':
-          bigText('버그 수정됨', amBoss() ? '다시 코드를 쓸 수 있어요 (Y)' : '코드가 다시 돌아가요', '#3dbf6e', 1.4);
+        case 'bugend': {
+          const kd = KINDS[stateRef.current?.pvp?.kind || 'builder'];
+          bigText(kd.end, amBoss() ? kd.endMine : kd.endAll, '#3dbf6e', 1.4);
           sfx('ult');
           break;
+        }
+        case 'bpow':
+          boom(rboss.x, rboss.y - 70, 50, e[1] === 'q' ? '해골 강화!' : '대왕 해골!', '#b98cff', 0.7);
+          ring(rboss.x, rboss.y, 50, '#8a63d2', 0.5, 3, 7);
+          sfx('ult');
+          break;
+        case 'bspin': {
+          const up = n(2) >= 1;
+          floater(rboss.x + (e[1] === 'q' ? -50 : 50), rboss.y - 100, `${e[1] === 'q' ? '데미지' : '속도'} x${n(2)} → x${n(3)}`, up ? '#ffd84d' : '#ff8b8b', 24, 1.6);
+          if (up) ring(rboss.x, rboss.y, 50, '#ffd84d', 0.4, 2, 6);
+          sfx('pop', up ? 1.4 : 0.6);
+          break;
+        }
         case 'ctl': {
           const q = playerOf(String(e[1]));
           if (q) floater(q.x, q.y - 70, `move = "${String(e[2])}"`, '#4dff9a', 20, 1.6);
@@ -1073,13 +1095,13 @@ export default function PartyPage() {
       }
       if (s.pvp) {
         const v = s.pvp;
-        const pk = [v.bossId, v.bossName, v.look, v.picks.join(), v.code, v.canCode].join('|');
+        const pk = [v.bossId, v.bossName, v.look, v.picks.join(), v.kind, v.canKind].join('|');
         if (pk !== pvpKey) {
           pvpKey = pk;
           setPvp(v);
           const t = teachersRef.current.find((q) => q.id === v.look);
           if (t) {
-            const tc = { ...t, name: v.bossName ? `${v.bossName} (${t.subject} 선생님)` : t.name, phases: ['1페이즈', '2페이즈', '3페이즈'] };
+            const tc = { ...t, ...(v.kind ? { id: v.kind, color: KINDS[v.kind].color } : {}), name: v.bossName ? `${v.bossName} (${v.kind ? KINDS[v.kind].name : `${t.subject} 선생님`})` : t.name, phases: ['1페이즈', '2페이즈', '3페이즈'] };
             teacherRef.current = tc;
             setTeacher(tc);
           }
@@ -1310,7 +1332,7 @@ export default function PartyPage() {
       }
 
       // PVP: 코드 보스에게 버그발생
-      if (code === 'KeyF' && s?.pvp?.code && s.status === 'playing' && !amBoss() && me?.state === 'alive' && !e.ctrlKey && !e.metaKey) {
+      if (code === 'KeyF' && s?.pvp?.kind && s.status === 'playing' && !amBoss() && me?.state === 'alive' && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         if (!e.repeat) socket.emit('bug');
         return;
@@ -1328,6 +1350,11 @@ export default function PartyPage() {
           return;
         }
         if (code === 'Escape') aimSlot = -1;
+        if (s?.pvp?.pw && (code === 'KeyQ' || code === 'KeyE') && !e.ctrlKey && !e.metaKey) {
+          e.preventDefault();
+          if (!e.repeat && !introOn()) socket.emit('bossPower', code[3].toLowerCase());
+          return;
+        }
       }
 
       // 빌더: 키 8개로 코딩
@@ -2325,7 +2352,7 @@ export default function PartyPage() {
         txt(ctx, label, px, py + 32, 14, INK, 'center', '#fff', 'title', 5);
       };
       if (amBoss()) return;
-      if (s.boss) point(rboss.x, rboss.y, BOSS_HIT_R, RED, teacherRef.current?.dummy ? '허수아비' : '선생님');
+      if (s.boss) point(rboss.x, rboss.y, BOSS_HIT_R, RED, teacherRef.current?.dummy ? '허수아비' : s.pvp?.kind ? KINDS[s.pvp.kind].name : '선생님');
       if (s.boss?.proof) point(s.boss.proof[0], s.boss.proof[1], 40, '#ffb800', '증거!');
       if (s.btn) point(s.btn[0], s.btn[1], s.btn[2], '#e8475f', '부수기 버튼');
       for (const m of s.minions || []) if (m[3] === 2) point(m[0], m[1], m[2], '#ff9f1c', '부숴!');
@@ -2769,7 +2796,7 @@ export default function PartyPage() {
       ctx.fillRect(0, H - 58 * k, W, 58 * k);
       if (it < INTRO_LAND) {
         ctx.globalAlpha = k * (0.6 + 0.4 * Math.sin(it * 14));
-        txt(ctx, tc?.id === 'nightmare' ? '썰매 소리가 들린다…' : '선생님이 오신다…!', W / 2, H - 92, 26, INK, 'center', '#ffffff', 'title', 7);
+        txt(ctx, tc?.id === 'nightmare' ? '썰매 소리가 들린다…' : tc && tc.id in KINDS ? `${KINDS[tc.id as Kind].name} 등장 준비 중…!` : '선생님이 오신다…!', W / 2, H - 92, 26, INK, 'center', '#ffffff', 'title', 7);
         ctx.globalAlpha = 1;
         return;
       }
@@ -3557,6 +3584,28 @@ export default function PartyPage() {
               drawNumber(ctx, r.x, r.y, m[2], m[6], m[4] / 100, t);
               continue;
             }
+            if (m[6] === 'skel' || m[6] === 'skelking') {
+              // 네크로맨서 보스의 해골
+              const king = m[6] === 'skelking';
+              const hot = !!s.pvp?.pw?.[2];
+              ctx.save();
+              ctx.translate(r.x, r.y);
+              ctx.beginPath();
+              ctx.ellipse(0, m[2] + 4, m[2] * 0.9, m[2] * 0.3, 0, 0, Math.PI * 2);
+              ctx.fillStyle = 'rgba(43,34,51,0.18)';
+              ctx.fill();
+              const near = s.players.reduce((q, p) => (p.state === 'alive' && Math.abs(p.x - r.x) < Math.abs(q - r.x) ? p.x : q), 1e6);
+              if (near < r.x) ctx.scale(-1, 1);
+              drawArt(ctx, skeletonArt(Math.floor(t * (hot ? 18 : 11) + m[5]) % 8, king, hot), 0, 0, 20, 20, { scale: king ? 2.1 : 0.95, rot: 0.06 });
+              ctx.restore();
+              if (m[4] < 100) {
+                ctx.fillStyle = INK;
+                ctx.fillRect(r.x - m[2] - 1, r.y - m[2] - 13, m[2] * 2 + 2, 6);
+                ctx.fillStyle = '#b98cff';
+                ctx.fillRect(r.x - m[2], r.y - m[2] - 12, (m[2] * 2 * m[4]) / 100, 4);
+              }
+              continue;
+            }
             drawMinion(ctx, m[6] || (m[3] ? 'ball' : 'note'), r.x, r.y, m[2], t, m[5], m[4] / 100);
           }
 
@@ -4238,18 +4287,26 @@ export default function PartyPage() {
                 const off = v.bug?.[0] || 0;
                 drawSlot(ctx, x + 6, H - 80, S, 'Y', 'build', off ? '버그!' : v.jobs ? `${v.jobs}개 실행 중` : '코드 창', off * 1000, 8000, '#ffb800', !off && (!!v.jobs || codeRef.current));
               }
+              if (v.pw && v.kind) {
+                const off = (v.bug?.[0] || 0) * 1000;
+                const kk = v.kind === 'kk';
+                ([['Q', kk ? 'crown' : 'necro:q', kk ? `데미지 x${v.pw[3]}` : v.pw[2] ? `강화 ${v.pw[2].toFixed(1)}` : '해골 강화', v.pw[0], kk ? 2500 : 18000], ['E', kk ? 'dash' : 'necro:e', kk ? `속도 x${v.pw[4]}` : '대왕 해골', v.pw[1], kk ? 2500 : 9000]] as const).forEach(([key, icon, label, cd, max], i) => {
+                  const job = jobsRef.current.find((q) => q.id === v.kind);
+                  drawSlot(ctx, x + 4 + i * (S + 14), H - 80, S, key, job ? slotIcon(job.id, i ? job.e : job.q) : icon, off ? '막힘!' : label, off || cd * 1000, off ? 8000 : max, KINDS[v.kind!].color, !i && v.pw![2] > 0);
+                });
+              }
               ctx.globalAlpha = 1;
             }
-            // PVP 코드 보스: 버그발생 (도전자 팀이 같이 쓴다)
+            // PVP 특수 보스를 막는 기술 (도전자 팀이 같이 쓴다)
             if (s.pvp?.bug && playing) {
               const [on, wait] = s.pvp.bug;
-              if (on && on < 6) txt(ctx, `버그 발생 중! ${on.toFixed(1)}초${iAmBoss ? '' : ' · 피해 3배'}`, W / 2 - 60, 112, 22, '#ff5d5d', 'center', '#fff', 'title', 6);
+              if (on && on < 6) txt(ctx, `${KINDS[s.pvp.kind || 'builder'].skill} 중! ${on.toFixed(1)}초${iAmBoss ? '' : ' · 피해 3배'}`, W / 2 - 60, 112, 22, '#ff5d5d', 'center', '#fff', 'title', 6);
               if (!iAmBoss && myS && myS.state === 'alive') {
                 const B = 62;
                 const bx = W - 96;
                 const by = H - 226; // 미니맵 위
                 if (!on && wait <= 0) spiky(ctx, bx + B / 2, by + B / 2, B * 0.78 * (1 + Math.sin(performance.now() / 140) * 0.05), 14, '#d59bff', performance.now() / 1000, 2.5);
-                drawSlot(ctx, bx, by, B, 'F', 'skull', on ? '지금 때려!' : '버그발생', on ? 0 : wait * 1000, 28000, '#a45bff', on > 0);
+                drawSlot(ctx, bx, by, B, 'F', 'skull', on ? '지금 때려!' : KINDS[s.pvp.kind || 'builder'].skill, on ? 0 : wait * 1000, 28000, '#a45bff', on > 0);
               }
               if (myS?.ctl) txt(ctx, '보스가 내 움직임을 바꿨어요!', W / 2, H / 2 - 110, 20, '#3dbf6e', 'center', '#fff', 'title', 6);
             }
@@ -4397,7 +4454,7 @@ export default function PartyPage() {
   const isHost = myId !== '' && myId === hostId;
   const isBoss = isPvp && !!pvp && pvp.bossId === myId;
   const startNote = !isPvp ? '' : !pvp?.bossId ? '보스를 할 사람이 필요해' : players.length < 2 ? '도전자가 1명 이상 필요해' : pvp.picks.some((q) => !q) ? `보스가 스킬을 고르는 중 (${pvp.picks.filter(Boolean).length}/6)` : '';
-  const setBoss = (o: { look?: string; picks?: string[]; code?: boolean }) => socketRef.current?.emit('pvpSet', o);
+  const setBoss = (o: { look?: string; picks?: string[]; kind?: Kind }) => socketRef.current?.emit('pvpSet', o);
   const togglePick = (id: string) => {
     if (!pvp) return;
     const star = skillsRef.current.find((k) => k.id === id)?.star;
@@ -4508,22 +4565,22 @@ export default function PartyPage() {
                     })}
                   </div>
                 </div>
-                {pvp?.code && (
+                {pvp?.kind && (
                   <div className="pvp-code">
-                    <b>{'>_'} 코드 보스</b> {isBoss ? 'Y 로 코드 창을 열어요. 평소에는 단단하지만, 도전자가 버그를 내면 8초 동안 코드가 막히고 3배로 아파요.' : '코드로 싸우는 단단한 보스! F 로 버그발생을 쓰면 8초 동안 코드가 막히고 3배로 아파요. 그때 때려요.'}
+                    <b>{KINDS[pvp.kind].name} 보스</b> {isBoss ? `${KINDS[pvp.kind].boss} 평소에는 단단하지만, 도전자가 F 로 ${KINDS[pvp.kind].skill} 기술을 쓰면 8초 동안 막히고 3배로 아파요.` : `${KINDS[pvp.kind].foe} F 로 ${KINDS[pvp.kind].skill} 기술을 쓰면 8초 동안 막히고 3배로 아파요. 그때 때려요.`}
                   </div>
                 )}
                 {isBoss && pvp && (
                   <>
                     <div className="pvp-looks">
                       {teachersRef.current.filter((q) => !q.hidden && !q.dummy && !q.survive).map((q) => (
-                        <button key={q.id} className={`pvp-look${pvp.look === q.id ? ' on' : ''}`} style={cssVar(q.color)} onClick={() => setBoss({ look: q.id })}>
+                        <button key={q.id} className={`pvp-look${pvp.look === q.id && !pvp.kind ? ' on' : ''}`} style={cssVar(q.color)} onClick={() => setBoss({ look: q.id })}>
                           {q.subject}
                         </button>
                       ))}
-                      {pvp.canCode && (
-                        <button className={`pvp-look code${pvp.code ? ' on' : ''}`} style={cssVar('#3dbf6e')} onClick={() => setBoss({ code: !pvp.code })}>
-                          {'>_'} 코드 보스 {pvp.code ? '켜짐' : '꺼짐'}
+                      {pvp.canKind && (
+                        <button className={`pvp-look code${pvp.kind ? ' on' : ''}`} style={cssVar(KINDS[pvp.canKind].color)} onClick={() => setBoss({ kind: pvp.canKind })}>
+                          ★ {KINDS[pvp.canKind].name}
                         </button>
                       )}
                     </div>

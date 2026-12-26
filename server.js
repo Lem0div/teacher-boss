@@ -150,7 +150,7 @@ app.prepare().then(() => {
     });
 
     // 빌더의 코드 창. 할 수 있는 일은 devtool.js 에 적힌 것뿐이다
-    socket.on('bug', () => G.bug(partyOf(socket), socket.id, Date.now())); // PVP: 코드 보스에게 버그발생
+    socket.on('bug', () => G.bug(partyOf(socket), socket.id, Date.now())); // PVP: 특수 보스를 막는 기술
     socket.on('codeOpen', (on) => G.codeOpen(partyOf(socket), socket.id, !!on));
     socket.on('code', (text) => G.code(partyOf(socket), socket.id, text, Date.now()));
     socket.on('codeInfo', (cb) => {
@@ -161,6 +161,7 @@ app.prepare().then(() => {
 
     // PVP: 보스 하기, 보스 꾸미기(선생님 모습, 스킬 6개), 보스 조준과 스킬
     const pvpOf = () => (partyOf(socket) === pvp ? pvp : null);
+    socket.on('bossPower', (key) => pvpOf() && G.bossPower(pvp, socket.id, key));
     socket.on('pvpBoss', (on) => pvpOf() && G.PVP.claim(pvp, socket.id, !!on));
     socket.on('pvpSet', (o) => pvpOf() && G.PVP.choose(pvp, socket.id, o || {}));
     socket.on('bossAim', (x, y) => pvpOf() && G.PVP.aim(pvp, socket.id, x, y));

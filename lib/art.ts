@@ -700,6 +700,18 @@ function drawBoss(ctx: Ctx, id: string, color: string, mood: number) {
   if (id === 'nightmare') return drawNightmare(ctx, cx, cy, mood);
   if (id === 'prefect') return drawPrefect(ctx, cx, cy, mood);
   if (id === 'scare') return drawScarecrow(ctx, cx, cy);
+  if (id === 'builder' || id === 'necro' || id === 'kk') {
+    // PVP 특수 보스: 동그란 판 위에 그 캐릭터를 크게
+    circle(ctx, cx, cy, R, mood === 3 ? '#b9b6c4' : id === 'builder' ? '#16211d' : id === 'necro' ? '#d9c8f5' : '#ffd84d', 3.5);
+    circle(ctx, cx, cy, R - 6, null, 3.5, mood === 1 ? '#ffd84d' : mood === 2 ? '#ff2d55' : color);
+    ctx.save();
+    ctx.translate(cx, cy + 3);
+    ctx.scale(1.75, 1.75);
+    ctx.rotate(-Math.PI / 2);
+    drawPlayer(ctx, id, color, 0);
+    ctx.restore();
+    return;
+  }
   // 임시 동그라미: 과목 색 + 과목 이름
   circle(ctx, cx, cy, R, mood === 3 ? '#b9b6c4' : color, 3.5);
   if (mood === 1 || mood === 2) circle(ctx, cx, cy, R - 6, null, 3.5, mood === 1 ? '#ffd84d' : '#ff2d55');

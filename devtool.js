@@ -4,8 +4,8 @@ const Gun = require('./shared/gun');
 const MAX_TEXT = 3000;
 const MAX_JOBS = 5; // 동시에 도는 코드 수
 const MAX_SHOTS = 300;
-// PVP 버그발생: 도전자 팀이 같이 쓰는 기술. 코드 보스는 평소 tough 배, 버그 중에는 weak 배로 아프다
-const BUG = { first: 10, secs: 8, cd: 20, tough: 0.25, weak: 3 };
+// PVP 에서 도전자 팀이 같이 쓰는 막는 기술: 빌더는 버그발생, 네크로맨서는 해골 무효화, kk킬러는 룰렛 부수기. 특수 보스는 평소 tough 배, 버그 중에는 weak 배로 아프다
+const BUG = { first: 10, secs: 8, cd: 20, tough: { builder: 0.25, necro: 0.4, kk: 0.4 }, weak: 3 };
 const CTL = { ms: 2500, rest: 5000 }; // 코드 보스가 도전자를 조종하는 시간과 그 뒤 못 하는 시간
 
 module.exports = ({ C, exec, killCheck, surviving, shownName, clearShow, pvp }) => {
@@ -74,9 +74,9 @@ module.exports = ({ C, exec, killCheck, surviving, shownName, clearShow, pvp }) 
 
   // ---------- PVP 버그발생 ----------
   const bugged = (party) => !!party.bug && party.bug.on;
-  const wound = (party) => (!party.pvp || !party.codeBoss ? 1 : bugged(party) ? BUG.weak : BUG.tough);
+  const wound = (party) => (!party.pvp || !party.kind ? 1 : bugged(party) ? BUG.weak : BUG.tough[party.kind]);
   function bug(party, p, now) {
-    if (!party || !party.pvp || !party.codeBoss || !party.bossP || party.status !== 'playing' || !party.boss || party.boss.intro > 0) return false;
+    if (!party || !party.pvp || !party.kind || !party.bossP || party.status !== 'playing' || !party.boss || party.boss.intro > 0) return false;
     if (!p || p.state !== 'alive' || party.bug.on || party.bt < party.bug.at) return false;
     const b = party.boss;
     const boss = party.bossP;
@@ -88,7 +88,8 @@ module.exports = ({ C, exec, killCheck, surviving, shownName, clearShow, pvp }) 
     for (const q of party.players.values()) q.mod.speed = 1;
     if (party.show) clearShow(party);
     party.events.push(['bug', Math.round(b.x), Math.round(b.y), shownName(p.name), BUG.secs]);
-    say(party, boss, `BugError: ${shownName(p.name)} 이(가) 버그를 냈어요. ${BUG.secs}초 동안 코드를 못 써요`, 1);
+    pvp().broken(party);
+    if (party.kind === 'builder') say(party, boss, `BugError: ${shownName(p.name)} 이(가) 버그를 냈어요. ${BUG.secs}초 동안 코드를 못 써요`, 1);
     return true;
   }
   // [버그가 끝날 때까지, 다시 쓸 때까지] 초
@@ -378,7 +379,7 @@ module.exports = ({ C, exec, killCheck, surviving, shownName, clearShow, pvp }) 
     }
   }
 
-  const ready = (party, p) => !!p && (party.pvp ? party.codeBoss && p === party.bossP && !bugged(party) : !!p.job.build) && party.status === 'playing' && !!party.boss && !(party.boss.intro > 0);
+  const ready = (party, p) => !!p && (party.pvp ? party.kind === 'builder' && p === party.bossP && !bugged(party) : !!p.job.build) && party.status === 'playing' && !!party.boss && !(party.boss.intro > 0);
 
   function code(party, p, text, now) {
     if (!ready(party, p) || typeof text !== 'string' || text.length > MAX_TEXT) return false;
@@ -416,7 +417,7 @@ module.exports = ({ C, exec, killCheck, surviving, shownName, clearShow, pvp }) 
       party.cap = party.boss.hp; // 버그 때 입은 상처는 남는다
       party.events.push(['bugend']);
     }
-    for (const p of party.pvp ? (party.codeBoss && party.bossP ? [party.bossP] : []) : party.players.values()) {
+    for (const p of party.pvp ? (party.kind === 'builder' && party.bossP ? [party.bossP] : []) : party.players.values()) {
       if (!party.pvp && !p.job.build) continue;
       if (p.coding && !party.pvp && p.state === 'alive') p.invUntil = Math.max(p.invUntil, now + 120);
       if (!p.jobs.length) continue;

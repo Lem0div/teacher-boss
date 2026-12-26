@@ -61,7 +61,8 @@ module.exports = (G) => {
   const acts = new Map(SKILLS.filter((k) => k.a).map((k) => [k.id, G.enlarge({ name: k.name, ...k.a })]));
 
   function create(now) {
-    const party = { id: 'pvp', pvp: true, teacher: null, diff: DIFF, hostId: null, players: new Map(), createdAt: now, bossId: null, bossP: null, codeBoss: false, picks: DEFAULT.slice(), look: 'math' };
+    const party = { id: 'pvp', pvp: true, teacher: null, diff: DIFF, hostId: null, players: new Map(), createdAt: now, bossId: null, bossP: null, kind: '', // 특수 보스: 'builder' | 'necro' | 'kk'
+      picks: DEFAULT.slice(), look: 'math' };
     G.resetToWaiting(party);
     return party;
   }
@@ -70,13 +71,13 @@ module.exports = (G) => {
   // ---------- 대기실 ----------
   function claim(party, id, on) {
     if (party.status !== 'waiting' || !party.players.has(id)) return;
-    if (on && !party.bossId) [party.bossId, party.codeBoss] = [id, false];
-    if (!on && party.bossId === id) [party.bossId, party.codeBoss] = [null, false];
+    if (on && !party.bossId) [party.bossId, party.kind] = [id, G.kindOf(party.players.get(id).name)];
+    if (!on && party.bossId === id) [party.bossId, party.kind] = [null, ''];
   }
-  function choose(party, id, { look, picks, code } = {}) {
+  function choose(party, id, { look, picks, kind } = {}) {
     if (party.status !== 'waiting' || party.bossId !== id) return;
-    if (G.teacherOf(look) && !G.teacherOf(look).hidden && !G.teacherOf(look).dummy && !G.teacherOf(look).survive) party.look = look;
-    if (typeof code === 'boolean') party.codeBoss = code && G.canCode(party.players.get(id)?.name); // 개발자만
+    if (G.teacherOf(look) && !G.teacherOf(look).hidden && !G.teacherOf(look).dummy && !G.teacherOf(look).survive) [party.look, party.kind] = [look, ''];
+    if (kind && kind === G.kindOf(party.players.get(id)?.name)) party.kind = kind; // 히든 이름마다 자기 것 하나만
     if (Array.isArray(picks)) {
       // 칸마다 별 등급이 맞는 스킬만, 같은 스킬은 한 번만
       const seen = new Set();
@@ -104,6 +105,7 @@ module.exports = (G) => {
     p.wordAt = 0;
     p.teleAt = 0;
     G.DEV.reset(p);
+    p.pw = { q: 0, e: 0, next: 0, emp: 0, dmg: 1, rate: 1 };
     p.autoAt = 0;
     p.ep = (p.ep || 0) + 1;
     p.seq = 0;
@@ -119,14 +121,14 @@ module.exports = (G) => {
       party.players.set(party.bossP.id, party.bossP);
       party.bossP = null;
     }
-    if (!party.players.has(party.bossId)) [party.bossId, party.codeBoss] = [null, false];
+    if (!party.players.has(party.bossId)) [party.bossId, party.kind] = [null, ''];
     if (!party.players.has(party.hostId)) party.hostId = party.players.size ? party.players.keys().next().value : null;
     G.resetToWaiting(party);
   }
   function leave(party, id) {
     party.players.delete(id);
     if (party.bossP?.id === id) party.bossP = null;
-    if (party.bossId === id && party.status === 'waiting') [party.bossId, party.codeBoss] = [null, false];
+    if (party.bossId === id && party.status === 'waiting') [party.bossId, party.kind] = [null, ''];
     if (party.hostId === id) party.hostId = party.players.size ? party.players.keys().next().value : party.bossP?.id || null;
     if (party.status !== 'waiting' && !party.players.size) back(party);
   }
@@ -203,6 +205,7 @@ module.exports = (G) => {
     const p = party.bossP;
     const b = party.boss;
     p.cds = p.cds.map((v) => Math.max(0, v - dt));
+    if (party.kind === 'necro') bones(party);
     if (!p.want || party.bt < b.trans || party.bt < b.stun) return;
     const { i, until, at } = p.want;
     const k = skillOf(party.picks[i]);
@@ -219,6 +222,71 @@ module.exports = (G) => {
         p.aim = live;
       }
     }
+  }
+
+  // ---------- 네크로맨서 보스 / kk킬러 보스 ----------
+  // 네크로맨서: 해골이 저절로 나와 쫓아간다. Q 해골 강화, E 대왕 해골
+  const BONE = { every: 1.1, fast: 0.4, max: 12, hp: 30, speed: 125, life: 14, emp: 5, empCd: 18, empSpeed: 1.6, kingCd: 9, kingHp: 220, kingSpeed: 100, kingDmg: 3 };
+  // kk킬러: 돌릴 때마다 곱해진다. Q 데미지, E 속도(이동과 쿨타임)
+  const SPIN = { cd: 2.5, odds: [[0.2, 0.7], [0.4, 1.2], [0.25, 1.4], [0.15, 1.8]], dmg: 2.5, rate: 2.2, min: 0.6 };
+  const isBone = (m) => m.look === 'skel' || m.look === 'skelking';
+  function bone(party, king) {
+    const b = party.boss;
+    const n = party.players.size;
+    const a = Math.random() * Math.PI * 2;
+    const hp = Math.round((king ? BONE.kingHp : BONE.hp) * (1 + 0.4 * (n - 1)));
+    const base = king ? BONE.kingSpeed : BONE.speed;
+    party.minions.push({ id: ++party.hid, x: Math.max(40, Math.min(C.W - 40, b.x + Math.cos(a) * 95)), y: Math.max(40, Math.min(C.H - 40, b.y + Math.sin(a) * 95)), vx: 0, vy: 0, base, sp: base, hp, maxHp: hp, r: king ? 34 : 15, kind: 0, look: king ? 'skelking' : 'skel', until: party.bt + BONE.life, dmg: king ? BONE.kingDmg : 1 });
+  }
+  function bones(party) {
+    const w = party.bossP.pw;
+    const hot = party.bt < w.emp;
+    for (const m of party.minions) if (isBone(m)) m.sp = m.base * (hot ? BONE.empSpeed : 1);
+    if (G.DEV.bugged(party) || party.show || party.bt < party.boss.trans || party.bt < w.next) return;
+    const n = party.players.size;
+    w.next = party.bt + (hot ? BONE.fast : BONE.every) / (1 + 0.3 * (n - 1));
+    if (party.minions.filter(isBone).length < BONE.max + n * 2) bone(party);
+  }
+  // 보스의 Q, E
+  function power(party, id, key) {
+    const p = party && party.bossP;
+    const b = party && party.boss;
+    if (!p || p.id !== id || party.status !== 'playing' || !b || b.intro > 0 || G.DEV.bugged(party) || party.show || party.bt < b.trans || (key !== 'q' && key !== 'e')) return false;
+    const w = p.pw;
+    if (party.bt < w[key]) return false;
+    if (party.kind === 'necro') {
+      if (key === 'q') {
+        w.q = party.bt + BONE.empCd;
+        w.emp = party.bt + BONE.emp;
+        w.next = 0;
+      } else {
+        w.e = party.bt + BONE.kingCd;
+        bone(party, true);
+      }
+      party.events.push(['bpow', key]);
+      return true;
+    }
+    if (party.kind !== 'kk') return false;
+    w[key] = party.bt + SPIN.cd;
+    let r = Math.random();
+    const mul = (SPIN.odds.find(([q]) => (r -= q) < 0) || SPIN.odds[1])[1];
+    const stat = key === 'q' ? 'dmg' : 'rate';
+    w[stat] = Math.max(SPIN.min, Math.min(SPIN[stat], w[stat] * mul));
+    party.mod.damage = w.dmg;
+    party.mod.speed = Math.min(2, w.rate);
+    party.mod.cooldown = 1 / w.rate;
+    party.events.push(['bspin', key, mul, Math.round(w[stat] * 100) / 100]);
+    return true;
+  }
+  // 막는 기술에 맞았다: 해골이 사라지고 룰렛 배수가 처음으로 (party.mod 는 devtool 이 되돌린다)
+  function broken(party) {
+    const w = party.bossP.pw;
+    for (const m of party.minions)
+      if (isBone(m)) {
+        m.dead = true;
+        party.events.push(['mpop', Math.round(m.x), Math.round(m.y), m.look]);
+      }
+    Object.assign(w, { emp: 0, dmg: 1, rate: 1 });
   }
 
   // 코드로 부르는 스킬 (1성, 2성). 스킬마다 쿨타임이 있고 다 합쳐 CODE_GAP 초에 하나. 못 쓰면 이유를 돌려준다
@@ -253,10 +321,12 @@ module.exports = (G) => {
       bossName: who ? G.shownName(who.name) : '',
       look: party.look,
       picks: party.picks,
-      canCode: (!!who && G.canCode(who.name)) || undefined,
-      code: party.codeBoss || undefined,
-      jobs: (on && party.codeBoss && p.jobs.length) || undefined,
-      bug: on && party.codeBoss ? G.DEV.bugView(party) : undefined,
+      canKind: (who && G.kindOf(who.name)) || undefined,
+      kind: party.kind || undefined,
+      pw: on && p.pw && (party.kind === 'necro' || party.kind === 'kk') ? [p.pw.q, p.pw.e, p.pw.emp].map((v) => Math.max(0, Math.round((v - party.bt) * 10) / 10)).concat([p.pw.dmg, p.pw.rate].map((v) => Math.round(v * 100) / 100)) : undefined,
+      code: party.kind === 'builder' || undefined,
+      jobs: (on && party.kind === 'builder' && p.jobs.length) || undefined,
+      bug: on && party.kind ? G.DEV.bugView(party) : undefined,
       cds: on ? p.cds.map((v) => Math.round(v * 10) / 10) : [],
       seq: p ? p.seq || 0 : 0,
       ep: p ? p.ep || 0 : 0,
@@ -267,5 +337,5 @@ module.exports = (G) => {
   const maxHp = (n) => Math.round(P.HP * (1 + P.HP_EXTRA * (Math.max(1, n) - 1)));
   const publicSkills = SKILLS.map(({ id, name, icon, cd, desc, big, star }) => ({ id, name, icon, cd, desc, star, big: !!big, aim: AIM[id] || '', r: acts.get(id)?.r || 0 }));
 
-  return { word, WORDS, P, DIFF, SKILLS, publicSkills, create, size, claim, choose, prepare, back, leave, verdict, aim, press, move, moveTo, control, view, maxHp };
+  return { power, broken, word, WORDS, P, DIFF, SKILLS, publicSkills, create, size, claim, choose, prepare, back, leave, verdict, aim, press, move, moveTo, control, view, maxHp };
 };
