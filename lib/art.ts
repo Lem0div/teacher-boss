@@ -1292,7 +1292,7 @@ export function devTag(ctx: Ctx, x: number, y: number, size: number, t: number, 
 
 // 큰 수 짧게: 12,345 → 1만, 3억, 2조
 export const bigNum = (n: number) => {
-  for (const [v, u] of [[1e16, '경'], [1e12, '조'], [1e8, '억'], [1e5, '만']] as const) if (n >= v) return `${Math.floor(n / (u === '만' ? 1e4 : v)).toLocaleString()}${u}`;
+  for (const [v, u] of [[1e20, '해'], [1e16, '경'], [1e12, '조'], [1e8, '억'], [1e5, '만']] as const) if (n >= v) return `${Math.floor(n / (u === '만' ? 1e4 : v)).toLocaleString()}${u}`;
   return n.toLocaleString();
 };
 

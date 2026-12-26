@@ -99,6 +99,11 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rand = (a, b) => a + Math.random() * (b - a);
 const jobOf = (id) => JOBS.find((j) => j.id === id) || JOBS[0];
 const teacherOf = (id) => TEACHERS.find((t) => t.id === id);
+// 허수아비는 난이도 대신 단계 (teachers.js 의 dummy.levels)
+const levelOf = (teacher, id) => {
+  const l = teacher.dummy.levels.find((q) => q.id === id) || teacher.dummy.levels[0];
+  return { ...DIFFS[0], coop: false, id: l.id, name: l.name, tag: l.tag, desc: l.desc, dummyHp: l.hp, endless: !!l.endless };
+};
 const diffOf = (id) => DIFFS.find((d) => d.id === id) || DIFFS[0];
 
 const publicTeacher = (t) => ({
@@ -111,6 +116,7 @@ const publicTeacher = (t) => ({
   desc: t.desc,
   hidden: t.hidden,
   dummy: !!t.dummy || undefined,
+  levels: t.dummy && t.dummy.levels.map(({ id, name, tag, desc }) => ({ id, name, tag, desc })),
   survive: t.survive,
   minPhases: t.hard && t.hard.phases,
   phases: t.phases.map((p) => p.name),
@@ -239,7 +245,7 @@ function createParty(id, teacherId, diffId, now) {
   const party = {
     id,
     teacher,
-    diff: hardDiff(diffOf(diffId), teacher.hard),
+    diff: teacher.dummy ? levelOf(teacher, diffId) : hardDiff(diffOf(diffId), teacher.hard),
     status: 'waiting',
     hostId: null,
     players: new Map(),
@@ -389,7 +395,7 @@ function start(party, now) {
   party.coop = party.diff.coop && n >= 2; // 협동 기믹은 2명 이상일 때만
   if (n < party.diff.minPlayers) return { error: `${party.diff.name}은(는) ${party.diff.minPlayers}명 이상부터 시작할 수 있어` };
   resetToWaiting(party);
-  const maxHp = party.pvp ? PVP.maxHp(n) : party.teacher.dummy ? party.teacher.dummy.hp : party.teacher.survive ? party.teacher.survive * 3 : bossMaxHp(party.teacher, n, party.diff);
+  const maxHp = party.pvp ? PVP.maxHp(n) : party.teacher.dummy ? party.diff.dummyHp : party.teacher.survive ? party.teacher.survive * 3 : bossMaxHp(party.teacher, n, party.diff);
   party.status = 'playing';
   party.startedAt = now;
   party.boss = {
@@ -895,7 +901,7 @@ function dealDamage(party, owner, baseDmg, x, y, now) {
   dmg = Math.max(1, Math.round(dmg));
   if (party.teacher.dummy && !party.pvp) {
     // 허수아비: 화면에 뜬 숫자만큼 그대로 깎인다
-    b.hp = Math.max(0, b.hp - dmg);
+    if (!party.diff.endless) b.hp = Math.max(0, b.hp - dmg);
     if (owner) {
       owner.dealt += dmg;
       if (now >= owner.beamUntil && now >= owner.whirlUntil) gainUlt(owner, dmg * C.ULT_GAIN);
@@ -2899,6 +2905,7 @@ function snapshot(party, now) {
       maxHp: b.maxHp,
       phase: b.phase,
       phases: party.diff.phases,
+      endless: party.diff.endless || undefined,
       left: surviving(party) ? Math.ceil(b.left ?? party.teacher.survive) : undefined,
       proof: b.proof ? [b.proof.x, b.proof.y, b.proof.k] : undefined,
       th: thresholds(party),

@@ -463,6 +463,7 @@ export default function LobbyPage() {
   const [config, setConfig] = useState<Config | null>(null);
   const [selected, setSelected] = useState('');
   const [diff, setDiff] = useState('quiz');
+  const [level, setLevel] = useState('s1'); // 허수아비 단계
   const [job, setJob] = useState('');
   const [perk, setPerk] = useState<Perk>('dmg'); // kk킬러가 룰렛으로 키울 능력
   const pickPerk = (k: Perk) => {
@@ -835,7 +836,7 @@ export default function LobbyPage() {
     router.push(`/${partyId}`);
   };
   const createParty = () => {
-    socketRef.current?.emit('createParty', { teacherId: selected, diff }, (res: { id?: string; error?: string }) => {
+    socketRef.current?.emit('createParty', { teacherId: selected, diff: teachers.find((t) => t.id === selected)?.levels ? level : diff }, (res: { id?: string; error?: string }) => {
       if (res.error || !res.id) return alert(res.error || '파티를 못 만들었어');
       go(res.id);
     });
@@ -906,7 +907,9 @@ export default function LobbyPage() {
 
   const myJob = jobs.find((j) => j.id === job);
   const myTeacher = teachers.find((t) => t.id === selected);
-  const myDiff = diffs.find((d) => d.id === diff);
+  const choices: (Pick<Diff, 'id' | 'name' | 'tag' | 'desc'> & Partial<Diff>)[] = myTeacher?.levels || diffs;
+  const picked = myTeacher?.levels ? level : diff;
+  const myDiff = choices.find((d) => d.id === picked);
   const partyPages = Math.ceil(parties.length / PARTY_PAGE);
   const partyPage = Math.max(0, Math.min(partyPg, partyPages - 1));
 
@@ -1013,10 +1016,10 @@ export default function LobbyPage() {
                   </div>
                 </div>
               )}
-              <div className="diff-row">
-                {diffs.map((d) => (
-                  <button key={d.id} className={`diff-btn${diff === d.id ? ' on' : ''}`} style={cssVar(DIFF_COLOR[d.id] || INK)} onClick={() => pickDiff(d.id)}>
-                    {d.minPlayers > 1 && (
+              <div className="diff-row" style={{ gridTemplateColumns: `repeat(${choices.length || 3}, 1fr)` }}>
+                {choices.map((d) => (
+                  <button key={d.id} className={`diff-btn${picked === d.id ? ' on' : ''}`} style={cssVar(DIFF_COLOR[d.id] || INK)} onClick={() => (myTeacher?.levels ? setLevel(d.id) : pickDiff(d.id))}>
+                    {(d.minPlayers || 0) > 1 && (
                       <span className="tag min" style={cssVar(DIFF_COLOR[d.id] || INK)}>
                         {d.minPlayers}인+
                       </span>
@@ -1024,14 +1027,14 @@ export default function LobbyPage() {
                     <span className="tg">{d.tag}</span>
                     <span className="nm">{d.name}</span>
                     <span className="pp">
-                      {Array.from({ length: d.phases }, (_, i) => (
+                      {Array.from({ length: d.phases || 0 }, (_, i) => (
                         <i key={i} />
                       ))}
                     </span>
                   </button>
                 ))}
               </div>
-              <div className="diff-desc">{myTeacher?.survive ? `3페이즈 · ${myTeacher.survive}초씩 세 번, 모두 ${myTeacher.survive * 3}초 버티기` : myTeacher?.minPhases ? myDiff?.desc.replace(/^\d페이즈/, `${myTeacher.minPhases}페이즈`) : myTeacher?.dummy ? '난이도와 상관없이 가만히 서 있어요' : myDiff?.desc}</div>
+              <div className="diff-desc">{myTeacher?.survive ? `3페이즈 · ${myTeacher.survive}초씩 세 번, 모두 ${myTeacher.survive * 3}초 버티기` : myTeacher?.minPhases ? myDiff?.desc.replace(/^\d페이즈/, `${myTeacher.minPhases}페이즈`) : myDiff?.desc}</div>
               </>
             )}
             {tab === 'party' && (

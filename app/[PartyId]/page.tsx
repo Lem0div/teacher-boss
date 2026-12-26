@@ -111,6 +111,7 @@ type Boss = {
   maxHp: number;
   phase: number;
   phases: number;
+  endless?: boolean; // 허수아비 무한 단계
   left?: number; // 버티기: 이번 페이즈에 남은 시간(초)
   proof?: [number, number, number]; // 떨어진 흑역사 증거: x, y, 종류
   th: number[];
@@ -2337,7 +2338,7 @@ export default function PartyPage() {
       const top = Math.max(1, list[0]?.dealt ?? 1);
       card(ctx, 622, y0, 170, 28 + list.length * 27, '#fffdf7', 10, 2);
       txt(ctx, '딜량', 632, y0 + 19, 14, INK, 'left');
-      txt(ctx, `초당 ${(sum > 1 ? sum / Math.max(1, s.time) : 0).toFixed(1)}`, 782, y0 + 19, 12, 'rgba(43,34,51,0.6)', 'right');
+      txt(ctx, `초당 ${bigNum(Math.round(sum > 1 ? sum / Math.max(1, s.time) : 0))}`, 782, y0 + 19, 12, 'rgba(43,34,51,0.6)', 'right');
       list.forEach((p, i) => {
         const y = y0 + 27 + i * 27;
         ctx.beginPath();
@@ -3998,7 +3999,7 @@ export default function PartyPage() {
                 ctx.stroke();
               }
               const pct = Math.max(0, Math.ceil((b.hp / b.maxHp) * 100));
-              txt(ctx, teacherRef.current?.dummy ? `체력 ${Math.ceil(b.hp).toLocaleString()}` : b.left != null ? (b.proof ? '증거를 주워!' : `${phName} · ${b.left}초`) : `${phName} · ${pct}%`, 590 - b.phases * 16, 30, 13, pc, 'right');
+              txt(ctx, teacherRef.current?.dummy ? b.endless ? '체력 ∞' : `체력 ${Math.ceil(b.hp).toLocaleString()}` : b.left != null ? (b.proof ? '증거를 주워!' : `${phName} · ${b.left}초`) : `${phName} · ${pct}%`, 590 - b.phases * 16, 30, 13, pc, 'right');
               const gv = ghostOf('boss', b.hp, b.maxHp, dt);
               const barCol = b.shield ? '#9cc3ff' : frozen ? '#8fd3ff' : b.stun > 0 ? '#ffd84d' : RED;
               gauge(ctx, 248, 38, 346, 16, b.hp / b.maxHp, gv / b.maxHp, barCol);

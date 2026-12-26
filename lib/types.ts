@@ -10,6 +10,7 @@ export type Teacher = {
   phases: string[];
   hidden?: boolean; // 히든 이름만 고를 수 있음
   dummy?: boolean; // 때리기 연습용 허수아비
+  levels?: { id: string; name: string; tag: string; desc: string }[]; // 허수아비: 난이도 대신 고르는 단계
   survive?: number; // 무적 보스: 페이즈마다 버틸 시간(초)
   minPhases?: number; // 난이도와 상관없이 정해진 페이즈 수
 };
@@ -70,4 +71,4 @@ export type LeaderRow = {
 export const sec = (ms: number) => `${+(ms / 1000).toFixed(1)}초`;
 
 // 난이도 색
-export const DIFF_COLOR: Record<string, string> = { quiz: '#3dbf6e', mid: '#f59f2a', final: '#e8475f' };
+export const DIFF_COLOR: Record<string, string> = { quiz: '#3dbf6e', mid: '#f59f2a', final: '#e8475f', s1: '#3dbf6e', s2: '#f59f2a', s3: '#e8475f', inf: '#8a63d2' };
