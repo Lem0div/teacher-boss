@@ -183,7 +183,7 @@ export function createHomeFx() {
         const x = -80 + f * 960;
         const y = p.y - 20 + Math.sin(t * 10) * 6;
         drawArt(ctx, iconArt('sled'), x, y, 12, 12, { scale: 3.4, rot: 0.15 });
-        txt(ctx, 'ㅋㅋㅋㅋ', x, y - 54, 26, '#e8475f', 'center', '#fff', 'title', 5);
+        txt(ctx, '돌격!', x, y - 54, 26, '#e8475f', 'center', '#fff', 'title', 5);
       }
       if (a.type === 'raise' || a.type === 'corpse' || a.type === 'giant') {
         const n = a.type === 'giant' ? 6 : 8;

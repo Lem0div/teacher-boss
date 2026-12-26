@@ -473,7 +473,7 @@ export default function PartyPage() {
           break;
         }
         case 'sled':
-          boom(n(1), n(2) - 60, 80, 'ㅋㅋㅋ!', '#ffd84d', 0.5);
+          boom(n(1), n(2) - 60, 80, '쾅!', '#ffd84d', 0.5);
           burst(n(1), n(2), 24, ['#ffffff', '#ffd84d', '#e8475f'], 340, 6, 0.5);
           fx.shake = Math.max(fx.shake, 12);
           sfx('boom', 1.2, 0.8);

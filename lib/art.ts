@@ -320,7 +320,7 @@ function drawPlayer(ctx: Ctx, job: string, color: string, frame: number) {
       hand(13, 9);
       break;
     case 'kk':
-      // 검은 복면 + 이마의 ㅋ + 양손에 주사위
+      // 검은 복면 + 이마의 K + 양손에 주사위
       for (const y of [-4.6, 4.6]) ellipse(ctx, 7.5, y, 2.9, 2.2, y > 0 ? 0.5 : -0.5, '#ff4d6a', 1.4, '#ffffff');
       ctx.save();
       ctx.translate(-3.5, 0);
@@ -812,7 +812,7 @@ function drawIcon(ctx: Ctx, name: string) {
   }
 }
 
-// 글자 ㅋ (kk킬러의 기본 공격). 잉크 테두리 위에 색 획
+// 알파벳 K (kk킬러의 기본 공격). 잉크 테두리 위에 색 획
 export function kkMark(ctx: Ctx, x: number, y: number, k: number, color: string) {
   ctx.save();
   ctx.translate(x, y);
@@ -820,11 +820,12 @@ export function kkMark(ctx: Ctx, x: number, y: number, k: number, color: string)
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.beginPath();
-  ctx.moveTo(-4, -4);
-  ctx.lineTo(4, -4);
-  ctx.quadraticCurveTo(4, 2, 1.5, 5);
-  ctx.moveTo(-4, 0.4);
-  ctx.lineTo(3.4, 0.4);
+  ctx.moveTo(-3, -5);
+  ctx.lineTo(-3, 5);
+  ctx.moveTo(3.6, -5);
+  ctx.lineTo(-3, 0.8);
+  ctx.moveTo(-0.6, -1.2);
+  ctx.lineTo(3.8, 5);
   ctx.strokeStyle = INK;
   ctx.lineWidth = 4.4;
   ctx.stroke();

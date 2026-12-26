@@ -576,7 +576,7 @@ const alivePlayers = (party) => [...party.players.values()].filter((p) => p.stat
 const inGame = (party) => [...party.players.values()].filter((p) => p.state !== 'out');
 
 // ---------- kk킬러 ----------
-// 0.5배 / 1배 / 2배 / 3배 / 3승. r: 그때 날아가는 ㅋ 의 크기
+// 0.5배 / 1배 / 2배 / 3배 / 3승. r: 그때 날아가는 K 의 크기
 const ROLL = [
   { p: 0.3, mul: 0.5, r: 0.75 },
   { p: 0.3, mul: 1, r: 1 },
