@@ -40,7 +40,7 @@ type PPlayer = {
   id: string;
   name: string;
   dev?: boolean; // 히든 이름이면 "개발자" 이름표
-  bd?: [string, number[], number[]]; // 빌더: 쌓은 블록, 블록과 조합의 남은 쿨타임(ms)
+  bd?: [string, number[], number[], number, number]; // 빌더: 친 코드, 코드와 조합의 남은 쿨타임(ms), 버전, 도는 반복문 수
   color: string;
   job: string;
   x: number;
@@ -189,6 +189,11 @@ const cdOf = (p: { pets?: number }, k?: { cd: number; less?: number; min?: numbe
 // 소환 쿨타임이 0.1초까지 줄면 자동 소환 (game.js 의 AUTO_CD)
 const autoOn = (p: { pets?: number }, k?: { cd: number; less?: number }) => !!k?.less && cdOf(p, k) <= 100;
 const mulText = (m: number) => (m >= Roll.MAX ? 'MAX' : 'x' + (m >= 1e5 ? bigNum(m) : m < 10 ? Math.round(m * 10) / 10 : Math.round(m).toLocaleString()));
+// 빌더의 버전 배수. 끝없이 커지다가 ∞
+const verText = (ver: number) => {
+  const v = Builder.power(ver);
+  return v >= Builder.INF ? '∞' : v < 100 ? v.toFixed(1) : bigNum(Math.round(v));
+};
 const dmgText = (m: number, pvp: boolean) => {
   const v = Roll.dmg('dmg', m, pvp);
   return v < 10 ? Math.round(v * 10) / 10 : Math.round(v).toLocaleString();
@@ -662,15 +667,15 @@ export default function PartyPage() {
           if (e[3] === 'met') {
             fx.lasers.push({ x: x + 150, y: y - 420, ang: Math.atan2(420, -150), len: 446, color: Builder.BLOCKS[Math.floor(Math.random() * 8)].color, life: 0.2, w: 16 });
             burst(x, y, 10, ['#ffd84d', '#a45bff', '#ffffff'], 260, 6, 0.4);
-            boom(x, y, 34, '', '#ffd84d', 0.25);
+            boom(x, y, 40, ['0', '1', 'NaN', 'null', '404', '}'][Math.floor(Math.random() * 6)], '#a8ffcf', 0.3);
             fx.shake = Math.max(fx.shake, 3);
           } else if (e[3] === 'bolt') {
             fx.lasers.push({ x: x + 30, y: y - 700, ang: Math.atan2(700, -30), len: 700, color: '#ffc61a', life: 0.22, w: 26 });
-            boom(x, y, 46, '찌릿', '#fff3a0', 0.3);
+            boom(x, y, 46, 'run!', '#fff3a0', 0.3);
             fx.shake = Math.max(fx.shake, 5);
             sfx('laser', 1.3, 0.35);
           } else if (e[3] === 'nuke') {
-            boom(x, y, 330, '콰아앙!', '#ff9f1c', 0.9);
+            boom(x, y, 330, '삭제됨!', '#ff9f1c', 0.9);
             ring(x, y, 80, '#ff5d4a', 0.9, 9, 14);
             burst(x, y, 90, Builder.BLOCKS.map((k) => k.color), 620, 9, 1.1);
             fx.flash = 1;
@@ -682,20 +687,27 @@ export default function PartyPage() {
             burst(x, y, 30, ['#3dbf6e', '#2b2233'], 260, 6, 0.8);
             sfx('good');
           } else {
-            floater(x, y - 60, '3… 2… 1…', '#ff5d4a', 34, 1.4);
+            floater(x, y - 60, 'rm -rf 선생님…', '#ff5d4a', 30, 1.4);
             ring(x, y, 170, '#ff5d4a', 1.4, -0.7, 8);
           }
           break;
         }
         case 'cb': {
           const c = Builder.COMBOS[n(4)];
+          if (n(5)) {
+            // while(true) 로 저절로 나간 것은 작게
+            ring(n(2), n(3), 24, '#4dff9a', 0.4, 1, 4);
+            floater(n(2) + (Math.random() < 0.5 ? -1 : 1) * (75 + Math.random() * 30), n(3) - 20, `↻ ${c.name}`, '#4dff9a', 17, 0.8);
+            break;
+          }
           const cols = [...c.seq].map((k) => Builder.BLOCKS.find((b) => b.key === k)?.color || '#ffd84d');
           cols.forEach((col, i) => ring(n(2), n(3), 26 + i * 12, col, 0.55 + i * 0.05, 1.6, 6));
           burst(n(2), n(3), 26, [...cols, '#ffffff'], 330, 7, 0.7);
-          floater(n(2), n(3) - 58, `${c.name}${c.id === 'final' ? '' : '!'}`, cols[0], c.id === 'final' ? 46 : 32, 1.2);
+          floater(n(2), n(3) - 58, c.name, cols[0], c.id === 'final' ? 46 : 32, 1.2);
+          floater(n(2), n(3) - 88, `빌드 성공! v${n(6)}`, '#4dff9a', 19, 1.1);
           if (c.id === 'final') {
             const p = playerOf(String(e[1]));
-            fx.banners = [{ title: c.name, sub: p?.name || '', job: 'builder', color: '#ffb020', life: BANNER_LIFE }];
+            fx.banners = [{ title: c.name, sub: p?.name || '', job: 'builder', color: '#2fbf71', life: BANNER_LIFE }];
             sfx('ult');
           } else sfx(String(e[1]) === socket.id ? 'good' : 'pop');
           fx.shake = Math.max(fx.shake, 6);
@@ -2902,9 +2914,9 @@ export default function PartyPage() {
       ctx.fill();
       ctx.restore();
       if (id === 'builder' && kind !== 3) {
-        ctx.rotate(t * (kind === 2 ? 7 : 10) + (kind === 5 ? 0 : x * 0.01));
-        const col = kind === 2 ? '#ff5d4a' : kind === 5 ? '#4c9bff' : kind === 4 ? '#a45bff' : Builder.BLOCKS[Math.abs(Math.round(vx * 0.031 + vy * 0.017)) % 8].color;
-        toyBlock(ctx, 0, 0, kind === 2 ? r * 2.1 : Math.max(13, r * 2), col, 1.8);
+        ctx.rotate(Math.sin(t * 12 + x * 0.02) * 0.25);
+        const word = kind === 2 ? 'print' : kind === 4 ? '[ ]' : kind === 5 ? 'i++' : Math.round(vx * 3 + vy) % 2 ? '1' : '0';
+        txt(ctx, word, 0, kind === 2 ? 9 : 6, kind === 2 ? 27 : kind === 0 ? 18 : 16, kind === 2 ? '#ff5d4a' : kind === 4 ? '#c69cff' : '#4dff9a', 'center', INK, 'title', 5);
         ctx.restore();
         return;
       }
@@ -3098,11 +3110,24 @@ export default function PartyPage() {
         ctx.restore();
         txt(ctx, '다음!', x + S / 2, yS - 15 - Math.abs(Math.sin(t * 6)) * 4, 13, b.color, 'center', INK, 'title', 4);
       });
-      if (!seq) return;
-      const w = 25;
-      const bx = W / 2 - ((seq.length - 1) * w) / 2;
-      card(ctx, bx - 20, yS - 63, (seq.length - 1) * w + 40, 32, 'rgba(255,253,247,0.92)', 10, 2);
-      [...seq].forEach((k, i) => drawArt(ctx, iconArt(`blk:${k}`), bx + i * w, yS - 47, 12, 12, { scale: 0.95 }));
+      // 터미널: 지금 친 코드
+      const words = [...seq].map((k) => Builder.BLOCKS.find((b) => b.key === k)!);
+      ctx.font = font(14, 'title');
+      const line = words.map((b) => `${b.name}(); `);
+      const loop = me.bd![4] ? `↻${me.bd![4]}  ` : '';
+      const tw = ctx.measureText(`${loop}> ${line.join('')}_`).width;
+      const w = Math.max(190, tw + 26);
+      card(ctx, W / 2 - w / 2, yS - 66, w, 28, '#16211d', 8, 2.5);
+      let bx = W / 2 - w / 2 + 12;
+      const put = (str: string, c: string) => {
+        txt(ctx, str, bx, yS - 47, 14, c, 'left', '', 'title');
+        ctx.font = font(14, 'title');
+        bx += ctx.measureText(str).width;
+      };
+      if (loop) put(loop, '#ffd84d');
+      put('> ', '#4dff9a');
+      line.forEach((str, i) => put(str, words[i].color));
+      if (t % 1 < 0.55) put('_', '#4dff9a');
     };
     const drawRecipes = (ctx: Ctx, me: PPlayer, y0: number) => {
       const [seq, , cds] = me.bd!;
@@ -3113,7 +3138,7 @@ export default function PartyPage() {
       ctx.globalAlpha *= 0.93;
       card(ctx, x, y0, w, 22 + h * Builder.COMBOS.length, '#fffdf7', 10, 2);
       ctx.restore();
-      txt(ctx, '조합표', x + 10, y0 + 16, 13, INK, 'left');
+      txt(ctx, '명령어 목록', x + 10, y0 + 16, 13, INK, 'left');
       Builder.COMBOS.forEach((c, i) => {
         const y = y0 + 21 + i * h;
         const wait = cds[i];
@@ -3661,6 +3686,7 @@ export default function PartyPage() {
                   ctx.globalAlpha = 1;
                 }
               });
+            if (p.bd && !s.pvp) txt(ctx, `v${p.bd[3]}  x${verText(p.bd[3])}`, pos.x, pos.y - 63, 16, '#4dff9a', 'center', INK, 'title', 4);
             if (p.dev) devTag(ctx, pos.x, pos.y - 44, 13, t);
             else txt(ctx, p.name, pos.x, pos.y - 42, 13, isMe ? RED : INK, 'center', '#fff', 'title', 4);
           }
@@ -4139,7 +4165,7 @@ export default function PartyPage() {
               let x = W / 2 - total / 2;
               const yS = H - 84;
               const rollText = (i: number) => (myS.roll ? rollView(shownRoll(myS.id, myS.roll), i, !!s.pvp) : '');
-              drawSlot(ctx, x, yS + (R - S), S, '자동', BASIC_ICON[myJob.id] || 'star', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myS.pets ? `${myS.bd ? '로봇' : '해골'} ${myS.pets.toLocaleString()}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
+              drawSlot(ctx, x, yS + (R - S), S, '자동', BASIC_ICON[myJob.id] || 'star', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myS.bd ? `v${myS.bd[3]}` : myS.pets ? `해골 ${myS.pets.toLocaleString()}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
               x += S + gap;
               if (myS.bd) {
                 drawBuilder(ctx, myS, myJob, x, yS + (R - S), S, gap, nowMs, t);

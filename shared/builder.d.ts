@@ -2,6 +2,9 @@ export type Block = { key: string; name: string; icon: string; color: string; ty
 declare const Builder: {
   BLOCKS: Block[];
   COMBOS: { id: string; seq: string; name: string; cd: number }[];
+  GROW: number;
+  INF: number;
+  power(ver: number): number;
   KEEP: number;
   GAP: number;
   FORGET: number;

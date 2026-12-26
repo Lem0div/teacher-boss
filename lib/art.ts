@@ -335,19 +335,27 @@ function drawPlayer(ctx: Ctx, job: string, color: string, frame: number) {
       }
       break;
     case 'builder':
-      // 노란 안전모 + 장난감 블록 + 망치
-      circle(ctx, -3.5, 0, 10.5, '#ffd84d', 2.2);
-      ellipse(ctx, 5.5, 0, 3, 8.5, 0, '#ffb020', 1.8);
-      rrect(ctx, -12.5, -2.2, 16, 4.4, 2, '#fff3b0', 1.6);
-      rrect(ctx, 3, 11.2, 15, 3.4, 1.5, '#a5673f', 1.8);
-      rrect(ctx, 15, 7.4, 6.5, 11, 1.8, '#c3c8d4', 2);
-      ctx.save();
-      ctx.translate(14, -12);
-      ctx.rotate(Math.PI / 2);
-      toyBlock(ctx, 0, 0, 10, '#ff5d4a', 1.7);
-      ctx.restore();
-      hand(6, 13);
-      hand(8, -11);
+      // 후드티 + 헤드폰 + 노트북
+      circle(ctx, -3.5, 0, 10, '#2b3a44', 2.2);
+      ctx.beginPath();
+      ctx.arc(-3.5, 0, 10.5, Math.PI / 2, -Math.PI / 2);
+      path(ctx, null, 5.5);
+      ctx.beginPath();
+      ctx.arc(-3.5, 0, 10.5, Math.PI / 2, -Math.PI / 2);
+      path(ctx, null, 2.4, '#2fbf71');
+      for (const k of [-1, 1]) rrect(ctx, -7.5, k * 11.5 - 2.6, 9, 5.2, 2.4, '#2fbf71', 1.8);
+      // 등의 < > (머리 쪽이 위로 보이게 옆으로 눕혀서)
+      ctx.beginPath();
+      for (const k of [-1, 1]) {
+        ctx.moveTo(-0.5, k * 2.4);
+        ctx.lineTo(-3.5, k * 5.8);
+        ctx.lineTo(-6.5, k * 2.4);
+      }
+      path(ctx, null, 2, '#4dff9a');
+      rrect(ctx, 9.5, -9, 8, 18, 1.8, '#c3c8d4', 1.9);
+      rrect(ctx, 17.5, -9, 4, 18, 1.4, '#4dff9a', 1.9);
+      hand(10, 6);
+      hand(10, -6);
       break;
     case 'necro':
       // 보라색 두건 + 해골 지팡이
@@ -719,61 +727,23 @@ export function toyBlock(ctx: Ctx, x: number, y: number, s: number, color: strin
   ctx.fillStyle = 'rgba(255,255,255,0.35)';
   ctx.fillRect(x - s * 0.4, y - s * 0.27, s * 0.8, s * 0.1);
 }
-const BLOCK_SIGN: Record<string, string> = { e: 'laser', z: 'guard', x: 'heart', c: 'dash' };
 function drawIcon(ctx: Ctx, name: string) {
   const Y = '#ffd84d';
   if (name.startsWith('blk:')) {
+    // 빌더의 코드 키캡
     const b = Builder.BLOCKS.find((k) => k.key === name[4]);
-    toyBlock(ctx, 12, 12.5, 21, b?.color || Y, 1.8);
-    ctx.save();
-    ctx.translate(12, 14);
-    ctx.scale(0.55, 0.55);
-    ctx.translate(-12, -12);
-    if (name[4] === 'q') {
-      ctx.beginPath();
-      ctx.moveTo(12, 0);
-      ctx.quadraticCurveTo(22, 10, 19, 17);
-      ctx.quadraticCurveTo(12, 28, 5, 17);
-      ctx.quadraticCurveTo(3, 11, 8, 8);
-      ctx.quadraticCurveTo(11, 6, 12, 0);
-      ctx.closePath();
-      path(ctx, '#ffd84d', 2.6);
-    } else if (name[4] === 'r') {
-      for (const [w, c] of [[6, INK], [2.8, '#ffffff']] as const) {
-        ctx.beginPath();
-        for (let i = 0; i < 6; i++) {
-          const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
-          const p = (d: number, o: number) => [12 + Math.cos(a + o) * d, 12 + Math.sin(a + o) * d] as const;
-          ctx.moveTo(12, 12);
-          ctx.lineTo(...p(12, 0));
-          ctx.moveTo(...p(11, 0.4));
-          ctx.lineTo(...p(7, 0));
-          ctx.lineTo(...p(11, -0.4));
-        }
-        path(ctx, null, w, c);
-      }
-    } else if (name[4] === 't') {
-      ctx.beginPath();
-      ctx.moveTo(12, 0);
-      ctx.quadraticCurveTo(19, 7, 17, 18);
-      ctx.lineTo(22, 23);
-      ctx.lineTo(2, 23);
-      ctx.lineTo(7, 18);
-      ctx.quadraticCurveTo(5, 7, 12, 0);
-      ctx.closePath();
-      path(ctx, '#ffffff', 2.6);
-      circle(ctx, 12, 11, 2.8, '#56c2f5', 2);
-    } else if (name[4] === 'v') {
-      star(ctx, 12, 12, 12);
-      path(ctx, Y, 2.6);
-    } else drawIcon(ctx, BLOCK_SIGN[name[4]] || 'heart');
-    ctx.restore();
+    rrect(ctx, 1.5, 3, 21, 19.5, 4, shade(b?.color || Y, -0.25), 1.8);
+    rrect(ctx, 3.5, 2, 17, 15.5, 3, b?.color || Y, 1.4);
+    const sign = { q: '>_', e: '▶', r: '✕', t: '≡', z: '{ }', x: '+', c: '»', v: '[ ]' }[name[4]] || '';
+    txt(ctx, sign, 12, sign.length > 2 ? 13.6 : 14.4, sign.length > 2 ? 9.5 : sign.length > 1 ? 11 : 14, '#ffffff', 'center', INK, 'title', 2.6);
     return;
   }
   if (name === 'build') {
-    toyBlock(ctx, 6.5, 17.5, 10.5, '#4c9bff', 1.7);
-    toyBlock(ctx, 17.5, 17.5, 10.5, '#ff5d4a', 1.7);
-    toyBlock(ctx, 12, 8, 10.5, Y, 1.7);
+    // 초록 글씨가 뜬 노트북
+    rrect(ctx, 3, 3, 18, 13, 2, '#1e2a26', 2);
+    ctx.fillStyle = '#4dff9a';
+    for (const [x, y, w] of [[5.5, 5.5, 4], [7.5, 8.3, 8], [7.5, 11.1, 5.5]]) ctx.fillRect(x, y, w, 1.5);
+    rrect(ctx, 0.8, 16, 22.4, 4.5, 2, '#c3c8d4', 2);
     return;
   }
   switch (name) {

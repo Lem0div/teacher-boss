@@ -1,5 +1,9 @@
-// 히든 직업 빌더: 블록 8개를 순서대로 눌러 조합 스킬을 만든다. 블록과 조합 목록은 shared/builder.js
+// 히든 직업 빌더: 코드 8개를 순서대로 눌러 조합 스킬을 만든다. 코드과 조합 목록은 shared/builder.js
 const { BLOCKS, COMBOS, KEEP, GAP, FORGET, match } = require('./shared/builder');
+const LOOP_MS = 3000; // while(true) 반복 간격
+const LOOPS = 6; // 동시에 도는 반복 수. 넘으면 간격이 짧아진다
+// 반복할 수 있는 것 (시간 정지나 기절을 끝없이 반복하면 싸움이 안 끝난다)
+const ATTACK = ['dragon', 'storm', 'rocket', 'meteor', 'nuke', 'santa', 'robot'];
 const NUMBER = 3; // 문제의 보기는 건드리지 않는다
 
 module.exports = ({ C, M, SHOT, jobIndex, useSkill, useUlt, hitMinion, dealDamage, vulnerable, callSled, NECRO }) => {
@@ -10,6 +14,11 @@ module.exports = ({ C, M, SHOT, jobIndex, useSkill, useUlt, hitMinion, dealDamag
     p.comboAt = {};
     p.todo = []; // 조금 뒤에 일어날 일 { at, f }
     p.lastCombo = null;
+    p.lastAtk = 'storm';
+    p.ver = 0; // 버전: 조합을 성공할 때마다 +1, 데미지 1.15배씩
+    p.copies = 0; // Ctrl+V 를 쓴 횟수. 쓸 때마다 한 번씩 더 복사된다
+    p.loops = []; // while(true) 로 저절로 반복되는 조합 { id, at }
+    p.loopMs = LOOP_MS;
   };
   const later = (p, at, f) => p.todo.push({ at, f });
   const clearBullets = (party) => (party.bullets = []);
@@ -87,7 +96,9 @@ module.exports = ({ C, M, SHOT, jobIndex, useSkill, useUlt, hitMinion, dealDamag
     copy: (party, p, now) => {
       const id = p.lastCombo;
       if (!id) return;
-      for (const d of [150, 700]) later(p, now + d, (pt, t) => FX[id](pt, p, t, p.shootAngle));
+      p.copies++;
+      p.ver += p.copies - 1;
+      for (let i = 0; i < Math.min(8, p.copies + 1); i++) later(p, now + 150 + i * 350, (pt, t) => FX[id](pt, p, t, p.shootAngle));
     },
     bug: (party, p, now) => {
       const b = party.boss;
@@ -102,7 +113,15 @@ module.exports = ({ C, M, SHOT, jobIndex, useSkill, useUlt, hitMinion, dealDamag
       p.dashFull = 0;
       p.hp = Math.min(p.maxHp, p.hp + 2);
     },
+    loop: (party, p, now) => {
+      if (p.loops.length < LOOPS) p.loops.push({ id: p.lastAtk, at: now + 500 });
+      else p.loopMs = Math.max(500, p.loopMs * 0.8);
+    },
+    major: (party, p) => {
+      p.ver += 9; // 성공 +1 까지 합쳐 10
+    },
     final: (party, p, now) => {
+      p.ver += 19;
       clearBullets(party);
       protect(party, p, now + 5000);
       party.wave = { x: p.x, y: p.y, r: 0, owner: p.id, dur: 3000 };
@@ -134,13 +153,23 @@ module.exports = ({ C, M, SHOT, jobIndex, useSkill, useUlt, hitMinion, dealDamag
     }
     p.comboAt[c.id] = now + c.cd;
     FX[c.id](party, p, now, angle);
-    if (!['copy', 'fresh', 'final'].includes(c.id)) p.lastCombo = c.id;
-    party.events.push(['cb', p.id, Math.round(p.x), Math.round(p.y), i]);
+    if (!['copy', 'fresh', 'final', 'loop', 'major'].includes(c.id)) p.lastCombo = c.id;
+    if (ATTACK.includes(c.id)) p.lastAtk = c.id;
+    p.ver++;
+    party.events.push(['cb', p.id, Math.round(p.x), Math.round(p.y), i, 0, p.ver]);
     return true;
   }
 
   function update(party, now) {
     for (const p of party.players.values()) {
+      if (p.state === 'alive' && party.boss && vulnerable(party))
+        for (const l of p.loops.slice(0, party.pvp ? 1 : LOOPS)) {
+          if (now < l.at) continue;
+          l.at = now + p.loopMs;
+          FX[l.id](party, p, now, p.shootAngle);
+          p.ver++;
+          party.events.push(['cb', p.id, Math.round(p.x), Math.round(p.y), COMBOS.findIndex((c) => c.id === l.id), 1, p.ver]);
+        }
       if (!p.todo.length) continue;
       const due = p.todo.filter((q) => now >= q.at);
       if (!due.length) continue;
@@ -149,7 +178,7 @@ module.exports = ({ C, M, SHOT, jobIndex, useSkill, useUlt, hitMinion, dealDamag
     }
   }
 
-  // 화면에 보낼 것: 쌓은 블록, 블록과 조합의 남은 쿨타임(ms)
-  const view = (p, now) => [now - p.pressAt > FORGET ? '' : p.seq8, BLOCKS.map((k) => Math.max(0, (p.blockAt[k.key] || 0) - now)), COMBOS.map((c) => Math.max(0, (p.comboAt[c.id] || 0) - now))];
+  // 화면에 보낼 것: 쌓은 코드, 코드과 조합의 남은 쿨타임(ms)
+  const view = (p, now) => [now - p.pressAt > FORGET ? '' : p.seq8, BLOCKS.map((k) => Math.max(0, (p.blockAt[k.key] || 0) - now)), COMBOS.map((c) => Math.max(0, (p.comboAt[c.id] || 0) - now)), p.ver, p.loops.length];
   return { reset, press, update, view };
 };
