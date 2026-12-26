@@ -1,5 +1,5 @@
 // 히든 직업 빌더: 친 코드를 진짜로 실행한다. 문법과 해석기는 shared/builder.js, 여기는 명령어의 효과
-const { depth, GAP, type, parse, steps } = require('./shared/builder');
+const { INF, depth, GAP, type, parse, steps } = require('./shared/builder');
 const STEP_MS = 60; // 명령 하나와 다음 명령 사이
 const RUN_MS = 250; // 실행과 다음 실행 사이
 const UNIT = { fire: 2, laser: 2.5, bomb: 3 }; // 숫자 1 의 데미지 (여기에 직업 배수 build 가 곱해진다)
@@ -41,6 +41,8 @@ module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerab
     if (id === 'let' || id === 'print') return party.events.push(['cx', p.id, id, value]);
     const v = Math.floor(party.pvp ? Math.min(PVP.value, value) : value);
     if (v < 1) return say(party, p, `${id}(${v})? 1보다 커야 해요`, true);
+    // ∞ 로 때리면 보스의 보호(1초 제한, 버티기, 페이즈 전환 무적)를 끈다. PVP 는 위에서 숫자가 막힌다
+    if (v >= INF && UNIT[id]) party.mod.guard = false;
     if (id === 'heal' || id === 'shield') {
       const left = (p.wordAt[id] || 0) - now;
       if (left > 0) return say(party, p, `${id} ${Math.ceil(left / 1000)}초 뒤에`, true);
