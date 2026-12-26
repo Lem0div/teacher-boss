@@ -24,7 +24,7 @@ export type Job = {
   basic: Skill;
   q: Skill;
   e: Skill;
-  ult: { name: string; desc: string; type: string; max: number; radius?: number };
+  ult: { name: string; desc: string; type: string; max: number; radius?: number; cd?: number };
 };
 export type Diff = {
   id: string;

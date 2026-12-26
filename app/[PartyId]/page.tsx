@@ -8,6 +8,7 @@ import { useParams, useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
 import Movement from '@/shared/movement';
+import Roll from '@/shared/roll';
 import { BULLET_COLORS, dashPips, bone, kkMark, skeletonArt, ball, slotIcon, ROLL_VIEW,
   BASIC_ICON,
   BOSS_BOX,
@@ -60,10 +61,11 @@ type PPlayer = {
   whirl: number;
   buff: number;
   pets?: number; // 네크로맨서가 지금까지 모은 해골 수
-  roll?: [number, number, number, number]; // kk킬러 주사위: 데미지 번호, 남은 ms, 속도 번호, 남은 ms
+  roll?: [number, number]; // kk킬러: 쌓인 데미지 배수, 속도 배수
   aim: number;
   ult: number;
   ultMax: number;
+  cdR?: number; // 쿨타임형 궁극기: 남은 ms
   respawn: number;
   rev: number;
   dealt: number;
@@ -174,6 +176,8 @@ type Boom = { x: number; y: number; r: number; word: string; color: string; life
 type Laser = { x: number; y: number; ang: number; len: number; color: string; life: number; w: number };
 // 서버를 기다리지 않고 내 화면에서 바로 날아가는 내 총알 (피해 계산은 서버가 함)
 type MyShot = { x: number; y: number; vx: number; vy: number; r: number; kind: number; ji: number; left?: number; ball?: boolean; hit?: Set<number> };
+// 쌓인 배수: x0.5, x6, x1,296, x9.9만
+const mulText = (m: number) => 'x' + (m >= 10000 ? `${Math.floor(m / 1000) / 10}만` : (m < 10 ? Math.round(m * 10) / 10 : Math.round(m)).toLocaleString());
 const SANTA_FILES = ['boss_english_sled_kkkk', 'boss_english_sled', 'boss_english_sled_kkkk_left', 'proj_card_B', 'proj_card_C', 'proj_card_D', 'proj_card_E', 'proj_card_0', 'proj_minus100'];
 type Banner = { title: string; sub: string; job: string; color: string; life: number };
 type BigText = { text: string; sub: string; color: string; life: number; max: number };
@@ -283,6 +287,8 @@ export default function PartyPage() {
     const anim = new Map<string, { moving: number; lx: number; ly: number }>();
     const rboss = { x: MW / 2, y: 200, init: false };
     const rmin = new Map<number, { x: number; y: number }>();
+    let lastBig = 0;
+    const rollAt = new Map<string, number>(); // 주사위를 굴린 순간 (머리 위 글자가 톡 튀게)
     const rally = new Map<number, { x: number; y: number; born: number }>();
     const ringV = new Map<number, { r: number; at: number; v: number }>();
     const ghosts = new Map<string, Ghost>();
@@ -463,13 +469,17 @@ export default function PartyPage() {
           const id = String(e[1]);
           const v = ROLL_VIEW[n(5)];
           const jack = !v.mul;
-          floater(n(2) + (jack ? 0 : e[4] === 'dmg' ? -62 : 62), n(3) - 38, `${e[4] === 'dmg' ? '데미지' : '속도'} ${v.t}`, v.c, jack ? 44 : 16 + n(5) * 4, jack ? 2 : 0.8);
+          rollAt.set(`${id}:${e[4]}`, performance.now());
           if (jack) {
             boom(n(2), n(3) - 70, 80, '3승!!', '#ff4d6a', 0.9);
             burst(n(2), n(3), 40, ['#ff4d6a', '#ffd84d', '#ffffff'], 380, 7, 0.8);
             fx.shake = Math.max(fx.shake, 14);
             sfx('ult');
-          } else if (id === socket.id) sfx(n(5) >= 2 ? 'good' : 'pop', 1, n(5) >= 2 ? 0.45 : 0.5);
+          } else {
+            // 이번에 뽑은 것 (쌓인 값은 이름 위에 계속 보인다)
+            floater(n(2) + (e[4] === 'dmg' ? -46 : 46), n(3) - 84, v.t, v.c, 18 + n(5) * 3, 0.7);
+          }
+          if (!jack && id === socket.id) sfx(n(5) >= 2 ? 'good' : 'pop', 1, n(5) >= 2 ? 0.45 : 0.5);
           break;
         }
         case 'sled':
@@ -498,11 +508,13 @@ export default function PartyPage() {
           const dmg = n(3);
           const job = jobsRef.current[n(4) || 0];
           const col = job?.color || '#4cc9f0';
-          const big = dmg >= 40;
+          // 큰 한 방 연출은 연달아 나오면 화면을 다 가려서 0.15초에 한 번만
+          const big = dmg >= 40 && performance.now() - lastBig > 150;
+          if (big) lastBig = performance.now();
           const mine = e[5] === socket.id; // 내 총알의 타격 이펙트는 이미 화면에서 보여줬음
           if (!mine || big) burst(x, y, big ? 16 : 4, [col, '#ffffff'], big ? 280 : 150, big ? 5 : 3, 0.45);
           if (!mine && job?.id === 'notes') burst(x, y, 2, POSTIT, 120, 5, 0.5, 300);
-          floater(x + (Math.random() - 0.5) * 24, y - 14, String(dmg), big ? '#ffd84d' : '#ffffff', big ? 28 : 17);
+          floater(x + (Math.random() - 0.5) * 24, y - 14, dmg >= 1e8 ? `${Math.floor(dmg / 1e8)}억` : dmg >= 1e4 ? `${Math.floor(dmg / 1e4)}만` : String(dmg), big ? '#ffd84d' : '#ffffff', big ? 28 : 17);
           if (big) boom(x, y, 34, '퍽!', '#ffd84d', 0.35);
           fx.shake = Math.max(fx.shake, big ? 7 : 1.2);
           if (!mine || big) fx.bossHit = 1;
@@ -1108,7 +1120,7 @@ export default function PartyPage() {
         if (sk !== 'r') {
           const spec = sk === 'q' ? job?.q : job?.e;
           const type = spec?.type;
-          skillReadyAt[sk as 'q' | 'e'] = Date.now() + (spec?.cd || 0);
+          skillReadyAt[sk as 'q' | 'e'] = Date.now() + (me.roll ? 300 : spec?.cd || 0); // kk킬러는 쿨타임이 빨라지기도 해서 서버 값을 따른다
           // 서버를 기다리지 않고 바로 보여주기
           if (job && spec) {
             if (type === 'spread') fireLocal(job, spec, ang, 4);
@@ -1215,17 +1227,12 @@ export default function PartyPage() {
       }
       // 발사음/총구 이펙트는 직업 연사 속도에 맞춰 화면에서만
       const job = jobOf(me.job);
-      let cd = (job?.basic.cd ?? 250) / (me.rapid > 0 ? 1.6 : 1);
-      if (me.roll) {
-        // 서버(game.js 의 basicOf)와 같은 계산
-        const v = ROLL_VIEW[me.roll[2]];
-        const rate = 1000 / cd;
-        cd = 1000 / (v.mul ? rate * v.mul : rate ** 3);
-      }
+      const basic = job && me.roll ? Roll.shot(job.basic, me.roll[0], me.roll[1]) : job?.basic;
+      const cd = (basic?.cd ?? 250) / (me.rapid > 0 ? 1.6 : 1);
       if (now - lastShotFx >= cd) {
         // 서버와 같은 연사 속도가 되도록 쿨타임 단위로 누적
         lastShotFx = now - lastShotFx < cd * 2 ? lastShotFx + cd : now;
-        if (job) fireLocal(job, me.roll ? { ...job.basic, r: (job.basic.r || 7) * ROLL_VIEW[me.roll[0]].r } : job.basic, ang, 0);
+        if (job && basic) fireLocal(job, basic, ang, 0);
         sfx('shot', SHOT_PITCH[me.job] ?? 1);
         burst(local.x + Math.cos(ang) * 30, local.y + Math.sin(ang) * 30, 2, ['#ffd84d', '#ffffff'], 130, 4, 0.12);
       }
@@ -3322,6 +3329,14 @@ export default function PartyPage() {
             // 머리 위 체력바 + 이름
             const gv = ghostOf('h:' + p.id, p.hp, p.maxHp, dt);
             gauge(ctx, pos.x - 17, pos.y - 37, 34, 7, p.hp / p.maxHp, gv / p.maxHp, p.hp <= 3 ? RED : '#3dbf6e');
+            // kk킬러: 지금 데미지와 속도 배수
+            if (p.roll)
+              (['dmg', 'rate'] as const).forEach((k, i) => {
+                const m = p.roll![i];
+                const pop = Math.max(0, 1 - (performance.now() - (rollAt.get(`${p.id}:${k}`) ?? -1e9)) / 250);
+                const c = m < 1 ? '#c3c8d4' : m < 2 ? '#ffffff' : m < 10 ? '#ffd84d' : m < 100 ? '#ff9f1c' : '#ff6b81';
+                txt(ctx, `${i ? '속도' : '데미지'} ${mulText(m)}`, pos.x + (i ? 5 : -5), pos.y - 61 - pop * 6, 19 + pop * 7, c, i ? 'left' : 'right', INK, 'title', 4);
+              });
             txt(ctx, p.name, pos.x, pos.y - 42, 13, isMe ? RED : INK, 'center', '#fff', 'title', 4);
           }
 
@@ -3776,11 +3791,7 @@ export default function PartyPage() {
               const total = S * 4 + R + gap * 4;
               let x = W / 2 - total / 2;
               const yS = H - 84;
-              // 주사위: 지금 걸려 있는 배수와 남은 시간
-              const rollText = (i: number) => {
-                const v = myS.roll;
-                return v && v[i * 2 + 1] > 0 ? `${ROLL_VIEW[v[i * 2]].t} ${Math.ceil(v[i * 2 + 1] / 1000)}초` : '';
-              };
+              const rollText = (i: number) => (myS.roll ? mulText(myS.roll[i]) : '');
               drawSlot(ctx, x, yS + (R - S), S, '자동', BASIC_ICON[myJob.id] || 'star', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
               x += S + gap;
               drawSlot(ctx, x, yS + (R - S), S, 'Q', slotIcon(myJob.id, myJob.q), rollText(0) || (myS.pets ? `해골 ${myS.pets}` : myJob.q.name), Math.max(myS.cdQ, skillReadyAt.q - nowMs), myJob.q.cd, myJob.color);
@@ -3804,7 +3815,7 @@ export default function PartyPage() {
                 ctx.roundRect(x, yS, R, R, 12);
                 ctx.fill();
                 timerArc(ctx, x + R / 2, yS + R / 2, R / 2 - 8, uf, '#ffd84d');
-                txt(ctx, `${Math.floor(uf * 100)}%`, x + R / 2, yS + R / 2 + 7, 17, INK, 'center', '#fff', 'title', 4);
+                txt(ctx, myS.cdR ? String(Math.ceil(myS.cdR / 1000)) : `${Math.floor(uf * 100)}%`, x + R / 2, yS + R / 2 + 7, 17, INK, 'center', '#fff', 'title', 4);
               } else txt(ctx, 'READY!', x + R / 2, yS - 14, 14, '#e09a00', 'center', INK, 'title', 4);
               x += R + gap;
               drawSlot(ctx, x, yS + (R - S), S, 'SPACE', 'dash', '대시', Math.max(0, dashWait(nowMs) - (Movement.DASH_MAX - 1) * Movement.DASH_CD), Movement.DASH_CD, '#4c9bff');

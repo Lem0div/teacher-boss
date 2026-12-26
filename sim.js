@@ -383,7 +383,7 @@ function botAct(party, p, bot, now) {
     const spec = p.job[key];
     if (now < p[key === 'q' ? 'qAt' : 'eAt']) continue;
     let use = true;
-    if (spec.type === 'roll') use = p.roll[spec.stat].k < 2 || now >= p.roll[spec.stat].until;
+    if (spec.type === 'roll') use = true;
     else if (spec.type === 'heal') use = hurtAlly;
     else if (spec.type === 'guard' || spec.type === 'shield' || spec.type === 'haste' || spec.type === 'barrier') use = scared;
     if (use) G.skill(party, p.id, key, ang, now);

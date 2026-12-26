@@ -13,7 +13,7 @@
 //   haste   : 살아있는 파티원 전원 dur(ms) 동안 이동 속도 move배 + 쓰는 순간 inv(ms) 무적
 //   raise   : 해골 부하 count 마리를 한꺼번에 소환 (히든 직업)
 //   giant   : 대왕 해골 하나 소환, 0.5초마다 dmg
-// 궁극기 type (R, 게이지 max 를 채우면 사용)
+// 궁극기 type (R, 게이지 max 를 채우면 사용. cd(ms)가 있으면 때려서 채우지 않고 시간으로 참)
 //   timeStop : 퍼지는 파동이 보스에 닿으면 dur(ms) 동안 보스·탄·광역기가 멈춤
 //   beam     : dur(ms) 동안 마우스 방향으로 굵은 레이저 (초당 dps, 닿는 보스 탄 삭제)
 //   convert  : 화면의 보스 탄을 전부 지우고, 지운 탄을 보스를 쫓아가는 유도탄으로 바꿈 (dmgPer, maxShots)
@@ -23,7 +23,7 @@
 //   rally    : 파티 전원 체력 +heal, 쓰러진/부활 대기 동료 즉시 부활, 전원 invDur(ms) 무적
 //   corpse   : 지금까지 소환한 해골이 모두 달려가 터짐, 한 마리당 dmg (대왕 해골은 bigDmg)
 // passive: { every(초), dmg } 가만히 있어도 해골이 every 초마다 하나씩 끝없이 나옴 (necro.js)
-//   roll    : 주사위. 기본 공격의 stat(dmg 데미지 / rate 연사 속도)이 dur(ms) 동안 0.5·1·2·3배, 아주 가끔 3승 (확률은 game.js 의 ROLL)
+//   roll    : 주사위. 기본 공격의 stat(dmg 데미지 / rate 연사 속도)에 0.5·1·2·3배나 3승이 계속 곱해져 쌓임 (확률은 game.js 의 ROLL, 계산은 shared/roll.js)
 //   sled    : 산타가 우리 편이 되어 보스에게 passes 번 돌진, 한 번에 dmg
 // hidden: 이 이름인 사람만 쓸 수 있는 히든 직업 (소문자로 적기. 대소문자는 상관없음)
 // 기본 공격 speed: 탄 속도(px/초)
@@ -138,10 +138,10 @@ module.exports = [
     hp: 12,
     move: 1.08,
     hidden: 'kk킬러',
-    desc: '히든 캐릭터! 데미지와 공격 속도를 주사위로 굴린다. 아주 낮은 확률로 3승이 터진다!',
-    basic: { name: 'KK', cd: 333, dmg: 6, speed: 850, r: 7, count: 1, spread: 0 },
-    q: { name: '데미지 뽑기', type: 'roll', stat: 'dmg', cd: 1000, dur: 4000 },
-    e: { name: '속도 뽑기', type: 'roll', stat: 'rate', cd: 1000, dur: 4000 },
-    ult: { name: '산타 돌격', desc: '산타 선생님이 우리 편이 되어 보스에게 3번 돌진. 지나간 자리의 탄도 지움', type: 'sled', max: 220, dmg: 80, passes: 3 },
+    desc: '히든 캐릭터! 주사위로 뽑은 데미지와 속도 배수가 계속 곱해져 쌓인다. 속도가 빠르면 스킬도 빨라지고, 가끔 3승이 터진다!',
+    basic: { name: 'KK', cd: 333, dmg: 10, speed: 850, r: 7, count: 1, spread: 0 },
+    q: { name: '데미지 뽑기', type: 'roll', stat: 'dmg', cd: 1000 },
+    e: { name: '속도 뽑기', type: 'roll', stat: 'rate', cd: 1000 },
+    ult: { name: '산타 돌격', desc: '산타 선생님이 우리 편이 되어 보스에게 3번 돌진. 지나간 자리의 탄도 지움 (쿨 20초)', type: 'sled', max: 100, cd: 20000, dmg: 150, passes: 3 },
   },
 ];

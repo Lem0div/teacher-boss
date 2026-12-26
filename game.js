@@ -1,6 +1,7 @@
 // 게임 로직 전부. server.js(실제 게임)와 sim.js(봇 시뮬레이터)가 같이 사용한다.
 // 시간은 Date.now()를 직접 쓰지 않고 항상 now(ms) 인자로 받는다.
 // 보스 쪽 시간은 party.bt(초)로 따로 센다. 시간 정지 중에는 bt가 멈춰서 보스·탄·광역기가 전부 멈춘다.
+const Roll = require('./shared/roll');
 const M = require('./shared/movement');
 const SHOW = require('./shows');
 // 넓은 맵에 맞게 플레이어 총알의 속도와 사거리를 여기서 한 번에 키운다 (jobs.js 숫자 x SHOT_FAST)
@@ -122,7 +123,7 @@ const publicJob = (j) => ({
   basic: { name: j.basic.name, cd: j.basic.cd, dmg: j.basic.dmg, count: j.basic.count || 1, speed: j.basic.speed, r: j.basic.r, spread: j.basic.spread || 0, range: j.basic.range },
   q: j.q,
   e: j.e,
-  ult: { name: j.ult.name, desc: j.ult.desc, type: j.ult.type, max: j.ult.max },
+  ult: { name: j.ult.name, desc: j.ult.desc, type: j.ult.type, max: j.ult.max, cd: j.ult.cd },
 });
 const publicDiff = (d) => ({
   id: d.id,
@@ -258,10 +259,11 @@ function resetPlayer(p, i, n) {
   p.beamAcc = 0;
   p.buffUntil = 0;
   p.ult = 0;
+  p.ultLeft = p.job.ult.cd || 0; // 쿨타임형 궁극기가 다시 차기까지 남은 ms
   p.dealt = 0;
   p.summonIn = 0.5;
   p.pets = 0; // 지금까지 모은 해골 수
-  p.roll = { dmg: { k: 1, until: 0 }, rate: { k: 1, until: 0 } }; // kk킬러 주사위 (k: ROLL 번호)
+  p.roll = { dmg: 1, rate: 1 }; // kk킬러: 지금까지 쌓인 배수
   p.revives = 0;
   p.lag = p.lag || 0; // 왕복 지연(초). 클라이언트가 1초마다 알려줌
 }
@@ -485,6 +487,7 @@ function skill(party, id, key, angle, now) {
     if (u.type === 'timeStop' && (party.wave || now < party.freezeUntil)) return false;
     if ((u.type === 'beam' || u.type === 'whirl') && now < Math.max(p.beamUntil, p.whirlUntil)) return false;
     p.ult = 0;
+    p.ultLeft = u.cd || 0;
     p.invUntil = Math.max(p.invUntil, now + C.ULT_INV_MS);
     party.events.push(['ult', p.id, Math.round(p.x), Math.round(p.y), u.type]);
     useUlt(party, p, u, angle, now);
@@ -576,33 +579,36 @@ const alivePlayers = (party) => [...party.players.values()].filter((p) => p.stat
 const inGame = (party) => [...party.players.values()].filter((p) => p.state !== 'out');
 
 // ---------- kk킬러 ----------
-// 0.5배 / 1배 / 2배 / 3배 / 3승. r: 그때 날아가는 K 의 크기
+// 뽑을 확률과 배수. 뽑은 배수는 계속 곱해져서 쌓인다 (shared/roll.js)
 const ROLL = [
-  { p: 0.3, mul: 0.5, r: 0.75 },
-  { p: 0.3, mul: 1, r: 1 },
-  { p: 0.25, mul: 2, r: 1.35 },
-  { p: 0.14, mul: 3, r: 1.7 },
-  { p: 0.01, cube: true, r: 3.2 },
+  { p: 0.15, mul: 0.5 },
+  { p: 0.15, mul: 1 },
+  { p: 0.4, mul: 2 },
+  { p: 0.27, mul: 3 },
+  { p: 0.03, cube: true },
 ];
 function rollDice() {
   let v = Math.random();
   for (let k = 0; k < ROLL.length; k++) if ((v -= ROLL[k].p) < 0) return k;
   return 1;
 }
-const rolled = (p, stat, now) => (now < p.roll[stat].until ? p.roll[stat].k : 1);
-// 주사위가 적용된 기본 공격
-function basicOf(p, now) {
-  const b = p.job.basic;
-  const d = ROLL[rolled(p, 'dmg', now)];
-  const s = ROLL[rolled(p, 'rate', now)];
-  const rate = 1000 / b.cd; // 1초에 몇 발
-  return { ...b, r: b.r * d.r, dmg: d.cube ? b.dmg ** 3 : b.dmg * d.mul, cd: 1000 / (s.cube ? rate ** 3 : rate * s.mul) };
+function updateRollers(party, dt) {
+  for (const p of party.players.values()) {
+    if (p.job.q.type !== 'roll' || p.state !== 'alive') continue;
+    const f = Roll.skillRate(p.roll.rate);
+    // 쿨타임이 f 배로 돈다
+    p.qAt -= (f - 1) * dt * 1000;
+    p.eAt -= (f - 1) * dt * 1000;
+    const u = p.job.ult;
+    p.ultLeft = Math.max(0, p.ultLeft - f * dt * 1000);
+    p.ult = u.max * (1 - p.ultLeft / u.cd);
+  }
 }
 const SLED = { speed: 1350, r: 95, back: 650, over: 480 };
 function aimSled(s, b) {
   const a = Math.atan2(b.y - s.y, b.x - s.x);
-  s.vx = Math.cos(a) * SLED.speed;
-  s.vy = Math.sin(a) * SLED.speed;
+  s.vx = Math.cos(a) * s.speed;
+  s.vy = Math.sin(a) * s.speed;
   s.left = Math.hypot(b.x - s.x, b.y - s.y) + SLED.over;
   s.hit = new Set();
 }
@@ -610,7 +616,7 @@ function callSled(party, p, u) {
   const b = party.boss;
   // 내 뒤쪽 화면 밖에서 나타나 나를 지나 보스에게
   const a = Math.atan2(b.y - p.y, b.x - p.x);
-  const s = { id: ++party.aid, owner: p.id, x: p.x - Math.cos(a) * SLED.back, y: p.y - Math.sin(a) * SLED.back, dmg: u.dmg, passes: u.passes };
+  const s = { id: ++party.aid, owner: p.id, x: p.x - Math.cos(a) * SLED.back, y: p.y - Math.sin(a) * SLED.back, dmg: u.dmg * p.roll.dmg, passes: u.passes, speed: SLED.speed * Math.min(2, Roll.skillRate(p.roll.rate)) };
   aimSled(s, b);
   party.sleds.push(s);
 }
@@ -619,7 +625,7 @@ function updateSleds(party, dt, now) {
   for (const s of party.sleds) {
     s.x += s.vx * dt;
     s.y += s.vy * dt;
-    s.left -= SLED.speed * dt;
+    s.left -= s.speed * dt;
     const owner = party.players.get(s.owner);
     party.bullets = party.bullets.filter((bl) => Math.hypot(bl.x - s.x, bl.y - s.y) > SLED.r + bl.r);
     // kind 3 은 문제의 보기라서 건드리지 않는다
@@ -655,7 +661,7 @@ function useSkill(party, p, spec, angle, now) {
       break;
     case 'roll': {
       const k = rollDice();
-      p.roll[spec.stat] = { k, until: now + spec.dur };
+      p.roll[spec.stat] = Roll.stack(p.roll[spec.stat], ROLL[k]);
       ev('roll', spec.stat, k);
       break;
     }
@@ -819,6 +825,11 @@ const bossVulnerable = (party) => {
   return !!b && !b.shield && !party.show && party.bt >= b.trans && b.air <= 0;
 };
 
+// 때려서 차는 게이지 (쿨타임형 궁극기는 시간으로만 참)
+function gainUlt(p, v) {
+  if (!p.job.ult.cd) p.ult = Math.min(p.job.ult.max, p.ult + v);
+}
+
 function dealDamage(party, owner, baseDmg, x, y, now) {
   const b = party.boss;
   if (!b || b.hp <= 0 || party.status !== 'playing') return;
@@ -830,12 +841,13 @@ function dealDamage(party, owner, baseDmg, x, y, now) {
   if (owner && now < owner.buffUntil) dmg *= owner.job.ult.dmgMul;
   if (party.bt < b.stun) dmg *= C.STUN_DMG_MUL;
   dmg = Math.max(1, Math.round(dmg));
+  const real = Math.min(dmg, b.hp); // 점수와 딜량은 실제로 깎은 만큼만
   b.hp -= dmg;
-  party.score += Math.round(dmg * party.diff.score * C.SCORE_MUL);
+  party.score += Math.round(real * party.diff.score * C.SCORE_MUL);
   if (owner) {
-    owner.dealt += dmg;
+    owner.dealt += real;
     // 궁극기 쓰는 중(레이저)에는 게이지가 안 참
-    if (now >= owner.beamUntil && now >= owner.whirlUntil) owner.ult = Math.min(owner.job.ult.max, owner.ult + dmg * C.ULT_GAIN);
+    if (now >= owner.beamUntil && now >= owner.whirlUntil) gainUlt(owner, dmg * C.ULT_GAIN);
   }
   party.events.push(['bh', Math.round(x), Math.round(y), dmg, owner ? jobIndex(owner.job) : 0, owner ? owner.id : '']);
   checkPhase(party);
@@ -1813,7 +1825,7 @@ function hitMinion(party, m, dmg, owner, now) {
     if (m.hp <= 0) SHOW.answer(party, m, owner, HELP, now);
     return;
   }
-  if (owner) owner.ult = Math.min(owner.job.ult.max, owner.ult + dmg * C.ULT_GAIN * 0.5);
+  if (owner) gainUlt(owner, dmg * C.ULT_GAIN * 0.5);
   if (m.hp <= 0) {
     m.dead = true;
     party.score += Math.round(20 * party.diff.score * C.SCORE_MUL);
@@ -2229,7 +2241,7 @@ function update(party, now, dt) {
   // 기본 공격 자동 연사
   for (const p of party.players.values()) {
     if (p.state !== 'alive' || !p.shooting) continue;
-    const basic = p.job.q.type === 'roll' ? basicOf(p, now) : p.job.basic;
+    const basic = p.job.q.type === 'roll' ? Roll.shot(p.job.basic, p.roll.dmg, p.roll.rate) : p.job.basic;
     const cd = basic.cd / (now < p.rapidUntil ? p.job.q.rate || 1 : 1);
     const since = now - p.lastShot;
     if (since < cd) continue;
@@ -2395,6 +2407,7 @@ function update(party, now, dt) {
   updateDown(party, now, dt);
   NECRO.update(party, dt, now);
   updateSleds(party, dt, now);
+  updateRollers(party, dt);
 
   // 플레이어 공격 이동 + 보스 피격
   stepOrbits(party, dt);
@@ -2700,10 +2713,11 @@ function snapshot(party, now) {
       whirl: Math.max(0, p.whirlUntil - now),
       buff: Math.max(0, p.buffUntil - now),
       pets: p.pets || undefined,
-      roll: p.job.q.type === 'roll' ? [rolled(p, 'dmg', now), Math.max(0, p.roll.dmg.until - now), rolled(p, 'rate', now), Math.max(0, p.roll.rate.until - now)] : undefined,
+      roll: p.job.q.type === 'roll' ? [r2(p.roll.dmg), r2(p.roll.rate)] : undefined,
       aim: Math.round(p.shootAngle * 100) / 100,
       ult: Math.floor(p.ult),
       ultMax: p.job.ult.max,
+      cdR: p.job.ult.cd ? Math.round(p.ultLeft) : undefined,
       respawn: p.state === 'respawning' ? Math.max(0, p.respawnAt - now) : 0,
       rev: p.state === 'down' ? r2(p.revive) : 0,
       dealt: Math.round(p.dealt),
