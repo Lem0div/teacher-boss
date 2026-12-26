@@ -1925,3 +1925,21 @@ b {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.pvp-look.code {
+  margin-left: auto;
+}
+.pvp-code {
+  margin: 0 0 10px;
+  padding: 8px 14px;
+  font-size: 14px;
+  color: #dff5e8;
+  background: #16211d;
+  border: 2.5px solid var(--ink);
+  border-radius: 10px;
+}
+.pvp-code b {
+  margin-right: 6px;
+  font-family: var(--title);
+  color: #4dff9a;
+}

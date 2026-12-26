@@ -27,7 +27,7 @@ function Paint({ text }: { text: string }) {
 // 창을 닫았다 열어도 남아 있는 것
 const memory: { rows: Row[]; past: string[]; now: string[]; last: string[]; game: number } = { rows: [], past: [], now: [], last: [], game: -1 };
 
-export default function CodePane({ socket, outRef, jobs, game, onClose }: { game: number; socket: Socket; outRef: RefObject<CodeOut | null>; jobs: number; onClose: () => void }) {
+export default function CodePane({ socket, outRef, jobs, game, boss, onClose }: { boss: boolean; game: number; socket: Socket; outRef: RefObject<CodeOut | null>; jobs: number; onClose: () => void }) {
   const [rows, setRows] = useState<Row[]>(() => {
     if (memory.game !== game) {
       // 새 판: 바꾼 값과 돌던 코드는 처음으로 돌아갔다
@@ -244,7 +244,7 @@ export default function CodePane({ socket, outRef, jobs, game, onClose }: { game
           </li>
         ))}
       </ul>
-      <footer>Tab 추천 넣기 · Enter 실행 · ↑ 지난 코드 · 여는 동안 무적</footer>
+      <footer>Tab 추천 넣기 · Enter 실행 · ↑ 지난 코드 · {boss ? '버그가 나면 닫혀요' : '여는 동안 무적'}</footer>
     </aside>
   );
 }

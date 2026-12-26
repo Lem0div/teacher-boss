@@ -150,6 +150,7 @@ app.prepare().then(() => {
     });
 
     // 빌더의 코드 창. 할 수 있는 일은 devtool.js 에 적힌 것뿐이다
+    socket.on('bug', () => G.bug(partyOf(socket), socket.id, Date.now())); // PVP: 코드 보스에게 버그발생
     socket.on('codeOpen', (on) => G.codeOpen(partyOf(socket), socket.id, !!on));
     socket.on('code', (text) => G.code(partyOf(socket), socket.id, text, Date.now()));
     socket.on('codeInfo', (cb) => {

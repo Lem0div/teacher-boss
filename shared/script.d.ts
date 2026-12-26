@@ -1,4 +1,4 @@
-export type Entry = { d?: string; v?: number | string | boolean; ro?: boolean; fn?: boolean; noarg?: boolean; vals?: [string, string][]; attrs?: Schema; item?: Schema };
+export type Entry = { d?: string; v?: number | string | boolean; ro?: boolean; fn?: boolean; noarg?: boolean; top?: boolean; vals?: [string, string][]; attrs?: Schema; item?: Schema };
 export type Schema = { [name: string]: Entry };
 export type Hint = { r: number; name: string; d: string; v?: number | string | boolean; del: number; put: string };
 declare const Script: {

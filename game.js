@@ -468,7 +468,7 @@ function moveTo(party, id, seq, ep, x, y, now) {
   if (!party || ![seq, ep, x, y].every(Number.isFinite)) return;
   if (party.bossP && party.bossP.id === id) return PVP.moveTo(party, id, seq, ep, x, y, now);
   const p = getP(party, id);
-  if (!canAct(party, p) || ep !== p.ep || SHOW.is(party, 'type')) return;
+  if (!canAct(party, p) || p.ctl || ep !== p.ep || SHOW.is(party, 'type')) return;
   follow(p, p, x, y, M.PLAYER_R);
   if (now >= p.dinvUntil && !SHOW.is(party, 'gravity')) M.pushOut(p, solidWalls(party));
   p.seq = seq;
@@ -491,7 +491,7 @@ function stopShoot(party, id) {
 const dashOf = (p) => Roll.dash(p.perk, p.roll.perk, p.roll.rate);
 function dash(party, id, now) {
   const p = getP(party, id);
-  if (!canAct(party, p) || SHOW.is(party, 'type') || p.dashFull - now > (dashOf(p).max - 1) * dashOf(p).cd + DASH_SLACK) return false;
+  if (!canAct(party, p) || p.ctl || SHOW.is(party, 'type') || p.dashFull - now > (dashOf(p).max - 1) * dashOf(p).cd + DASH_SLACK) return false;
   if (p.dashLeft > 0 && now - p.autoAt >= AUTO_MS) return false;
   if (!M.startDash(p, p.input)) return false;
   p.dashFull = Math.max(p.dashFull, now) + dashOf(p).cd;
@@ -908,6 +908,7 @@ function dealDamage(party, owner, baseDmg, x, y, now) {
   let dmg = baseDmg * dmgMul(owner, !!party.pvp);
   if (owner && now < owner.buffUntil) dmg *= owner.job.ult.dmgMul;
   if (party.bt < b.stun) dmg *= C.STUN_DMG_MUL;
+  dmg *= DEV.wound(party); // PVP 코드 보스: 평소에는 단단하고 버그가 나면 약하다
   dmg = Math.max(1, Math.round(dmg));
   if (party.teacher.dummy && !party.pvp) {
     // 허수아비: 화면에 뜬 숫자만큼 그대로 깎인다
@@ -1894,6 +1895,10 @@ function moveBoss(party, dt) {
   } else if (bt < b.stun || bt < b.hold) {
     tx = b.x;
     ty = b.y;
+  } else if (b.mv) {
+    // 코드 창에서 바꾼 움직임
+    [tx, ty] = DEV.path(party);
+    spd = spd || C.BOSS_SPEED * party.mod.speed;
   } else if (bt >= b.retarget || Math.hypot(b.tx - b.x, b.ty - b.y) < 14) {
     pickTarget(party);
     tx = b.tx;
@@ -2386,10 +2391,11 @@ function update(party, now, dt) {
     }
     if (p.state === 'alive') {
       const env = SHOW.is(party, 'gravity') ? { floor: SHOW.FLOOR } : null;
-      const input = SHOW.is(party, 'type') ? null : env && p.tapUp ? { ...p.input, up: true } : p.input;
+      const forced = DEV.steer(party, p, now); // PVP 코드 보스가 조종하는 중
+      const input = forced || (SHOW.is(party, 'type') ? null : env && p.tapUp ? { ...p.input, up: true } : p.input);
       p.bud = Math.min(Math.max(150, p.bud), p.bud + (env ? 1500 : M.BASE_SPEED * moveMul(p, now) * 1.5) * dt);
       // 화면에서 위치를 보내주는 동안은 그 위치를 그대로 쓰고, 끊기면(봇, 가려진 탭) 서버가 움직인다
-      if (now - p.autoAt < AUTO_MS) p.dashLeft = Math.max(0, p.dashLeft - dt);
+      if (!forced && now - p.autoAt < AUTO_MS) p.dashLeft = Math.max(0, p.dashLeft - dt);
       else M.step(p, input, dt, moveMul(p, now), solidWalls(party), env);
     }
     p.tapUp = false;
@@ -2477,7 +2483,7 @@ function update(party, now, dt) {
     }
 
     const dummy = party.teacher.dummy && !party.pvp;
-    if (!dummy) moveBoss(party, dt);
+    if (!dummy || b.mv) moveBoss(party, dt);
     party.trail.push({ bt, x: b.x, y: b.y, air: b.air, run: !!b.act && b.act.type === 'charge' && b.act.stage === 'run' ? b.act.a.dmg || 2 : 0 });
     while (party.trail.length && party.trail[0].bt < bt - LAG_MAX - 0.1) party.trail.shift();
 
@@ -2899,6 +2905,7 @@ function snapshot(party, now) {
       buff: Math.max(0, p.buffUntil - now),
       bd: p.job.build ? BUILD.view(p, now) : undefined,
       gun: p.gun || undefined,
+      ctl: p.ctl ? p.ctl.mode : undefined, // 코드 보스가 움직이는 중
       jobs: p.jobs.length || undefined, // 코드 창에서 돌고 있는 코드 수
       pets: p.pets || undefined,
       emp: NECRO.power(p, now) > 1 ? Math.max(1, p.empUntil - now) : undefined,
@@ -2969,8 +2976,11 @@ function snapshot(party, now) {
 
 const NECRO = require('./necro')({ C, hitMinion, dealDamage, vulnerable: bossVulnerable, isAuto });
 const BUILD = require('./builder')({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerable: bossVulnerable });
-const DEV = require('./devtool')({ C, exec: BUILD.exec, killCheck, surviving, shownName, clearShow: SHOW.clear });
-const PVP = require('./pvp')({ shownName, C, M, enlarge, teacherOf, sanitizeInput, resetToWaiting, doAction, hasHazard, follow, AUTO_MS, SHOW });
+const DEV = require('./devtool')({ C, exec: BUILD.exec, killCheck, surviving, shownName, clearShow: SHOW.clear, pvp: () => PVP });
+const PVP = require('./pvp')({ shownName, C, M, enlarge, teacherOf, sanitizeInput, resetToWaiting, doAction, hasHazard, follow, AUTO_MS, SHOW, DEV, canCode: (name) => JOBS.some((j) => j.build && j.hidden === nameKey(name)) });
+
+// 코드 창을 쓰는 사람 (PVP 에서는 보스)
+const coder = (party, id) => party && (party.players.get(id) || (party.bossP && party.bossP.id === id ? party.bossP : null));
 
 module.exports = {
   createPvp: PVP.create,
@@ -3022,9 +3032,10 @@ module.exports = {
   dash,
   skill,
   // 빌더의 코드 창
-  code: (party, id, text, now) => !!party && DEV.code(party, party.players.get(id), text, now),
-  codeInfo: (party, id, now) => (party ? DEV.info(party, party.players.get(id), now) : null),
-  codeOpen: (party, id, on) => !!party && party.players.has(id) && DEV.open(party, party.players.get(id), on),
+  code: (party, id, text, now) => !!party && DEV.code(party, coder(party, id), text, now),
+  codeInfo: (party, id, now) => (party ? DEV.info(party, coder(party, id), now) : null),
+  codeOpen: (party, id, on) => !!coder(party, id) && DEV.open(party, coder(party, id), on),
+  bug: (party, id, now) => DEV.bug(party, getP(party, id), now),
   update,
   snapshot,
   alivePlayers,

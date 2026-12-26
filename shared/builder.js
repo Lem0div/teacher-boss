@@ -125,21 +125,36 @@ const evaluate = (e, env) => {
   const b = evaluate(e.b, env);
   return clamp(e.op === '+' ? a + b : e.op === '-' ? a - b : a * b);
 };
-// 한 번에 명령 하나씩 꺼내 주는 실행기. env.x 는 실행하면서 바뀐다
+// 한 번에 명령 하나씩 꺼내 주는 실행기. env.x 는 실행하면서 바뀐다.
+// repeat(∞) 는 끝없이 돈다 (그때부터 나오는 명령에는 세 번째 값 true). 멈추는 것은 부르는 쪽이 한다
 function* steps(prog, env, max = STEPS) {
   let left = STEPS;
+  let forever = false;
   let spins = 1000; // 속이 빈 반복을 겹쳐서 서버를 멈추지 못하게
   function* run(list) {
     for (const s of list) {
       const v = evaluate(s.e, env);
       if (s.do === 'repeat') {
-        if (v < 2 && left-- > 0) yield ['repeat', v]; // 거의 안 도는 반복은 화면에 이유를 알려준다
+        if (v < 2 && left-- > 0) yield ['repeat', v, forever]; // 거의 안 도는 반복은 화면에 이유를 알려준다
+        if (v >= INF && max === STEPS) {
+          forever = true;
+          for (let did = true; did; ) {
+            left = STEPS;
+            spins = 1000;
+            did = false; // 한 바퀴에 아무것도 안 하면 그만 (서버가 멈추지 않게)
+            for (const q of run(s.body)) {
+              did = true;
+              yield q;
+            }
+          }
+          return;
+        }
         for (let k = 0; k < Math.min(max, Math.floor(v)) && left > 0 && spins-- > 0; k++) yield* run(s.body);
         continue;
       }
       if (left-- <= 0) return;
       if (s.do === 'let') env.x = v;
-      yield [s.do, v];
+      yield [s.do, v, forever];
     }
   }
   yield* run(prog);

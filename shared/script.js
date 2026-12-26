@@ -171,7 +171,7 @@ function parse(text) {
 
 // ---------- 실행 ----------
 // 세계 = { roots: 이름 -> 물건, vars: 사람이 만든 변수(Map), print(글) }
-// 물건 = { name, attrs: { 이름: { d 설명, get, set, call } }, items() }
+// 물건 = { name, attrs: { 이름: { d 설명, get, set, call, text 글자도 받음 } }, items() }
 const own = (o, k) => (o && Object.hasOwn(o, k) ? o[k] : undefined);
 const isObj = (v) => !!v && typeof v === 'object';
 const num = (v) => {
@@ -276,7 +276,7 @@ function* run(prog, world) {
     if (to.k === 'attr') {
       const a = attrOf(ev(to.o), to.v);
       if (!a.set) throw new ScriptError('AttributeError', `${to.v} 은(는) 바꿀 수 없어요`);
-      return a.set(typeof v === 'boolean' ? v : num(v));
+      return a.set(typeof v === 'boolean' || (a.text && typeof v === 'string') ? v : num(v));
     }
     const r = own(world.roots, to.v);
     if (r && r.set) return r.set(num(v));
@@ -353,6 +353,12 @@ function complete(text, schema) {
   const line = lines[lines.length - 1];
   const toks = lex(line, true);
   const tail = toks[toks.length - 1];
+  // 따옴표를 연 채로: 그 자리에 어울리는 글자 값
+  const open = /([\p{L}_][\p{L}\p{N}_.]*)\s*(?:=|==|!=)\s*(["'][^"']*)$/u.exec(line);
+  if (open && tail && tail[0] === 'str') {
+    const q = open[1].split('.').reduce((o, k, i) => (i ? own(o?.attrs, k) : own(schema, k)), null);
+    return (q?.vals || []).filter(([v]) => v[0] === '"' && v.slice(1).startsWith(open[2].slice(1))).map(([v, d]) => ({ r: 0, name: v, d, del: open[2].length, put: v }));
+  }
   if (tail && (tail[0] === 'com' || (tail[0] === 'str' && !/^(["']).*\1$/.test(tail[1])))) return [];
   // for b in bullets: 의 b 는 bullets 의 하나
   const roots = { ...schema };
@@ -386,10 +392,10 @@ function complete(text, schema) {
     // 값 자리: 무엇에 넣는지 보고 어울리는 값부터
     const m = /([\p{L}_][\p{L}\p{N}_.]*)\s*(=|\+=|-=|\*=|\/=|==|!=|<=|>=|<|>)\s*$/u.exec(before);
     const target = m && find(m[1].split('.'));
-    if (target) for (const [v, d] of target.vals || []) if (!word || v.startsWith(word)) out.push({ r: 0, name: v, d, del: word.length, put: v });
-    const f = /([\p{L}_]+)\(\s*$/u.exec(before);
-    if (f && own(roots, f[1])?.vals && !word) for (const [v, d] of roots[f[1]].vals) out.push({ r: 0, name: v, d, del: 0, put: `${v})` });
-    if (word || start || out.length) for (const [k, q] of Object.entries(roots)) if (!(start && !word && q.fn)) add(k, q, fillOf(k, q));
+    if (target) for (const [v, d] of target.vals || []) if (!word || v.startsWith(word) || (v[0] === '"' && v.slice(1).startsWith(word))) out.push({ r: 0, name: v, d, del: word.length, put: v });
+    const f = /([\p{L}_][\p{L}\p{N}_.]*)\(\s*$/u.exec(before);
+    if (f && !word) for (const [v, d] of find(f[1].split('.'))?.vals || []) out.push({ r: 0, name: v, d, del: 0, put: `${v})` });
+    if (word || start || out.length) for (const [k, q] of Object.entries(roots)) if (!(start && !word && q.fn && !q.top)) add(k, q, fillOf(k, q));
     if (word) for (const [k, d] of Object.entries(FNS)) add(k, { d, fn: true, noarg: k === 'random' }, k === 'random' ? 'random()' : k + '(');
     if (start) {
       const boss = Object.keys(schema.enemy?.attrs || {})[0];

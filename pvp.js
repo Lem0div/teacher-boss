@@ -61,7 +61,7 @@ module.exports = (G) => {
   const acts = new Map(SKILLS.filter((k) => k.a).map((k) => [k.id, G.enlarge({ name: k.name, ...k.a })]));
 
   function create(now) {
-    const party = { id: 'pvp', pvp: true, teacher: null, diff: DIFF, hostId: null, players: new Map(), createdAt: now, bossId: null, bossP: null, picks: DEFAULT.slice(), look: 'math' };
+    const party = { id: 'pvp', pvp: true, teacher: null, diff: DIFF, hostId: null, players: new Map(), createdAt: now, bossId: null, bossP: null, codeBoss: false, picks: DEFAULT.slice(), look: 'math' };
     G.resetToWaiting(party);
     return party;
   }
@@ -70,12 +70,13 @@ module.exports = (G) => {
   // ---------- 대기실 ----------
   function claim(party, id, on) {
     if (party.status !== 'waiting' || !party.players.has(id)) return;
-    if (on && !party.bossId) party.bossId = id;
-    if (!on && party.bossId === id) party.bossId = null;
+    if (on && !party.bossId) [party.bossId, party.codeBoss] = [id, false];
+    if (!on && party.bossId === id) [party.bossId, party.codeBoss] = [null, false];
   }
-  function choose(party, id, { look, picks } = {}) {
+  function choose(party, id, { look, picks, code } = {}) {
     if (party.status !== 'waiting' || party.bossId !== id) return;
     if (G.teacherOf(look) && !G.teacherOf(look).hidden && !G.teacherOf(look).dummy && !G.teacherOf(look).survive) party.look = look;
+    if (typeof code === 'boolean') party.codeBoss = code && G.canCode(party.players.get(id)?.name); // 개발자만
     if (Array.isArray(picks)) {
       // 칸마다 별 등급이 맞는 스킬만, 같은 스킬은 한 번만
       const seen = new Set();
@@ -99,6 +100,10 @@ module.exports = (G) => {
     p.input = G.sanitizeInput(null);
     p.aim = { x: C.W / 2, y: C.H - 200, state: 'alive' };
     p.cds = party.picks.map(() => 0);
+    p.wordCds = {}; // 코드로 부른 스킬의 쿨타임 { id: party.bt }
+    p.wordAt = 0;
+    p.teleAt = 0;
+    G.DEV.reset(p);
     p.autoAt = 0;
     p.ep = (p.ep || 0) + 1;
     p.seq = 0;
@@ -114,14 +119,14 @@ module.exports = (G) => {
       party.players.set(party.bossP.id, party.bossP);
       party.bossP = null;
     }
-    if (!party.players.has(party.bossId)) party.bossId = null;
+    if (!party.players.has(party.bossId)) [party.bossId, party.codeBoss] = [null, false];
     if (!party.players.has(party.hostId)) party.hostId = party.players.size ? party.players.keys().next().value : null;
     G.resetToWaiting(party);
   }
   function leave(party, id) {
     party.players.delete(id);
     if (party.bossP?.id === id) party.bossP = null;
-    if (party.bossId === id && party.status === 'waiting') party.bossId = null;
+    if (party.bossId === id && party.status === 'waiting') [party.bossId, party.codeBoss] = [null, false];
     if (party.hostId === id) party.hostId = party.players.size ? party.players.keys().next().value : party.bossP?.id || null;
     if (party.status !== 'waiting' && !party.players.size) back(party);
   }
@@ -153,7 +158,7 @@ module.exports = (G) => {
     const b = party.boss;
     return !!b && !b.intro && !b.act && !party.show && party.bt >= b.trans && party.bt >= b.stun;
   };
-  const speed = (party) => C.BOSS_SPEED * P.SPEED * (1 + 0.15 * party.boss.phase);
+  const speed = (party) => C.BOSS_SPEED * P.SPEED * (1 + 0.15 * party.boss.phase) * party.mod.speed;
   function move(party, dt, now) {
     const b = party.boss;
     const p = party.bossP;
@@ -178,7 +183,7 @@ module.exports = (G) => {
   function canCast(party, k) {
     const b = party.boss;
     if (party.show) return k.star === 1 && party.bt >= party.show.t0 && ['collect', 'solve', 'land'].includes(party.show.k); // 도전자가 못 피하는 특별 능력 중에는 금지
-    if (k.star === 3) return true;
+    if (k.star === 3) return !G.DEV.bugged(party); // 버그 중에 무적이 되면 안 된다
     if (BODY.has(k.a.type) && b.act) return false; // 몸은 하나
     return !(CLASH[k.a.type] || []).some((kind) => running(party, kind));
   }
@@ -204,7 +209,7 @@ module.exports = (G) => {
     if (party.bt > until || b.phase + 1 < k.star) p.want = null;
     else if (p.cds[i] <= 0 && canCast(party, k)) {
       p.want = null;
-      p.cds[i] = k.cd * P.PHASE_CD[Math.min(b.phase, 2)];
+      p.cds[i] = k.cd * P.PHASE_CD[Math.min(b.phase, 2)] * party.mod.cooldown;
       if (k.show) startShow(party);
       else {
         const live = p.aim;
@@ -216,6 +221,29 @@ module.exports = (G) => {
     }
   }
 
+  // 코드로 부르는 스킬 (1성, 2성). 스킬마다 쿨타임이 있고 다 합쳐 CODE_GAP 초에 하나. 못 쓰면 이유를 돌려준다
+  const CODE_GAP = 1.2;
+  function word(party, id, x, y) {
+    const b = party.boss;
+    const p = party.bossP;
+    const k = skillOf(id);
+    if (party.bt < b.trans || party.bt < b.stun) return '지금은 움직일 수 없어요';
+    const wait = Math.max(p.wordAt, p.wordCds[id] || 0) - party.bt;
+    if (wait > 0) return `${id}() 는 ${Math.ceil(wait * 10) / 10}초 뒤에 나가요`;
+    if (!canCast(party, k)) return `${id}() 는 다른 기술이 끝나야 나가요`;
+    const near = [...party.players.values()].filter((q) => q.state === 'alive').sort((q, r) => Math.hypot(q.x - b.x, q.y - b.y) - Math.hypot(r.x - b.x, r.y - b.y))[0];
+    if (!near) return '노릴 사람이 없어요';
+    const live = p.aim;
+    p.aim = { x: Math.max(0, Math.min(C.W, x ?? near.x)), y: Math.max(0, Math.min(C.H, y ?? near.y)), state: 'alive' };
+    G.doAction(party, acts.get(id));
+    if (b.act && b.act.type === 'jump') b.act.spot = p.aim;
+    p.aim = live;
+    p.wordAt = party.bt + CODE_GAP;
+    p.wordCds[id] = party.bt + k.cd;
+    return '';
+  }
+  const WORDS = SKILLS.filter((k) => k.star < 3).map((k) => ({ skill: k.id, id: k.id === 'stop' ? 'redlight' : k.id, /* stop() 은 코드 끄기 */ d: `${k.name}: ${k.desc}` }));
+
   function view(party, now) {
     const p = party.bossP;
     const who = p || party.players.get(party.bossId);
@@ -225,6 +253,10 @@ module.exports = (G) => {
       bossName: who ? G.shownName(who.name) : '',
       look: party.look,
       picks: party.picks,
+      canCode: (!!who && G.canCode(who.name)) || undefined,
+      code: party.codeBoss || undefined,
+      jobs: (on && party.codeBoss && p.jobs.length) || undefined,
+      bug: on && party.codeBoss ? G.DEV.bugView(party) : undefined,
       cds: on ? p.cds.map((v) => Math.round(v * 10) / 10) : [],
       seq: p ? p.seq || 0 : 0,
       ep: p ? p.ep || 0 : 0,
@@ -235,5 +267,5 @@ module.exports = (G) => {
   const maxHp = (n) => Math.round(P.HP * (1 + P.HP_EXTRA * (Math.max(1, n) - 1)));
   const publicSkills = SKILLS.map(({ id, name, icon, cd, desc, big, star }) => ({ id, name, icon, cd, desc, star, big: !!big, aim: AIM[id] || '', r: acts.get(id)?.r || 0 }));
 
-  return { P, DIFF, SKILLS, publicSkills, create, size, claim, choose, prepare, back, leave, verdict, aim, press, move, moveTo, control, view, maxHp };
+  return { word, WORDS, P, DIFF, SKILLS, publicSkills, create, size, claim, choose, prepare, back, leave, verdict, aim, press, move, moveTo, control, view, maxHp };
 };

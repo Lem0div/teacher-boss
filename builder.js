@@ -1,6 +1,7 @@
 // 히든 직업 빌더: 친 코드를 진짜로 실행한다. 문법과 해석기는 shared/builder.js, 여기는 명령어의 효과
 const { INF, depth, GAP, type, parse, steps } = require('./shared/builder');
 const STEP_MS = 60; // 명령 하나와 다음 명령 사이
+const LOOP_MS = { laser: 200, bomb: 450, fire: 100 }; // repeat(∞): 하나가 끝나면 다음 것
 const RUN_MS = 250; // 실행과 다음 실행 사이
 const UNIT = { fire: 2, laser: 2.5, bomb: 3 }; // 숫자 1 의 데미지 (여기에 직업 배수 build 가 곱해진다)
 const HEAL = { max: 5, cd: 4000 };
@@ -14,6 +15,7 @@ module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerab
     p.lastLine = []; // 마지막에 실행한 줄 (빈 줄에서 엔터를 치면 다시 실행)
     p.env = { x: 1 };
     p.prog = null; // 실행 중인 코드
+    p.loop = false; // 그 코드가 repeat(∞) 인지
     p.next = null; // 차례를 기다리는 줄
     p.stepAt = 0;
     p.runAt = 0;
@@ -66,6 +68,12 @@ module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerab
       say(party, p, '코드를 먼저 쳐요!', true);
       return false;
     }
+    if (!typed && p.prog && p.loop) {
+      p.prog = null;
+      p.next = null;
+      say(party, p, '반복을 멈췄어요. V 를 또 누르면 다시 시작!');
+      return true;
+    }
     p.line = [];
     if (typed) p.prog = null;
     p.next = line; // update 가 차례가 되면 실행한다
@@ -87,6 +95,7 @@ module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerab
     p.runAt = now + (party.pvp ? PVP.run : RUN_MS);
     p.prog = steps(prog, p.env, party.pvp ? PVP.repeat : undefined);
     p.stepAt = now;
+    p.loop = false;
     party.events.push(['crun', p.id, Math.round(p.x), Math.round(p.y)]);
     return true;
   }
@@ -122,8 +131,12 @@ module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerab
         const s = p.prog.next();
         if (s.done) p.prog = null;
         else {
-          exec(party, p, s.value[0], s.value[1], now);
-          p.stepAt += STEP_MS;
+          const [id, v, loop] = s.value;
+          if (loop && !p.loop) say(party, p, '계속 반복 중! V 를 누르면 멈춰요');
+          p.loop = !!loop;
+          // 끝없이 돌 때 쿨타임인 heal, shield 는 조용히 넘어간다
+          if (!(loop && (p.wordAt[id] || 0) > now)) exec(party, p, id, v, now);
+          p.stepAt += (loop && LOOP_MS[id]) || STEP_MS;
         }
       }
       if (p.next && !p.prog && now >= p.runAt) run(party, p, now);
@@ -135,6 +148,6 @@ module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerab
 
   // 화면에 보낼 것: 치는 줄, x, 마지막 줄, heal·shield 쿨타임(ms), 실행 중인지
   const cd = (p, id, now) => Math.max(0, (p.wordAt[id] || 0) - now);
-  const view = (p, now) => [p.line.join(' '), p.env.x, p.lastLine.join(' '), cd(p, 'heal', now), cd(p, 'shield', now), p.prog ? 1 : 0];
+  const view = (p, now) => [p.line.join(' '), p.env.x, p.lastLine.join(' '), cd(p, 'heal', now), cd(p, 'shield', now), p.prog ? (p.loop ? 2 : 1) : 0];
   return { reset, press, update, view, exec };
 };

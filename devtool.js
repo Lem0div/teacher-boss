@@ -4,8 +4,11 @@ const Gun = require('./shared/gun');
 const MAX_TEXT = 3000;
 const MAX_JOBS = 5; // 동시에 도는 코드 수
 const MAX_SHOTS = 300;
+// PVP 버그발생: 도전자 팀이 같이 쓰는 기술. 코드 보스는 평소 tough 배, 버그 중에는 weak 배로 아프다
+const BUG = { first: 10, secs: 8, cd: 20, tough: 0.25, weak: 3 };
+const CTL = { ms: 2500, rest: 5000 }; // 코드 보스가 도전자를 조종하는 시간과 그 뒤 못 하는 시간
 
-module.exports = ({ C, exec, killCheck, surviving, shownName, clearShow }) => {
+module.exports = ({ C, exec, killCheck, surviving, shownName, clearShow, pvp }) => {
   const reset = (p) => {
     p.mod = { damage: 1, speed: 1 };
     p.gun = null;
@@ -14,8 +17,82 @@ module.exports = ({ C, exec, killCheck, surviving, shownName, clearShow }) => {
     p.coding = false; // 창을 연 동안은 무적 (움직일 수가 없어서)
     p.codeAt = 0;
     p.codeN = 0;
+    p.ctl = null; // PVP 코드 보스가 조종하는 중 { mode, until }
+    p.ctlFree = 0; // 이때까지는 다시 조종 못 한다
   };
-  const resetParty = (party) => (party.mod = { damage: 1, speed: 1, attack: true, guard: true, bulletSpeed: 1, bulletSize: 1 });
+  const fresh = () => ({ damage: 1, speed: 1, cooldown: 1, attack: true, guard: true, bulletSpeed: 1, bulletSize: 1 });
+  const resetParty = (party) => {
+    party.mod = fresh();
+    party.bug = { on: false, until: 0, at: BUG.first };
+    party.cap = Infinity; // 코드 보스가 코드로 회복할 수 있는 한계
+  };
+
+  // ---------- 상대의 움직임 ----------
+  const MOVES = [['"stop"', '제자리에 세우기'], ['"follow"', '나를 따라오기'], ['"away"', '나한테서 도망가기'], ['"circle"', '내 둘레를 빙글빙글'], ['"shake"', '좌우로 왔다 갔다'], ['"left"', '왼쪽으로만'], ['"right"', '오른쪽으로만'], ['"up"', '위로만'], ['"down"', '아래로만']];
+  const NAMES = MOVES.map((v) => v[0].slice(1, -1));
+  const modeOf = (v, more = []) => {
+    const all = ['normal', ...NAMES, ...more];
+    if (!all.includes(v)) throw new ScriptError('ValueError', `움직임은 ${all.map((k) => `"${k}"`).join(', ')} 중에 골라요`);
+    return v;
+  };
+  // o 가 me 를 기준으로 갈 곳
+  function goal(mode, o, me, t) {
+    if (mode === 'follow') return [me.x, me.y];
+    if (mode === 'away') return [o.x * 2 - me.x + 1, o.y * 2 - me.y];
+    if (mode === 'circle') {
+      const a = Math.atan2(o.y - me.y, o.x - me.x) + 0.7;
+      return [me.x + Math.cos(a) * 260, me.y + Math.sin(a) * 260];
+    }
+    if (mode === 'shake') return [o.x + (Math.floor(t * 1.4) % 2 ? 400 : -400), o.y];
+    return [o.x + (mode === 'left' ? -400 : mode === 'right' ? 400 : 0), o.y + (mode === 'up' ? -400 : mode === 'down' ? 400 : 0)];
+  }
+  // 보스가 갈 곳 (b.mv = { mode, id } 또는 { x, y })
+  function path(party) {
+    const b = party.boss;
+    const { mode, id: who, x, y } = b.mv;
+    if (mode) {
+      const me = party.players.get(who);
+      return me ? goal(mode, b, me, party.bt) : [b.x, b.y];
+    }
+    if (Math.hypot(b.x - x, b.y - y) < 6) b.mv = null;
+    return [x, y];
+  }
+  // 조종당하는 도전자의 방향키. 조종이 아니면 null
+  function steer(party, p, now) {
+    if (!p.ctl) return null;
+    if (now >= p.ctl.until || !party.boss || party.show || bugged(party)) {
+      p.ctl = null;
+      p.ep++; // 화면이 서버의 위치에서 다시 시작하게
+      return null;
+    }
+    p.autoAt = 0;
+    const i = p.input;
+    if (p.ctl.mode === 'reverse') return { up: i.down, down: i.up, left: i.right, right: i.left };
+    const [x, y] = goal(p.ctl.mode, p, party.boss, party.bt);
+    return { left: x < p.x - 8, right: x > p.x + 8, up: y < p.y - 8, down: y > p.y + 8 };
+  }
+
+  // ---------- PVP 버그발생 ----------
+  const bugged = (party) => !!party.bug && party.bug.on;
+  const wound = (party) => (!party.pvp || !party.codeBoss ? 1 : bugged(party) ? BUG.weak : BUG.tough);
+  function bug(party, p, now) {
+    if (!party || !party.pvp || !party.codeBoss || !party.bossP || party.status !== 'playing' || !party.boss || party.boss.intro > 0) return false;
+    if (!p || p.state !== 'alive' || party.bug.on || party.bt < party.bug.at) return false;
+    const b = party.boss;
+    const boss = party.bossP;
+    const from = Math.max(party.bt, b.trans); // 페이즈가 바뀌는 무적 시간은 빼고 센다
+    party.bug = { on: true, until: from + BUG.secs, at: from + BUG.secs + BUG.cd };
+    party.mod = fresh();
+    boss.jobs = [];
+    boss.coding = false;
+    for (const q of party.players.values()) q.mod.speed = 1;
+    if (party.show) clearShow(party);
+    party.events.push(['bug', Math.round(b.x), Math.round(b.y), shownName(p.name), BUG.secs]);
+    say(party, boss, `BugError: ${shownName(p.name)} 이(가) 버그를 냈어요. ${BUG.secs}초 동안 코드를 못 써요`, 1);
+    return true;
+  }
+  // [버그가 끝날 때까지, 다시 쓸 때까지] 초
+  const bugView = (party) => [party.bug.on ? Math.max(0.1, Math.round((party.bug.until - party.bt) * 10) / 10) : 0, Math.max(0, Math.round((party.bug.at - party.bt) * 10) / 10)];
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const id = (name) => (String(name).trim().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '') || '이름없음').replace(/^(\d)/, '_$1');
 
@@ -26,7 +103,110 @@ module.exports = ({ C, exec, killCheck, surviving, shownName, clearShow }) => {
   const MULS = [['1', '원래대로'], ['2', '2배'], ['10', '10배'], ['1000', '1000배'], ['0', '없애기']];
   const SECS = [['3', '3초'], ['10', '10초'], ['999', '아주 오래'], ['0', '바로 끝']];
 
+  // PVP 코드 보스가 만질 수 있는 것. 도전자를 바로 쓰러뜨릴 수는 없고, 바꾼 것은 버그가 나면 전부 풀린다
+  function bossWorld(party, p, now) {
+    const b = party.boss;
+    const m = party.mod;
+    const print = (msg) => say(party, p, String(msg).slice(0, 300), 0);
+    const no = (why) => {
+      if (p.again) return; // while 로 도는 중에는 조용히
+      say(party, p, why, 1);
+    };
+    // 조종: 한 번에 2.5초, 끝나고 5초는 못 한다
+    const control = (q, fn) => {
+      if (q.state !== 'alive') return no(`${shownName(q.name)} 은(는) 지금 쓰러져 있어요`);
+      if (now < q.ctlFree && q.ctlTick !== now) return no(`${shownName(q.name)} 은(는) ${Math.ceil((q.ctlFree - now) / 1000)}초 뒤에 다시 조종할 수 있어요`);
+      if (party.show) return no('특별 능력 중에는 조종할 수 없어요');
+      q.ctlTick = now; // 같은 순간의 x, y 는 같이 바꿀 수 있게
+      fn();
+    };
+    const drag = (q, x, y) => control(q, () => {
+      q.x = clamp(x, 20, C.W - 20);
+      q.y = clamp(y, 20, C.H - 20);
+      q.ep++;
+      q.bud = 0;
+      q.ctlFree = now + CTL.rest;
+      q.invUntil = Math.max(q.invUntil, now + 500);
+    });
+    const foe = (q, name) => ({
+      name,
+      attrs: {
+        move: {
+          d: '움직임 (2.5초 동안)', text: true, vals: [['"reverse"', '방향키 반대로'], ...MOVES], get: () => (q.ctl ? q.ctl.mode : 'normal'),
+          set: (v) => {
+            modeOf(v, ['reverse']);
+            if (v === 'normal') return void (q.ctl && (q.ctl.until = 0));
+            control(q, () => {
+              q.ctl = { mode: v, until: now + CTL.ms };
+              q.ctlFree = now + CTL.ms + CTL.rest;
+              q.dashLeft = 0;
+              party.events.push(['ctl', q.id, v]);
+            });
+          },
+        },
+        speed: field('이동 속도 (0.6~1.5배)', q.mod, 'speed', 0.6, 1.5, [['0.6', '제일 느리게'], ['1', '원래대로']]),
+        x: { d: '가로 위치 (0~1600)', vals: [['800', '가운데'], ['me.x', '내 자리']], get: () => q.x, set: (v) => drag(q, v, q.y) },
+        y: { d: '세로 위치 (0~1200)', vals: [['600', '가운데'], ['me.y', '내 자리']], get: () => q.y, set: (v) => drag(q, q.x, v) },
+        hp: read('체력 (보기만)', () => q.hp),
+      },
+    });
+    const jump = (x, y) => {
+      if (party.bt < p.teleAt && p.teleTick !== now) return no(`순간 이동은 ${Math.ceil(p.teleAt - party.bt)}초 뒤에 할 수 있어요`);
+      if (b.act || party.show) return no('기술을 쓰는 중에는 순간 이동을 못 해요');
+      p.teleTick = now;
+      p.teleAt = party.bt + 4;
+      b.x = clamp(x, C.BOSS_R + 8, C.W - C.BOSS_R - 8);
+      b.y = clamp(y, C.BOSS_R + 8, C.H - C.BOSS_R - 8);
+      p.ep++;
+      p.bud = 0;
+    };
+    const bulk = (d, k, a, z, vals, on) => ({ d, vals, get: () => m[k], set: (v) => { const n = clamp(v, a, z); on(n / m[k]); m[k] = n; } });
+    const roots = {
+      me: {
+        name: 'me', d: '나 (보스)',
+        attrs: {
+          hp: { d: '체력 (버그 때 다친 만큼은 회복 안 됨)', vals: [['me.max_hp', '끝까지 회복']], get: () => b.hp, set: (v) => (b.hp = clamp(v, 1, Math.max(b.hp, Math.min(b.maxHp, party.cap)))) },
+          max_hp: read('최대 체력', () => b.maxHp),
+          damage: field('주는 데미지 (0.5~2배)', m, 'damage', 0.5, 2, [['2', '제일 세게'], ['1', '원래대로']]),
+          speed: field('이동 속도 (0.5~2배)', m, 'speed', 0.5, 2, [['2', '제일 빠르게'], ['1', '원래대로']]),
+          cooldown: field('1~6번 스킬 쿨타임 (0.5~1배)', m, 'cooldown', 0.5, 1, [['0.5', '절반'], ['1', '원래대로']]),
+          x: { d: '가로 위치 (0~1600, 4초에 한 번)', vals: [['800', '가운데']], get: () => b.x, set: (v) => jump(v, b.y) },
+          y: { d: '세로 위치 (0~1200, 4초에 한 번)', vals: [['600', '가운데']], get: () => b.y, set: (v) => jump(b.x, v) },
+          phase: read('지금 페이즈', () => b.phase + 1),
+        },
+      },
+      enemy: { name: 'enemy', d: '도전자들', probe: p, items: () => [...party.players.values()].map((q) => foe(q, id(shownName(q.name)))), item: (q) => foe(q, 'enemy'), attrs: {} },
+      bullets: {
+        name: 'bullets', d: '내가 쏜 탄',
+        attrs: {
+          speed: bulk('탄 속도 (0.5~1.6배)', 'bulletSpeed', 0.5, 1.6, [['1.6', '제일 빠르게'], ['1', '원래대로']], (k) => party.bullets.forEach((q) => { q.vx *= k; q.vy *= k; })),
+          size: bulk('탄 크기 (0.5~2배)', 'bulletSize', 0.5, 2, [['2', '제일 크게'], ['1', '원래대로']], (k) => party.bullets.forEach((q) => (q.r = Math.max(1, Math.round(q.r * k))))),
+          count: read('지금 몇 개', () => party.bullets.length),
+        },
+      },
+      print: { d: '글자 띄우기', call: (...a) => print(a.map(show).join(' ')) },
+      stop: { d: '돌고 있는 코드 다 끄기', noarg: true, call: () => { for (const j of p.jobs) j.dead = true; print('다 껐어요'); } },
+      help: { d: '쓸 수 있는 것 보기', noarg: true, call: () => { for (const [k, r] of Object.entries(roots)) print(`${k}${r.call ? '( )' : ''}  ${r.d}`); } },
+    };
+    for (const q of party.players.values()) {
+      let k = id(shownName(q.name));
+      while (Object.hasOwn(roots.enemy.attrs, k)) k += '_2';
+      roots.enemy.attrs[k] = { d: '도전자', ...foe(q, k) };
+    }
+    for (const w of pvp().WORDS)
+      roots[w.id] = {
+        d: w.d, noarg: true, top: true,
+        call: (x, y) => {
+          if ([x, y].some((v) => v !== undefined && typeof v !== 'number')) throw new ScriptError('TypeError', `${w.id}(가로, 세로) 에는 숫자를 넣어요`);
+          const why = pvp().word(party, w.skill, x, y);
+          if (why) no(why);
+        },
+      };
+    return { roots, vars: p.vars, print };
+  }
+
   function world(party, p, now) {
+    if (party.pvp) return bossWorld(party, p, now);
     const b = party.boss;
     const m = party.mod;
     const player = (q, name) => ({
@@ -74,6 +254,14 @@ module.exports = ({ C, exec, killCheck, surviving, shownName, clearShow }) => {
         attack: { d: '공격할지 (True, False)', vals: [['False', '공격 안 함'], ['True', '공격함']], get: () => m.attack, set: (v) => (m.attack = !!v) },
         guard: { d: '한 방에 안 죽게 보호 (True, False)', vals: [['False', 'inf 데미지면 한 방'], ['True', '보호함']], get: () => m.guard, set: (v) => (m.guard = !!v) },
         stun: { d: '기절 (초)', vals: SECS, get: () => Math.max(0, b.stun - party.bt), set: (v) => (b.stun = party.bt + clamp(v, 0, 1e6)) },
+        move: { d: '움직임', text: true, vals: [...MOVES, ['"normal"', '원래대로']], get: () => (b.mv ? b.mv.mode || 'go' : 'normal'), set: (v) => (b.mv = modeOf(v) === 'normal' ? null : { mode: v, id: p.id }) },
+        go: {
+          d: '그 자리로 걸어가게 하기 go(가로, 세로)', vals: [['800, 600', '가운데'], ['me.x, me.y', '내 자리']],
+          call: (x, y) => {
+            if (typeof x !== 'number' || typeof y !== 'number') throw new ScriptError('TypeError', 'go(800, 600) 처럼 숫자 두 개를 넣어요');
+            b.mv = { x: clamp(x, C.BOSS_R + 8, C.W - C.BOSS_R - 8), y: clamp(y, C.BOSS_R + 8, C.H - C.BOSS_R - 8) };
+          },
+        },
         x: { d: '가로 위치 (0~1600)', vals: [['800', '가운데'], ['me.x', '내 자리']], get: () => b.x, set: (v) => { b.x = b.tx = clamp(v, C.BOSS_R, C.W - C.BOSS_R); } },
         y: { d: '세로 위치 (0~1200)', vals: [['600', '가운데'], ['me.y', '내 자리']], get: () => b.y, set: (v) => { b.y = b.ty = clamp(v, C.BOSS_R, C.H - C.BOSS_R); } },
         phase: read('지금 페이즈', () => b.phase + 1),
@@ -177,6 +365,8 @@ module.exports = ({ C, exec, killCheck, surviving, shownName, clearShow }) => {
 
   function step(party, p, job, now) {
     Object.assign(job.world, world(party, p, now)); // 보스나 탄이 바뀌었을 수 있으니 매번 새로
+    p.again = job.ran; // 두 번째 틱부터
+    job.ran = true;
     try {
       const r = job.it.next();
       if (r.done) job.dead = true;
@@ -188,7 +378,7 @@ module.exports = ({ C, exec, killCheck, surviving, shownName, clearShow }) => {
     }
   }
 
-  const ready = (party, p) => !!p && !!p.job.build && !party.pvp && party.status === 'playing' && !!party.boss && !(party.boss.intro > 0);
+  const ready = (party, p) => !!p && (party.pvp ? party.codeBoss && p === party.bossP && !bugged(party) : !!p.job.build) && party.status === 'playing' && !!party.boss && !(party.boss.intro > 0);
 
   function code(party, p, text, now) {
     if (!ready(party, p) || typeof text !== 'string' || text.length > MAX_TEXT) return false;
@@ -221,9 +411,14 @@ module.exports = ({ C, exec, killCheck, surviving, shownName, clearShow }) => {
   }
 
   function update(party, now) {
-    for (const p of party.players.values()) {
-      if (!p.job.build) continue;
-      if (p.coding && p.state === 'alive') p.invUntil = Math.max(p.invUntil, now + 120);
+    if (party.bug.on && party.bt >= party.bug.until && party.boss) {
+      party.bug.on = false;
+      party.cap = party.boss.hp; // 버그 때 입은 상처는 남는다
+      party.events.push(['bugend']);
+    }
+    for (const p of party.pvp ? (party.codeBoss && party.bossP ? [party.bossP] : []) : party.players.values()) {
+      if (!party.pvp && !p.job.build) continue;
+      if (p.coding && !party.pvp && p.state === 'alive') p.invUntil = Math.max(p.invUntil, now + 120);
       if (!p.jobs.length) continue;
       for (const j of [...p.jobs]) if (!j.dead && now >= j.at && party.boss) step(party, p, j, now);
       p.jobs = p.jobs.filter((j) => !j.dead);
@@ -239,15 +434,15 @@ module.exports = ({ C, exec, killCheck, surviving, shownName, clearShow }) => {
         Object.entries(attrs).map(([k, a]) => {
           const e = { d: a.d };
           if (a.vals) e.vals = a.vals;
-          if (a.call) Object.assign(e, { fn: true, noarg: a.noarg });
+          if (a.call) Object.assign(e, { fn: true, noarg: a.noarg, top: a.top });
           if (a.get) Object.assign(e, { v: blank ? 0 : val(a.get()), ro: !a.set || undefined });
           if (a.attrs) e.attrs = tree(a.attrs);
-          if (a.item) e.item = tree(a.item(k === 'team' ? p : {}).attrs, true);
+          if (a.item) e.item = tree(a.item(a.probe || (k === 'team' ? p : {})).attrs, true);
           return [k, e];
         })
       );
     return tree(world(party, p, now).roots);
   }
   const open = (party, p, on) => (p.coding = !!on && ready(party, p));
-  return { reset, resetParty, code, update, info, open };
+  return { reset, resetParty, code, update, info, open, path, steer, bug, bugged, bugView, wound };
 };
