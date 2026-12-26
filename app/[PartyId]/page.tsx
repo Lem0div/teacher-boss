@@ -1708,7 +1708,7 @@ export default function PartyPage() {
     };
 
     // 수학: y = ax 그래프. 쉬지 않고 도는 직선 + 도는 방향 화살표
-    // a 가 계속 바뀌므로 기울기는 0.1 단위로. 거의 세로일 때는 아주 큰 값이라 ±로 표시
+    // a 가 계속 바뀌므로 기울기는 0.1 단위로. 거의 세로일 때는 극한으로 표시
     const big = (...a: Parameters<typeof txt>) => {
       // 카메라가 물러난 만큼 글씨를 키움
       a[4] *= 2;
@@ -1717,7 +1717,7 @@ export default function PartyPage() {
     };
     const eq = (ang: number) => {
       const v = Math.round(Math.tan(ang) * 10) / 10;
-      return Math.abs(v) > 20 ? 'y = (아주 큰 수)x' : `y = ${v.toFixed(1)}x`;
+      return Math.abs(v) > 20 ? `lim n→${v < 0 ? '-' : ''}∞  y = nx` : `y = ${v.toFixed(1)}x`;
     };
     const drawGraph = (ctx: Ctx, s: PartyState, t: number) => {
       const h = s.hazards.find((q) => q.k === 'graph');
@@ -4235,7 +4235,7 @@ export default function PartyPage() {
               <div className="ov-card card tape">
                 <h2>파티원 모으는 중</h2>
                 <div className="ov-sub">
-                  {teacher?.name} · <span style={{ color: dc, fontFamily: 'var(--title)' }}>{diff?.name}</span> · {diff?.desc}
+                  {teacher?.name} · <span style={{ color: dc, fontFamily: 'var(--title)' }}>{diff?.name}</span> · {teacher?.survive ? `3페이즈 · 모두 ${teacher.survive * 3}초 버티기` : teacher?.minPhases ? diff?.desc.replace(/^\d페이즈/, `${teacher.minPhases}페이즈`) : diff?.desc}
                 </div>
                 <div className="slots">
                   {Array.from({ length: maxP }, (_, i) => {

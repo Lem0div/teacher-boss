@@ -34,13 +34,13 @@
 // survive: 무적 보스. 페이즈마다 이만큼(초) 버티면 결정적 증거가 떨어지고, 주우면 한 페이즈가 날아간다
 // 페이즈의 also: actions 와 따로 동시에 돌아가는 두 번째 공격 줄
 const BULLETS = [
-  { type: 'rain', n: 16, speed: 185, r: 6, shape: 1, color: 0, cd: 1.5 },
-  { type: 'fan', n: 9, speed: 200, spread: 0.3, r: 6, shape: 2, color: 7, cd: 1.1 },
-  { type: 'spiral', count: 26, arms: 2, speed: 160, r: 5, shape: 2, color: 3, interval: 0.14, step: 0.42, cd: 2.4 },
-  { type: 'cross', arms: 3, dur: 2.4, interval: 0.2, speed: 170, rotSpeed: 0.9, r: 5, shape: 4, color: 2, cd: 2.4 },
-  { type: 'homing', name: '자석 구슬', count: 3, speed: 105, turn: 1.6, life: 2.4, r: 8, shape: 3, color: 3, cd: 1.6 },
-  { type: 'side', name: '지구본 데굴데굴', n: 5, speed: 165, r: 17, shape: 5, color: 2, cd: 1.9 },
-  { type: 'side', n: 10, speed: 190, r: 6, shape: 1, color: 5, cd: 1.5 },
+  { type: 'rain', n: 16, speed: 185, r: 10, shape: 1, color: 0, cd: 1.5 },
+  { type: 'fan', n: 9, speed: 200, spread: 0.3, r: 10, shape: 2, color: 7, cd: 1.1 },
+  { type: 'spiral', count: 26, arms: 2, speed: 160, r: 9, shape: 2, color: 3, interval: 0.14, step: 0.42, cd: 2.4 },
+  { type: 'cross', arms: 3, dur: 2.4, interval: 0.2, speed: 170, rotSpeed: 0.9, r: 9, shape: 4, color: 2, cd: 2.4 },
+  { type: 'homing', name: '자석 구슬', count: 3, speed: 105, turn: 1.6, life: 2.4, r: 12, shape: 3, color: 3, cd: 1.6 },
+  { type: 'side', name: '지구본 데굴데굴', n: 5, speed: 165, r: 26, shape: 5, color: 2, cd: 1.9 },
+  { type: 'side', n: 10, speed: 190, r: 10, shape: 1, color: 9, cd: 1.5 },
 ];
 const SKILLS = [
   { type: 'slam', name: '국어사전 쿵!', obj: 'book', r: 58, warn: 1.2, dmg: 1, extra: 4, cd: 1.3 },
@@ -290,8 +290,8 @@ module.exports = [
     hp: 240,
     speed: 1.2,
     survive: 60,
-    hard: { dmg: 1, cd: 0.6, warn: 1, bullet: 0.9, dens: 1.1, phases: 3 },
-    alsoCd: 1.8, // 두 번째 공격 줄의 간격 배율
+    hard: { dmg: 1, cd: 0.5, warn: 1, bullet: 0.9, dens: 1.3, phases: 3 },
+    alsoCd: 1.3, // 두 번째 공격 줄의 간격 배율
     touch: 0.05, // 맞은 뒤 무적이 없는 대신, 닿아 있는 동안 1/30초마다 이만큼만 깎인다
     desc: '[무적] 때려도 안 깎인다! 다섯 과목 기술을 전부, 엄청 빨리 쓴다. 60초를 버틸 때마다 떨어지는 [흑역사 증거]를 주우면 멘탈에 치명상! 세 번이면 승리.',
     phases: [

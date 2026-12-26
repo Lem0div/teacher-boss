@@ -2072,7 +2072,8 @@ function bossAgo(party, lag) {
 function strike(party, dmg, src, inside) {
   for (const p of alivePlayers(party)) party.late.push({ at: party.bt + p.lag, id: p.id, dmg, src, inside });
 }
-const STING_S = 0.4;
+const STING_S = 0.7;
+const BODY_R = 10; // 학생주임의 탄은 몸 어디를 스쳐도 닿은 것
 function updateLate(party, now) {
   const wait = [];
   const due = [];
@@ -2544,7 +2545,7 @@ function update(party, now, dt) {
       for (let i = 0; i < party.bullets.length; i++) {
         const bl = party.bullets[i];
         if (bt - bl.born < p.lag) continue; // 아직 그 사람 화면에는 없는 탄
-        if (Math.hypot(bl.x - bl.vx * p.lag - p.x, bl.y - bl.vy * p.lag - p.y) < bl.r + C.HIT_R) {
+        if (Math.hypot(bl.x - bl.vx * p.lag - p.x, bl.y - bl.vy * p.lag - p.y) < bl.r + (surviving(party) ? BODY_R : C.HIT_R)) {
           if (surviving(party) && party.teacher.touch) {
             // 탄은 사라지지 않고 뚫고 지나간다
             hurt(party, p, 1, now, 'bullet');
