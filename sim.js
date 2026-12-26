@@ -432,7 +432,7 @@ function runGame(jobIds, teacherId, diffId, level) {
     livesLost,
     revives,
     phase: party.boss.phase,
-    progress: 1 - party.boss.hp / party.boss.maxHp,
+    progress: G.progress(party),
     rank: G.rankOf(G.rankValue(party)),
   };
 }

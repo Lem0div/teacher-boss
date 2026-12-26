@@ -194,11 +194,17 @@ function healthRatio(party) {
 
 // 등급 점수: "지금처럼 이기면 받을 점수" x 보스를 깎은 진행도. 전투 시작 E → 보스를 깎을수록 A 쪽으로 올라가고,
 // 맞을수록 올라갈 수 있는 최대 등급이 낮아진다. 이기면 B 이상, 지면 최대 C.
+// 보스를 얼마나 깎았나 0~1 (버티기는 버틴 시간)
+function progress(party) {
+  const b = party.boss;
+  const hp = surviving(party) && b.hp > 0 ? (2 - b.phase) * party.teacher.survive + (b.left ?? party.teacher.survive) : b.hp;
+  return clamp(1 - hp / b.maxHp, 0, 1);
+}
 function rankValue(party) {
   const b = party.boss;
   if (!b) return 0;
   // 이기면 B 이상(남은 체력 많으면 A), 지면 진행도에 따라 최대 C
-  const prog = clamp(1 - b.hp / b.maxHp, 0, 1);
+  const prog = progress(party);
   const best = 0.6 + 0.27 * healthRatio(party);
   let v = prog * best;
   // 성적표를 주우면 그 순간 그 성적이 되고, 거기서부터 다시 보스를 깎은 만큼 올라간다
@@ -257,6 +263,8 @@ function resetPlayer(p, i, n) {
   p.state = 'alive';
   p.respawnAt = 0;
   p.revive = 0;
+  p.stingAt = 0;
+  p.sting = 0;
   p.invUntil = 0; // 피격/부활/스킬 무적 (깜빡임)
   p.dinvUntil = 0; // 대시 무적 (깜빡임 없음)
   p.shooting = false;
@@ -955,7 +963,8 @@ function updateSurvive(party, dt) {
     if (Math.ceil(b.left) < was) party.score += Math.round(20 * party.diff.score * C.SCORE_MUL);
     if (b.left <= 0) dropProof(party);
   }
-  if (b.hp > 0) b.hp = Math.max(0.01, (2 - b.phase) * each + b.left);
+  // 체력은 그대로 있다가 증거를 주운 순간에만 한 번에 깎인다
+  if (b.hp > 0) b.hp = (3 - b.phase) * each;
 }
 // 두 번째 공격 줄: 탄막만 따로 계속 (움직이면 안 되는 동안에는 쉰다)
 function alsoFire(party, dt) {
@@ -966,7 +975,7 @@ function alsoFire(party, dt) {
   if (b.cd2 > 0) return;
   const a = thin(party, also[Math.floor(Math.random() * also.length)]);
   doAction(party, a.name ? { ...a, name: '' } : a);
-  b.cd2 = a.cd * party.diff.cd * (party.teacher.alsoCd || 1.5);
+  b.cd2 = (a.cd * party.diff.cd * (party.teacher.alsoCd || 1.5)) / (party.diff.id === 'final' ? 1.8 : 1); // 기말고사는 더 자주
 }
 // 난이도별 탄 개수 줄이기
 function thin(party, a) {
@@ -1989,7 +1998,8 @@ function updateMinions(party, now, dt) {
       if (party.bt >= m.until) {
         m.dead = true;
         party.events.push(['bombx', Math.round(m.x), Math.round(m.y)]);
-        for (const p of alive) hurt(party, p, m.dmg, now, 'bomb');
+        if (surviving(party)) strike(party, m.dmg, 'bomb', () => true);
+        else for (const p of alive) hurt(party, p, m.dmg, now, 'bomb');
       }
       continue;
     }
@@ -1997,7 +2007,8 @@ function updateMinions(party, now, dt) {
       if (Math.hypot(p.x - (m.x - m.vx * p.lag), p.y - (m.y - m.vy * p.lag)) < m.r + C.HIT_R) {
         const hit = hurt(party, p, m.dmg, now, 'minion');
         // 쫓아오는 녀석은 부딪히면 터짐
-        if (hit && m.kind === 0) {
+        if (surviving(party)) m.rub = (m.rub || 0) + 1;
+        if ((hit || m.rub > 10) && m.kind === 0) {
           m.dead = true;
           party.events.push(['mpop', Math.round(m.x), Math.round(m.y), m.look]);
         }
@@ -2017,6 +2028,18 @@ function updateMinions(party, now, dt) {
 const AREA = new Set(['circle', 'land', 'pool', 'tiles', 'gaze', 'share', 'spread', 'mugung', 'bomb', 'seal', 'fail']);
 function hurt(party, p, dmg, now, src) {
   if (p.state !== 'alive' || now < p.invUntil || (now < p.dinvUntil && !AREA.has(src)) || dmg <= 0) return false;
+  if (surviving(party) && party.teacher.touch) {
+    // 학생주임: 맞은 뒤 무적이 없고 닿아 있는 동안 조금씩 계속 깎인다. 표시는 0.25초마다 모아서
+    p.hp = Math.round((p.hp - party.teacher.touch) * 100) / 100;
+    p.sting = (p.sting || 0) + party.teacher.touch;
+    if (party.bt >= (p.stingAt || 0) || p.hp <= 0) {
+      party.events.push(['ph', p.id, Math.round(p.x), Math.round(p.y), Math.round(p.sting * 100) / 100, src || 'bullet', 1]);
+      p.sting = 0;
+      p.stingAt = party.bt + 0.25;
+    }
+    killCheck(party, p, now);
+    return false; // 맞은 걸로 치지 않아서 겹쳐 있으면 계속 닿는다
+  }
   dmg = Math.max(1, Math.round(dmg * party.diff.dmg));
   p.hp -= dmg;
   p.invUntil = now + C.HIT_INV_MS;
@@ -2049,6 +2072,7 @@ function bossAgo(party, lag) {
 function strike(party, dmg, src, inside) {
   for (const p of alivePlayers(party)) party.late.push({ at: party.bt + p.lag, id: p.id, dmg, src, inside });
 }
+const STING_S = 0.4;
 function updateLate(party, now) {
   const wait = [];
   const due = [];
@@ -2057,6 +2081,11 @@ function updateLate(party, now) {
   for (const l of due) {
     const p = party.players.get(l.id);
     if (p && p.state === 'alive' && l.inside(p)) hurt(party, p, l.dmg, now, l.src);
+    // 학생주임: 한 번에 터지는 공격은 STING_S 동안 남아 있다
+    if (surviving(party) && party.teacher.touch) {
+      l.end = l.end ?? party.bt + STING_S;
+      if (party.bt < l.end) party.late.push(l);
+    }
   }
 }
 
@@ -2297,9 +2326,9 @@ function updatePotions(party) {
   }
   // 다친 사람만 마신다 (체력이 가득이면 남겨둠)
   party.potions = party.potions.filter((q) => {
-    const p = alivePlayers(party).find((t) => t.hp < t.maxHp && Math.hypot(t.x - q.x, t.y - q.y) < C.POTION_R);
+    const p = alivePlayers(party).find((t) => t.hp <= t.maxHp - 1 && Math.hypot(t.x - q.x, t.y - q.y) < C.POTION_R);
     if (!p) return true;
-    const amt = Math.min(C.POTION_HEAL, p.maxHp - p.hp);
+    const amt = Math.round(Math.min(C.POTION_HEAL, p.maxHp - p.hp) * 100) / 100;
     p.hp += amt;
     party.events.push(['hl', p.id, Math.round(p.x), Math.round(p.y), amt]);
     return false;
@@ -2516,6 +2545,12 @@ function update(party, now, dt) {
         const bl = party.bullets[i];
         if (bt - bl.born < p.lag) continue; // 아직 그 사람 화면에는 없는 탄
         if (Math.hypot(bl.x - bl.vx * p.lag - p.x, bl.y - bl.vy * p.lag - p.y) < bl.r + C.HIT_R) {
+          if (surviving(party) && party.teacher.touch) {
+            // 탄은 사라지지 않고 뚫고 지나간다
+            hurt(party, p, 1, now, 'bullet');
+            if (p.state !== 'alive') break;
+            continue;
+          }
           party.bullets.splice(i, 1);
           hurt(party, p, bl.dmg || 1, now, 'bullet');
           break;
@@ -2929,6 +2964,7 @@ module.exports = {
   clientConfig,
   bossMaxHp,
   healthRatio,
+  progress,
   rankValue,
   rankOf,
   result,

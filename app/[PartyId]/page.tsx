@@ -394,6 +394,7 @@ export default function PartyPage() {
     const colorOf = (id: string) => playerOf(id)?.color || '#ffffff';
 
     // 체력바 잔상: 맞으면 잠깐 하얗게 남았다가 주르륵 줄어듦
+    let crackAt = -1e9; // 학생주임 체력이 한 번에 깎인 순간
     const ghostOf = (key: string, hp: number, max: number, dt: number) => {
       let g = ghosts.get(key);
       if (!g) {
@@ -568,8 +569,17 @@ export default function PartyPage() {
           const id = String(e[1]);
           const x = n(2);
           const y = n(3);
-          burst(x, y, 12, [RED, '#ffffff'], 210, 4, 0.5);
-          floater(x, y - 20, `-${n(4)}`, RED, 24);
+          burst(x, y, e[6] ? 3 : 12, [RED, '#ffffff'], 210, 4, 0.5);
+          const sting = !!e[6]; // 학생주임: 아주 조금씩 계속
+          floater(x, y - 20, `-${n(4)}`, RED, sting ? 15 : 24);
+          if (sting) {
+            if (id === socket.id) {
+              fx.shake = Math.max(fx.shake, 3);
+              fx.hurt = Math.max(fx.hurt, 0.35);
+              sfx('hurt', 1.5, 0.35);
+            }
+            break;
+          }
           if (id === socket.id) {
             fx.shake = Math.max(fx.shake, 13);
             fx.hurt = 1;
@@ -676,7 +686,7 @@ export default function PartyPage() {
           }
           break;
         case 'hl':
-          floater(n(2), n(3) - 20, `+${e[4]}`, '#3dbf6e', 24);
+          floater(n(2), n(3) - 20, `+${Math.round(n(4) * 10) / 10}`, '#3dbf6e', 24);
           burst(n(2), n(3), 12, ['#3dbf6e', '#ffffff'], 120, 4, 0.6);
           if (String(e[1]) === socket.id) sfx('heal');
           break;
@@ -837,8 +847,12 @@ export default function PartyPage() {
           boom(n(4), n(5), 150, '으악!!', '#ff4d6a', 1.1);
           burst(n(1), n(2), 40, ['#ffd84d', '#ffffff', '#ff9f1c'], 380, 7, 0.8);
           burst(n(4), n(5), 60, ['#ff4d6a', '#ffd84d', '#ffffff'], 520, 8, 1);
-          fx.shake = Math.max(fx.shake, 24);
+          fx.shake = Math.max(fx.shake, 34);
+          fx.flash = 1;
+          fx.flashColor = '255,255,255';
+          crackAt = performance.now();
           sfx('boom', 0.7);
+          sfx('brk');
           break;
         }
         case 'bombok':
@@ -3762,6 +3776,23 @@ export default function PartyPage() {
               const gv = ghostOf('boss', b.hp, b.maxHp, dt);
               const barCol = b.shield ? '#9cc3ff' : frozen ? '#8fd3ff' : b.stun > 0 ? '#ffd84d' : RED;
               gauge(ctx, 248, 38, 346, 16, b.hp / b.maxHp, gv / b.maxHp, barCol);
+              // 한 페이즈가 통째로 날아간 자리: 하얗게 번쩍였다가 떨어진다
+              const ck = (performance.now() - crackAt) / 900;
+              if (ck < 1) {
+                const cx = 248 + 346 * Math.max(0, b.hp / b.maxHp);
+                ctx.save();
+                ctx.globalAlpha = 1 - ck;
+                ctx.translate(0, ck * ck * 46);
+                ctx.fillStyle = ck < 0.2 ? '#ffffff' : '#ffd84d';
+                ctx.beginPath();
+                ctx.roundRect(cx, 38, 346 / 3, 16, 4);
+                ctx.fill();
+                ctx.lineWidth = 2.5;
+                ctx.strokeStyle = INK;
+                ctx.stroke();
+                txt(ctx, '-1/3', cx + 346 / 6, 84, 30 - ck * 8, RED, 'center', '#ffffff', 'title', 6);
+                ctx.restore();
+              }
               for (const th of teacherRef.current?.dummy ? [] : b.th || []) {
                 const tx = 248 + 346 * th;
                 ctx.beginPath();
