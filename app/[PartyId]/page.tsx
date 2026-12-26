@@ -173,7 +173,7 @@ type Result = {
 
 // ---------- 화면 효과 ----------
 type Particle = { x: number; y: number; vx: number; vy: number; life: number; max: number; color: string; size: number; rot: number; vr: number; g: number; round: boolean };
-type Floater = { x: number; y: number; text: string; color: string; size: number; life: number; max: number };
+type Floater = { vx?: number; vy?: number; key?: string; x: number; y: number; text: string; color: string; size: number; life: number; max: number };
 type Ring = { x: number; y: number; r: number; color: string; life: number; max: number; grow: number; w: number };
 type Boom = { x: number; y: number; r: number; word: string; color: string; life: number; max: number; rot: number };
 type Laser = { x: number; y: number; ang: number; len: number; color: string; life: number; w: number };
@@ -378,6 +378,7 @@ export default function PartyPage() {
         });
       }
     };
+    let stingN = 0; // 틱 데미지 숫자를 번갈아 놓는 순서
     const floater = (x: number, y: number, s: string, color: string, size: number, life = 0.85) => {
       if (fx.floaters.length < 70) fx.floaters.push({ x, y, text: s, color, size, life, max: life });
     };
@@ -569,14 +570,26 @@ export default function PartyPage() {
           const id = String(e[1]);
           const x = n(2);
           const y = n(3);
-          burst(x, y, e[6] ? 3 : 12, [RED, '#ffffff'], 210, 4, 0.5);
+          burst(x, y, e[6] ? 1 : 12, [RED, '#ffffff'], 210, 4, 0.5);
           const sting = !!e[6]; // 학생주임: 아주 조금씩 계속
-          floater(x, y - 20, `-${n(4)}`, RED, sting ? 15 : 24);
+          if (sting) {
+            // 틱마다 하나씩. 양옆에서 번갈아 튀어나와 위로 줄줄이 올라간다. 새 숫자가 앞 숫자들을 밀어 올려서 겹치지 않는다
+            const side = stingN++ % 2 ? 1 : -1;
+            const key = id + side;
+            let top = y - 4;
+            for (let i = fx.floaters.length - 1; i >= 0; i--) {
+              const f = fx.floaters[i];
+              if (f.key !== key) continue;
+              f.y = Math.min(f.y, top - 15);
+              top = f.y;
+            }
+            if (fx.floaters.length < 120) fx.floaters.push({ x: x + side * 38, y: y - 4, text: `-${n(4)}`, color: side > 0 ? '#ff8a9a' : RED, size: 15, life: 0.6, max: 0.6, vx: side * 30, vy: 240, key });
+          } else floater(x, y - 20, `-${n(4)}`, RED, 24);
           if (sting) {
             if (id === socket.id) {
               fx.shake = Math.max(fx.shake, 3);
               fx.hurt = Math.max(fx.hurt, 0.35);
-              sfx('hurt', 1.5, 0.35);
+              sfx('sting', 1 + (stingN % 7) * 0.05);
             }
             break;
           }
@@ -3155,7 +3168,8 @@ export default function PartyPage() {
           }
           fx.particles = fx.particles.filter((p) => p.life > 0);
           for (const f of fx.floaters) {
-            f.y -= 40 * dt;
+            f.y -= (f.vy ?? 40) * dt;
+            f.x += (f.vx ?? 0) * dt;
             f.life -= dt;
           }
           fx.floaters = fx.floaters.filter((f) => f.life > 0);

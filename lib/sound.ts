@@ -24,6 +24,7 @@ export const SFX: Record<string, Layer[]> = {
   ult: [{ w: 'triangle', f: [160, 640], d: 0.4, v: 0.1, lp: 2000 }, ...notes('triangle', [523, 659, 784, 1047], 0.07, 0.3, 0.05, 2800)],
   ready: notes('sine', [784, 1175], 0.09, 0.28, 0.07),
   // 꼭 들려야 하는 소리
+  sting: [{ w: 'square', f: [520, 300], d: 0.045, v: 0.045, lp: 1800 }],
   hurt: [{ w: 'triangle', f: [240, 80], d: 0.24, v: 0.2, lp: 900 }, { w: 'noise', f: [900, 300], d: 0.1, v: 0.07 }],
   die: [{ w: 'triangle', f: [330, 60], d: 0.6, v: 0.18, lp: 900 }],
   warn: notes('triangle', [660, 660], 0.12, 0.09, 0.075, 2200),
@@ -53,7 +54,7 @@ export const SFX: Record<string, Layer[]> = {
   win: [...notes('triangle', [523, 523, 659, 784, 659, 784, 1047], 0.15, 0.4, 0.09, 2600), ...notes('sine', [262, 262, 330, 392, 330, 392, 523], 0.15, 0.4, 0.07)],
   lose: [...notes('triangle', [440, 392, 349, 294], 0.26, 0.5, 0.085, 1600), ...notes('sine', [220, 196, 175, 147], 0.26, 0.55, 0.07)],
 };
-const GAP: Record<string, number> = { hit: 0.06, boom: 0.09, laser: 0.09, pop: 0.06, heal: 0.12, warn: 0.15, brk: 0.12 }; // 같은 소리 사이 최소 간격
+const GAP: Record<string, number> = { sting: 0.05, hit: 0.06, boom: 0.09, laser: 0.09, pop: 0.06, heal: 0.12, warn: 0.15, brk: 0.12 }; // 같은 소리 사이 최소 간격
 const DUCK = new Set(['hurt', 'die', 'warn', 'phase', 'ult', 'boom', 'brk', 'bell', 'good', 'step']); // 날 때 배경음악이 잠깐 비켜 주는 소리
 
 let noiseBuf: AudioBuffer | null = null;

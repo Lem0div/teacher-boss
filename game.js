@@ -263,8 +263,6 @@ function resetPlayer(p, i, n) {
   p.state = 'alive';
   p.respawnAt = 0;
   p.revive = 0;
-  p.stingAt = 0;
-  p.sting = 0;
   p.invUntil = 0; // 피격/부활/스킬 무적 (깜빡임)
   p.dinvUntil = 0; // 대시 무적 (깜빡임 없음)
   p.shooting = false;
@@ -2029,14 +2027,9 @@ const AREA = new Set(['circle', 'land', 'pool', 'tiles', 'gaze', 'share', 'sprea
 function hurt(party, p, dmg, now, src) {
   if (p.state !== 'alive' || now < p.invUntil || (now < p.dinvUntil && !AREA.has(src)) || dmg <= 0) return false;
   if (surviving(party) && party.teacher.touch) {
-    // 학생주임: 맞은 뒤 무적이 없고 닿아 있는 동안 조금씩 계속 깎인다. 표시는 0.25초마다 모아서
+    // 학생주임: 맞은 뒤 무적이 없고 닿아 있는 동안 조금씩 계속 깎인다. 숫자도 틱마다 하나씩
     p.hp = Math.round((p.hp - party.teacher.touch) * 100) / 100;
-    p.sting = (p.sting || 0) + party.teacher.touch;
-    if (party.bt >= (p.stingAt || 0) || p.hp <= 0) {
-      party.events.push(['ph', p.id, Math.round(p.x), Math.round(p.y), Math.round(p.sting * 100) / 100, src || 'bullet', 1]);
-      p.sting = 0;
-      p.stingAt = party.bt + 0.25;
-    }
+    party.events.push(['ph', p.id, Math.round(p.x), Math.round(p.y), party.teacher.touch, src || 'bullet', 1]);
     killCheck(party, p, now);
     return false; // 맞은 걸로 치지 않아서 겹쳐 있으면 계속 닿는다
   }
