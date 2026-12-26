@@ -1,14 +1,9 @@
-export type Block = { key: string; name: string; icon: string; color: string; type: string; cd: number; dmg?: number; speed?: number; r?: number; count?: number; spread?: number; radius?: number };
 declare const Builder: {
-  BLOCKS: Block[];
-  COMBOS: { id: string; seq: string; name: string; cd: number }[];
-  GROW: number;
-  INF: number;
-  power(ver: number): number;
-  KEEP: number;
+  KEYS: { key: string; name: string; icon: string; color: string }[];
+  WORDS: { id: string; text: string; desc: string; color: string }[];
   GAP: number;
-  FORGET: number;
-  match(seq: string): number;
-  progress(seq: string, combo: string): number;
+  STEPS: number;
+  INF: number;
+  paint(token: string): [string, string];
 };
 export default Builder;

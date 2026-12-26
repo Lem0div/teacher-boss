@@ -95,7 +95,7 @@ function JobDetail({ j, perk, onPerk }: { j: Job; perk: Perk; onPerk: (p: Perk) 
         </div>
         {j.build && (
           <div className="blocks">
-            {Builder.BLOCKS.map((b) => (
+            {Builder.KEYS.map((b) => (
               <span key={b.key}>
                 <Icon name={b.icon} />
                 <small>
@@ -793,7 +793,7 @@ export default function LobbyPage() {
         if (j) {
           ctx.globalAlpha = my.y > H - 110 && Math.abs(my.x - W / 2) < 170 ? 0.35 : 1;
           const now = Date.now();
-          (['q', 'e', 'r'] as const).forEach((k, i) => drawHomeSlot(ctx, W / 2 - 138 + i * 78, H - 68, k.toUpperCase(), homeIcon(j, k), specOf(j, k).name, Math.max(0, ready[k] - now), HOME_CD[k]));
+          (['q', 'e', 'r'] as const).forEach((k, i) => drawHomeSlot(ctx, W / 2 - 138 + i * 78, H - 68, k.toUpperCase(), j.build && k === 'r' ? 'blk:r' : homeIcon(j, k), j.build && k === 'r' ? '1' : specOf(j, k).name, Math.max(0, ready[k] - now), HOME_CD[k]));
           drawHomeSlot(ctx, W / 2 + 96, H - 68, 'SPACE', 'dash', '대시', Math.max(0, my.dashFull - now - (Movement.DASH_MAX - 1) * HOME_DASH), HOME_DASH);
           dashPips(ctx, W / 2 + 96 + 22, H - 68 - 20, Math.max(0, my.dashFull - now) / HOME_DASH, Movement.DASH_MAX, 0.8);
           ctx.globalAlpha = 1;

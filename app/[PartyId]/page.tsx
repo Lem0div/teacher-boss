@@ -40,7 +40,7 @@ type PPlayer = {
   id: string;
   name: string;
   dev?: boolean; // 히든 이름이면 "개발자" 이름표
-  bd?: [string, number[], number[], number, number]; // 빌더: 친 코드, 코드와 조합의 남은 쿨타임(ms), 버전, 도는 반복문 수
+  bd?: [string, number, string, number, number, number]; // 빌더: 치는 줄, x, 마지막 줄, heal과 shield 남은 쿨타임(ms), 실행 중
   color: string;
   job: string;
   x: number;
@@ -190,11 +190,9 @@ const cdOf = (p: { pets?: number }, k?: { cd: number; less?: number; min?: numbe
 // 소환 쿨타임이 0.1초까지 줄면 자동 소환 (game.js 의 AUTO_CD)
 const autoOn = (p: { pets?: number }, k?: { cd: number; less?: number }) => !!k?.less && cdOf(p, k) <= 100;
 const mulText = (m: number) => (m >= Roll.MAX ? 'MAX' : 'x' + (m >= 1e5 ? bigNum(m) : m < 10 ? Math.round(m * 10) / 10 : Math.round(m).toLocaleString()));
-// 빌더의 버전 배수. 끝없이 커지다가 ∞
-const verText = (ver: number) => {
-  const v = Builder.power(ver);
-  return v >= Builder.INF ? '∞' : v < 100 ? v.toFixed(1) : bigNum(Math.round(v));
-};
+// 빌더의 변수 값. 끝없이 커지다가 ∞
+const numText = (v: number) => (v < 0 ? '-' : '') + (Math.abs(v) >= Builder.INF ? '∞' : bigNum(Math.abs(v)));
+const tokens = (line: string) => (line ? line.split(' ') : []);
 const dmgText = (m: number, pvp: boolean) => {
   const v = Roll.dmg('dmg', m, pvp);
   return v < 10 ? Math.round(v * 10) / 10 : Math.round(v).toLocaleString();
@@ -310,7 +308,7 @@ export default function PartyPage() {
     let reportAt = 0;
     let sentEp = -1;
     let rtt = 0;
-    const blockReady: Record<string, number> = {}; // 빌더 블록
+    let codeMsg = { text: '', at: -1e9 }; // 빌더 터미널의 오류 한 줄
     let blockAt = 0;
     const skillReadyAt = { q: 0, e: 0 }; // 서버 답이 오기 전에도 쿨타임이 바로 돌게
     let newSnap = false;
@@ -662,60 +660,40 @@ export default function PartyPage() {
           }
           break;
         case 'bz': {
-          // 하늘에서 떨어지는 공격
+          // 빌더 bomb() 가 떨어진 자리
           const x = n(1);
           const y = n(2);
-          if (e[3] === 'met') {
-            fx.lasers.push({ x: x + 150, y: y - 420, ang: Math.atan2(420, -150), len: 446, color: Builder.BLOCKS[Math.floor(Math.random() * 8)].color, life: 0.2, w: 16 });
-            burst(x, y, 10, ['#ffd84d', '#a45bff', '#ffffff'], 260, 6, 0.4);
-            boom(x, y, 40, ['0', '1', 'NaN', 'null', '404', '}'][Math.floor(Math.random() * 6)], '#a8ffcf', 0.3);
-            fx.shake = Math.max(fx.shake, 3);
-          } else if (e[3] === 'bolt') {
-            fx.lasers.push({ x: x + 30, y: y - 700, ang: Math.atan2(700, -30), len: 700, color: '#ffc61a', life: 0.22, w: 26 });
-            boom(x, y, 46, 'run!', '#fff3a0', 0.3);
-            fx.shake = Math.max(fx.shake, 5);
-            sfx('laser', 1.3, 0.35);
-          } else if (e[3] === 'nuke') {
-            boom(x, y, 330, '삭제됨!', '#ff9f1c', 0.9);
-            ring(x, y, 80, '#ff5d4a', 0.9, 9, 14);
-            burst(x, y, 90, Builder.BLOCKS.map((k) => k.color), 620, 9, 1.1);
-            fx.flash = 1;
-            fx.flashColor = '255,240,200';
-            fx.shake = Math.max(fx.shake, 26);
-            sfx('boom', 0.7);
-          } else if (e[3] === 'bug') {
-            boom(x, y, 100, '버그!', '#3dbf6e', 0.9);
-            burst(x, y, 30, ['#3dbf6e', '#2b2233'], 260, 6, 0.8);
-            sfx('good');
-          } else {
-            floater(x, y - 60, 'rm -rf 선생님…', '#ff5d4a', 30, 1.4);
-            ring(x, y, 170, '#ff5d4a', 1.4, -0.7, 8);
-          }
-          break;
-        }
-        case 'cb': {
-          const c = Builder.COMBOS[n(4)];
-          if (n(5)) {
-            // while(true) 로 저절로 나간 것은 작게
-            ring(n(2), n(3), 24, '#4dff9a', 0.4, 1, 4);
-            floater(n(2) + (Math.random() < 0.5 ? -1 : 1) * (75 + Math.random() * 30), n(3) - 20, `↻ ${c.name}`, '#4dff9a', 17, 0.8);
-            break;
-          }
-          const cols = [...c.seq].map((k) => Builder.BLOCKS.find((b) => b.key === k)?.color || '#ffd84d');
-          cols.forEach((col, i) => ring(n(2), n(3), 26 + i * 12, col, 0.55 + i * 0.05, 1.6, 6));
-          burst(n(2), n(3), 26, [...cols, '#ffffff'], 330, 7, 0.7);
-          floater(n(2), n(3) - 58, c.name, cols[0], c.id === 'final' ? 46 : 32, 1.2);
-          floater(n(2), n(3) - 88, `빌드 성공! v${n(6)}`, '#4dff9a', 19, 1.1);
-          if (c.id === 'final') {
-            const p = playerOf(String(e[1]));
-            fx.banners = [{ title: c.name, sub: p?.name || '', job: 'builder', color: '#2fbf71', life: BANNER_LIFE }];
-            sfx('ult');
-          } else sfx(String(e[1]) === socket.id ? 'good' : 'pop');
+          fx.lasers.push({ x: x + 150, y: y - 420, ang: Math.atan2(420, -150), len: 446, color: '#ff8f3a', life: 0.2, w: 16 });
+          boom(x, y, 90, 'bomb!', '#ffd84d', 0.4);
+          ring(x, y, 60, '#ff5d4a', 0.4, 2.6, 6);
+          burst(x, y, 16, ['#ffd84d', '#ff5d4a', '#4dff9a'], 340, 6, 0.5);
           fx.shake = Math.max(fx.shake, 6);
+          sfx('boom', 1.2, 0.5);
           break;
         }
-        case 'cbno':
-          if (String(e[1]) === socket.id) floater(local.x, local.y - 50, `${Builder.COMBOS[n(2)].name} 아직!`, '#9aa0ad', 20, 0.8);
+        case 'crun':
+          ring(n(2), n(3), 24, '#4dff9a', 0.4, 1.4, 5);
+          if (String(e[1]) === socket.id) sfx('good', 1.2, 0.5);
+          break;
+        case 'cx': {
+          // 명령어 하나가 실행됨
+          const p = playerOf(String(e[1]));
+          const mine = String(e[1]) === socket.id;
+          if (!p) break;
+          const x = mine ? local.x : p.x;
+          const y = mine ? local.y : p.y;
+          const id = String(e[2]);
+          if (id === 'laser' && mine) fx.lasers.push({ x, y, ang: aimAngle(), len: 2200, color: '#4dff9a', life: 0.3, w: 14 + Math.min(20, Math.log10(n(3) + 1) * 4) });
+          if (id === 'fire' && mine) sfx('pop', 1.4, 0.4);
+          if (id === 'laser' && mine) sfx('laser', 1.2, 0.4);
+          const text = id === 'let' ? `x = ${numText(n(3))}` : id === 'print' ? numText(n(3)) : `${id}(${numText(n(3))})`;
+          floater(x + (Math.random() - 0.5) * 90, y - 72 - Math.random() * 16, text, id === 'let' || id === 'print' ? '#ffd84d' : '#4dff9a', 18, 0.8);
+          break;
+        }
+        case 'cmsg':
+          if (String(e[1]) !== socket.id) break;
+          codeMsg = { text: String(e[2]), at: performance.now() };
+          sfx('pop', 0.5);
           break;
         case 'sk':
           if (e[4] === 'empower') {
@@ -1276,7 +1254,7 @@ export default function PartyPage() {
         if (code === 'Escape') aimSlot = -1;
       }
 
-      // 빌더: 블록 8개
+      // 빌더: 키 8개로 코딩
       const bk = me?.bd && /^Key[QERTZXCV]$/.test(code) && !e.ctrlKey && !e.metaKey ? code[3].toLowerCase() : '';
       if (bk) {
         const now = Date.now();
@@ -1284,18 +1262,10 @@ export default function PartyPage() {
         blockAt = now;
         const ang = aimAngle();
         socket.emit('skill', { key: bk, angle: ang });
-        const i = Builder.BLOCKS.findIndex((k) => k.key === bk);
-        const b = Builder.BLOCKS[i];
-        const job = jobOf(me.job);
+        const i = Builder.KEYS.findIndex((k) => k.key === bk);
+        codeMsg.at = -1e9;
         sfx('pop', 0.8 + i * 0.1);
-        burst(local.x, local.y - 20, 5, [b.color, '#ffffff'], 130, 4, 0.3);
-        if (!job || (me.bd?.[1][i] ?? 0) > 0 || now < (blockReady[bk] || 0)) return; // 쿨타임 중이면 쌓기만
-        blockReady[bk] = now + b.cd - 60;
-        if (b.type === 'big') fireLocal(job, b, ang, 2);
-        else if (b.type === 'spread') fireLocal(job, b, ang, 4);
-        else if (b.type === 'laser') fx.lasers.push({ x: local.x, y: local.y, ang, len: 2200, color: b.color, life: 0.32, w: 22 });
-        else if (b.type === 'barrier') ring(local.x, local.y, b.radius || 100, b.color, 0.45, 0.25, 5);
-        sfx(SKILL_SFX[b.type] || 'skill');
+        burst(local.x, local.y - 20, 4, [Builder.KEYS[i].color, '#ffffff'], 130, 4, 0.3);
         return;
       }
 
@@ -2914,10 +2884,10 @@ export default function PartyPage() {
       ctx.roundRect(-tail, -r * 0.55, tail, r * 1.1, r * 0.55);
       ctx.fill();
       ctx.restore();
-      if (id === 'builder' && kind !== 3) {
+      if (id === 'builder') {
         ctx.rotate(Math.sin(t * 12 + x * 0.02) * 0.25);
-        const word = kind === 2 ? 'print' : kind === 4 ? '[ ]' : kind === 5 ? 'i++' : Math.round(vx * 3 + vy) % 2 ? '1' : '0';
-        txt(ctx, word, 0, kind === 2 ? 9 : 6, kind === 2 ? 27 : kind === 0 ? 18 : 16, kind === 2 ? '#ff5d4a' : kind === 4 ? '#c69cff' : '#4dff9a', 'center', INK, 'title', 5);
+        const word = Math.round(vx * 3 + vy) % 2 ? '1' : '0';
+        txt(ctx, word, 0, kind === 3 ? 8 : 6, kind === 3 ? 26 : 18, kind === 3 ? '#ffd84d' : '#4dff9a', 'center', INK, 'title', 5);
         ctx.restore();
         return;
       }
@@ -3089,83 +3059,109 @@ export default function PartyPage() {
       txt(ctx, label, x + size / 2, y + size + 16, 12, ready || active ? INK : 'rgba(43,34,51,0.5)', 'center', '#fff', 'title', 4);
     };
 
-    // 빌더: 블록 8칸 + 쌓은 블록 + 조합표
-    const drawBuilder = (ctx: Ctx, me: PPlayer, job: Job, x0: number, yS: number, S: number, gap: number, nowMs: number, t: number) => {
-      const [seq, cds] = me.bd!;
-      // 지금 쌓은 것에서 이어지는 조합의 다음 블록
-      const prog = Builder.COMBOS.map((c, i) => ((me.bd![2][i] ?? 0) > 0 ? 0 : Builder.progress(seq, c.seq)));
-      const best = Math.max(...prog);
-      const next = new Set(best > 1 ? Builder.COMBOS.filter((_, i) => prog[i] === best).map((c) => c.seq[best]) : []);
-      Builder.BLOCKS.forEach((b, i) => {
-        const x = x0 + i * (S + gap);
-        drawSlot(ctx, x, yS, S, b.key.toUpperCase(), b.icon, b.name, Math.max(cds[i], (blockReady[b.key] || 0) - nowMs), b.cd, b.color);
-        if (!next.has(b.key)) return;
+    // 빌더: 키 8칸 + 터미널 + 명령어 표
+    const drawBuilder = (ctx: Ctx, me: PPlayer, x0: number, yS: number, S: number, gap: number, t: number) => {
+      const [line, x, lastLine, , , busy] = me.bd!;
+      const toks = tokens(line);
+      const last = toks[toks.length - 1] || '';
+      const bits = /^b[01]+$/.test(last) ? last.slice(1) : '';
+      const num = parseInt(bits || '0', 2);
+      const word = bits ? Builder.WORDS[num] : undefined;
+      Builder.KEYS.forEach((b, i) => {
+        const bx = x0 + i * (S + gap);
+        // 이진수를 치는 중이면 Q 와 T 를 누르면 무엇이 되는지 보여준다
+        const to = !bits ? '' : b.key === 'q' ? String(num) : b.key === 't' && word ? word.text : '';
+        drawSlot(ctx, bx, yS, S, b.key.toUpperCase(), b.icon, b.key === 'v' && !line && lastLine ? '다시 실행' : b.name, 0, 0, b.color);
+        if (!to) return;
         ctx.save();
         ctx.lineWidth = 4;
         ctx.setLineDash([9, 7]);
         ctx.lineDashOffset = -t * 45;
         ctx.strokeStyle = b.color;
         ctx.beginPath();
-        ctx.roundRect(x - 4, yS - 4, S + 8, S + 8, 13);
+        ctx.roundRect(bx - 4, yS - 4, S + 8, S + 8, 13);
         ctx.stroke();
         ctx.restore();
-        txt(ctx, '다음!', x + S / 2, yS - 15 - Math.abs(Math.sin(t * 6)) * 4, 13, b.color, 'center', INK, 'title', 4);
+        txt(ctx, `→ ${to}`, bx + S / 2 + 8, yS - 13, 15, b.color, 'center', INK, 'title', 4);
       });
-      // 터미널: 지금 친 코드
-      const words = [...seq].map((k) => Builder.BLOCKS.find((b) => b.key === k)!);
-      ctx.font = font(14, 'title');
-      const line = words.map((b) => `${b.name}(); `);
-      const loop = me.bd![4] ? `↻${me.bd![4]}  ` : '';
-      const tw = ctx.measureText(`${loop}> ${line.join('')}_`).width;
-      const w = Math.max(190, tw + 26);
-      card(ctx, W / 2 - w / 2, yS - 66, w, 28, '#16211d', 8, 2.5);
-      let bx = W / 2 - w / 2 + 12;
-      const put = (str: string, c: string) => {
-        txt(ctx, str, bx, yS - 47, 14, c, 'left', '', 'title');
-        ctx.font = font(14, 'title');
-        bx += ctx.measureText(str).width;
+      // 터미널: 윗줄은 오류나 마지막 코드, 아랫줄은 지금 치는 코드
+      const parts = (l: string) => tokens(l).map((q) => Builder.paint(q));
+      const now = parts(line);
+      const old = parts(lastLine);
+      const err = performance.now() - codeMsg.at < 2600 ? codeMsg.text : '';
+      ctx.font = font(17, 'title');
+      const len = (l: [string, string][]) => ctx.measureText(l.map((q) => q[0]).join('')).width;
+      const wNow = len(now) + 50;
+      ctx.font = font(12, 'title');
+      const wTop = (err ? ctx.measureText(err).width : len(old) + 80) + 30;
+      const w = Math.min(W - 40, Math.max(300, wNow, wTop));
+      const x1 = W / 2 - w / 2;
+      const y1 = yS - 88;
+      card(ctx, x1, y1, w, 52, err ? '#3a1a20' : '#16211d', 8, 2.5);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x1 + 6, y1, w - 12, 52);
+      ctx.clip();
+      const put = (list: [string, string][], px: number, py: number, size: number) => {
+        for (const [str, c] of list) {
+          txt(ctx, str, px, py, size, c, 'left', '', 'title');
+          ctx.font = font(size, 'title');
+          px += ctx.measureText(str).width;
+        }
       };
-      if (loop) put(loop, '#ffd84d');
-      put('> ', '#4dff9a');
-      line.forEach((str, i) => put(str, words[i].color));
-      if (t % 1 < 0.55) put('_', '#4dff9a');
+      if (err) txt(ctx, err, x1 + 12, y1 + 18, 12, '#ff8b8b', 'left', '', 'title');
+      else if (lastLine) {
+        ctx.globalAlpha *= 0.75;
+        put([[busy ? '실행 중 ' : 'V 다시 ', '#8fb8a4'], ...old], x1 + 12, y1 + 18, 12);
+        ctx.globalAlpha /= 0.75;
+      } else txt(ctx, `첫 코드: fire(5)  →  R T Z R E R Q V`, x1 + 12, y1 + 18, 12, '#8fb8a4', 'left', '', 'title');
+      // 줄이 길면 끝쪽이 보이게 민다
+      put([['> ', '#4dff9a'], ...now, [t % 1 < 0.55 ? '_' : ' ', '#4dff9a']], x1 + 12 - Math.max(0, wNow - w), y1 + 42, 17);
+      ctx.restore();
+      // 변수
+      const vx = `x = ${numText(x)}`;
+      ctx.font = font(15, 'title');
+      const vw = ctx.measureText(vx).width + 20;
+      card(ctx, x1, y1 - 30, vw, 25, '#ffe98a', 7, 2.2);
+      txt(ctx, vx, x1 + vw / 2, y1 - 12, 15, INK, 'center', '', 'title');
     };
     const drawRecipes = (ctx: Ctx, me: PPlayer, y0: number) => {
-      const [seq, , cds] = me.bd!;
-      const h = clampN((H - 128 - y0 - 24) / Builder.COMBOS.length, 13, 18);
-      const w = 170;
+      const [line, , , heal, shield] = me.bd!;
+      const last = tokens(line).pop() || '';
+      const bits = /^b[01]+$/.test(last) ? last.slice(1) : '';
+      const w = 178;
       const x = W - w - 8;
+      const h = 18;
+      const nums = [2, 3, 4, 5, 8, 10, 16, 50, 100, 255];
+      const h1 = 26 + h * 8;
       ctx.save();
-      ctx.globalAlpha *= 0.93;
-      card(ctx, x, y0, w, 22 + h * Builder.COMBOS.length, '#fffdf7', 10, 2);
+      ctx.globalAlpha *= 0.94;
+      card(ctx, x, y0, w, h1 + 22 + 5 * 15 + 8, '#fffdf7', 10, 2);
       ctx.restore();
-      txt(ctx, '명령어 목록', x + 10, y0 + 16, 13, INK, 'left');
-      Builder.COMBOS.forEach((c, i) => {
-        const y = y0 + 21 + i * h;
-        const wait = cds[i];
-        const n = wait > 0 ? 0 : Builder.progress(seq, c.seq);
-        if (n > 1) {
-          ctx.fillStyle = '#ffe98a';
+      txt(ctx, '명령어', x + 10, y0 + 17, 13, INK, 'left');
+      txt(ctx, '이진수 + T', x + w - 10, y0 + 17, 11, '#e0701a', 'right');
+      Builder.WORDS.forEach((q, i) => {
+        const y = y0 + 23 + i * h;
+        const code = i.toString(2);
+        const wait = q.id === 'heal' ? heal : q.id === 'shield' ? shield : 0;
+        if (bits && code.startsWith(bits)) {
+          ctx.fillStyle = code === bits ? '#ffd84d' : '#fff1b8';
           ctx.beginPath();
           ctx.roundRect(x + 4, y, w - 8, h - 1, 4);
           ctx.fill();
         }
-        const cw = c.seq.length > 3 ? 11 : 15;
-        [...c.seq].forEach((k, j) => {
-          const b = Builder.BLOCKS.find((q) => q.key === k)!;
-          ctx.globalAlpha = wait > 0 ? 0.35 : 1;
-          ctx.beginPath();
-          ctx.roundRect(x + 8 + j * cw, y + 1, cw - 1, h - 3, 3);
-          ctx.fillStyle = b.color;
-          ctx.fill();
-          ctx.lineWidth = j < n ? 2 : 1;
-          ctx.strokeStyle = INK;
-          ctx.stroke();
-          txt(ctx, k.toUpperCase(), x + 8 + j * cw + (cw - 1) / 2, y + h / 2 + 3, cw > 12 ? 10 : 8, '#ffffff', 'center', INK, 'title', 2.5);
-          ctx.globalAlpha = 1;
-        });
-        txt(ctx, c.name, x + 14 + c.seq.length * cw, y + h / 2 + 4, 11, wait > 0 ? 'rgba(43,34,51,0.4)' : INK, 'left');
-        if (wait > 0) txt(ctx, String(Math.ceil(wait / 1000)), x + w - 9, y + h / 2 + 4, 11, 'rgba(43,34,51,0.55)', 'right');
+        const c = wait > 0 ? 'rgba(43,34,51,0.4)' : INK;
+        txt(ctx, code, x + 38, y + 13, 13, wait > 0 ? c : '#1f8f52', 'right');
+        txt(ctx, q.text + (q.id === 'x' || q.id === 'let' ? '' : '( )'), x + 46, y + 13, 13, c, 'left');
+        txt(ctx, wait > 0 ? `${Math.ceil(wait / 1000)}초` : q.desc, x + w - 9, y + 13, 10.5, 'rgba(43,34,51,0.62)', 'right');
+      });
+      txt(ctx, '숫자', x + 10, y0 + h1 + 14, 13, INK, 'left');
+      txt(ctx, '이진수 + Q', x + w - 10, y0 + h1 + 14, 11, '#d8402e', 'right');
+      nums.forEach((v, i) => {
+        const cx = x + (i % 2 ? 84 : 10);
+        const y = y0 + h1 + 31 + Math.floor(i / 2) * 15;
+        txt(ctx, String(v), cx, y, 12, INK, 'left');
+        txt(ctx, v.toString(2), cx + 26, y, 12, '#1f8f52', 'left');
       });
     };
 
@@ -3687,7 +3683,7 @@ export default function PartyPage() {
                   ctx.globalAlpha = 1;
                 }
               });
-            if (p.bd && !s.pvp) txt(ctx, `v${p.bd[3]}  x${verText(p.bd[3])}`, pos.x, pos.y - 63, 16, '#4dff9a', 'center', INK, 'title', 4);
+            if (p.bd) txt(ctx, `x = ${numText(p.bd[1])}`, pos.x, pos.y - 63, 16, '#4dff9a', 'center', INK, 'title', 4);
             if (p.dev) devTag(ctx, pos.x, pos.y - 44, 13, t);
             else txt(ctx, p.name, pos.x, pos.y - 42, 13, isMe ? RED : INK, 'center', '#fff', 'title', 4);
           }
@@ -4166,10 +4162,10 @@ export default function PartyPage() {
               let x = W / 2 - total / 2;
               const yS = H - 84;
               const rollText = (i: number) => (myS.roll ? rollView(shownRoll(myS.id, myS.roll), i, !!s.pvp) : '');
-              drawSlot(ctx, x, yS + (R - S), S, '자동', BASIC_ICON[myJob.id] || 'star', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myS.bd ? `v${myS.bd[3]}` : myS.pets ? `해골 ${myS.pets.toLocaleString()}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
+              drawSlot(ctx, x, yS + (R - S), S, '자동', BASIC_ICON[myJob.id] || 'star', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myS.pets ? `해골 ${myS.pets.toLocaleString()}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
               x += S + gap;
               if (myS.bd) {
-                drawBuilder(ctx, myS, myJob, x, yS + (R - S), S, gap, nowMs, t);
+                drawBuilder(ctx, myS, x, yS + (R - S), S, gap, t);
                 x += (S + gap) * 8;
               } else {
               drawSlot(ctx, x, yS + (R - S), S, 'Q', slotIcon(myJob.id, myJob.q), rollText(0) || myJob.q.name, (myS.pets || 0) >= (myJob.q.always || Infinity) ? 0 : Math.max(myS.cdQ, skillReadyAt.q - nowMs), cdOf(myS, myJob.q), myJob.color);
@@ -4538,8 +4534,16 @@ export default function PartyPage() {
                 )}
                 <div className="controls">
                   <span className="key sm">WASD</span> 이동 <span className="key sm">마우스</span> 조준(자동 공격) <span className="key sm">SPACE</span> 대시{' '}
-                  <span className="key sm">Q</span>
-                  <span className="key sm">E</span> 스킬 <span className="key sm">R</span> 궁극기
+                  {jobs.find((j) => j.id === players.find((p) => p.id === myId)?.job)?.build ? (
+                    <>
+                      <span className="key sm">E</span> 0 <span className="key sm">R</span> 1 <span className="key sm">Q</span> 숫자로 <span className="key sm">T</span> 명령어로 <span className="key sm">V</span> 실행
+                    </>
+                  ) : (
+                    <>
+                      <span className="key sm">Q</span>
+                      <span className="key sm">E</span> 스킬 <span className="key sm">R</span> 궁극기
+                    </>
+                  )}
                 </div>
                 <div style={{ marginTop: 14, textAlign: 'center' }}>
                   {isHost ? (

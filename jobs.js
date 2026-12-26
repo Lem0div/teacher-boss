@@ -29,7 +29,7 @@
 // hidden: 이 이름인 사람만 쓸 수 있는 히든 직업 (소문자로 적기. 대소문자는 상관없음)
 // 기본 공격 speed: 탄 속도(px/초)
 // range: 사거리(px). 있으면 그만큼만 날아가고 사라진다 (없으면 화면 끝까지)
-const { BLOCKS } = require('./shared/builder');
+const { KEYS } = require('./shared/builder');
 module.exports = [
   {
     id: 'model',
@@ -155,12 +155,11 @@ module.exports = [
     hp: 15,
     move: 1.15,
     hidden: 'developer',
-    build: 5, // 모든 데미지 배수 (PVP 는 0.25). 있으면 스킬이 Q E R 이 아니라 블록 8개 (shared/builder.js)
-    desc: '히든 캐릭터! 코드 8개를 순서대로 쳐서 조합 19개를 실행. 성공할 때마다 버전이 오르고 데미지가 1.15배씩 끝없이 곱해진다!',
+    build: 5, // 모든 데미지 배수 (PVP 는 0.25). 있으면 스킬 대신 키 8개로 코딩 (shared/builder.js)
+    desc: '히든 캐릭터! 키 8개로 진짜 코딩을 한다. 0과 1을 쳐서 숫자나 명령어로 바꾸고 실행! 변수 x 를 키우면 끝없이 강해진다.',
     basic: { name: '0과 1', cd: 170, dmg: 14, speed: 850, r: 6, count: 1, spread: 0 },
-    q: BLOCKS[0],
-    e: BLOCKS[1],
-    // dps·width: 용의 숨결, dmgMul: 무적 별, dmg: 블록 태풍의 도는 블록
-    ult: { name: '정식 출시!', desc: '8개를 차례로. 버전 +20', type: 'build', max: 100, dps: 420, width: 30, dmgMul: 3, dmg: { 0: 25, 4: 25, 2: 80 } },
+    q: { ...KEYS[0], type: 'code', cd: 0 },
+    e: { ...KEYS[1], type: 'code', cd: 0 },
+    ult: { name: 'fire(5)', desc: 'R T Z R E R Q V', type: 'build', max: 100 },
   },
 ];

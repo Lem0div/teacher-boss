@@ -731,10 +731,10 @@ function drawIcon(ctx: Ctx, name: string) {
   const Y = '#ffd84d';
   if (name.startsWith('blk:')) {
     // 빌더의 코드 키캡
-    const b = Builder.BLOCKS.find((k) => k.key === name[4]);
+    const b = Builder.KEYS.find((k) => k.key === name[4]);
     rrect(ctx, 1.5, 3, 21, 19.5, 4, shade(b?.color || Y, -0.25), 1.8);
     rrect(ctx, 3.5, 2, 17, 15.5, 3, b?.color || Y, 1.4);
-    const sign = { q: '>_', e: '▶', r: '✕', t: '≡', z: '{ }', x: '+', c: '»', v: '[ ]' }[name[4]] || '';
+    const sign = { q: '10', e: '0', r: '1', t: 'fn', z: '( )', x: '+×', c: '←', v: '▶' }[name[4]] || '';
     txt(ctx, sign, 12, sign.length > 2 ? 13.6 : 14.4, sign.length > 2 ? 9.5 : sign.length > 1 ? 11 : 14, '#ffffff', 'center', INK, 'title', 2.6);
     return;
   }
