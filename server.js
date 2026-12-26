@@ -110,6 +110,8 @@ app.prepare().then(() => {
 
     // ---------- 파티 ----------
     socket.on('createParty', ({ teacherId, diff } = {}, cb) => {
+      const me = lobby.get(socket.id);
+      if (!G.canPick(teacherId, me && me.name)) return cb && cb({ error: '선생님을 골라줘' });
       const id = makePartyId();
       const party = G.createParty(id, teacherId, diff, Date.now());
       if (!party) return cb && cb({ error: '선생님을 골라줘' });
@@ -202,7 +204,7 @@ app.prepare().then(() => {
       }
       const was = party.status;
       G.update(party, now, DT);
-      if (was === 'playing' && party.status !== 'playing' && !party.pvp && ![...party.players.values()].some((p) => p.job.hidden) && LB.add(G.result(party, now))) io.to('lobby').emit('leaderboard', LB.all());
+      if (was === 'playing' && party.status !== 'playing' && !party.pvp && !party.teacher.dummy && ![...party.players.values()].some((p) => p.job.hidden) && LB.add(G.result(party, now))) io.to('lobby').emit('leaderboard', LB.all());
       io.to(party.id).emit('partyState', G.snapshot(party, now));
       party.events = [];
     }

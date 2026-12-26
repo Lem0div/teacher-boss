@@ -382,7 +382,7 @@ export function playerArt(job: string, color: string, frame: number, up = false)
 // ---------- 선생님 (96 x 104 상자, 중심 (48, 52)) ----------
 // 지금은 임시 동그라미. teacher-images/ 폴더에 그림을 넣으면 자동으로 그걸 쓴다 (teacher-images/README.md 참고).
 export const BOSS_BOX = { w: 96, h: 104, cx: 48, cy: 52 };
-const SUBJECT: Record<string, string> = { korean: '국어', math: '수학', social: '사회', science: '과학', english: '영어' };
+const SUBJECT: Record<string, string> = { korean: '국어', math: '수학', social: '사회', science: '과학', english: '영어', nightmare: '산타', scare: '허수아비' };
 const MOOD_FILE = ['', '2', '3', '기절'];
 
 const teacherImgs = new Map<string, HTMLImageElement>(); // 확장자를 뺀 파일 이름 → 그림
@@ -433,6 +433,106 @@ function isCutout(img: HTMLImageElement) {
   return [0, 31, 31 * 32, 32 * 32 - 1].filter((i) => d[i * 4 + 3] < 40).length >= 3;
 }
 
+// 악몽의 산타: 창백한 얼굴, 빛나는 빨간 눈, 찢어진 웃음
+function drawNightmare(ctx: Ctx, cx: number, cy: number, mood: number) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  circle(ctx, 0, 0, 45, mood === 3 ? '#8b8794' : mood === 2 ? '#5c0f24' : '#8e1f3a', 3.5);
+  // 수염
+  ctx.beginPath();
+  ctx.moveTo(-32, 0);
+  for (let i = 0; i <= 8; i++) ctx.lineTo(-32 + i * 8, i % 2 ? 41 - Math.abs(i - 4) * 4 : 30 - Math.abs(i - 4) * 4);
+  ctx.lineTo(32, 0);
+  ctx.closePath();
+  path(ctx, '#e6e1ee', 2.6);
+  // 얼굴
+  ellipse(ctx, 0, 0, 27, 20, 0, '#d9d3e6', 2.6);
+  for (const k of [-1, 1]) {
+    ellipse(ctx, k * 11, -2, 8, 6.5, k * 0.35, '#1d1420', 2);
+    circle(ctx, k * 11, -1.5, mood === 3 ? 1.5 : 3.4, '#ff2d3f', 0, null);
+    circle(ctx, k * 11, -1.5, 1.2, '#ffd0d0', 0, null);
+  }
+  // 톱니 웃음
+  ctx.beginPath();
+  ctx.moveTo(-17, 9);
+  ctx.quadraticCurveTo(0, 15, 17, 9);
+  ctx.quadraticCurveTo(0, 29, -17, 9);
+  ctx.closePath();
+  path(ctx, '#1d1420', 2);
+  ctx.beginPath();
+  ctx.moveTo(-13, 11.5);
+  for (let i = 1; i <= 8; i++) ctx.lineTo(-13 + i * 3.25, i % 2 ? 17 : 12.5);
+  path(ctx, null, 1.8, '#ffffff');
+  // 모자
+  ctx.beginPath();
+  ctx.moveTo(-33, -14);
+  ctx.quadraticCurveTo(-20, -50, 8, -46);
+  ctx.quadraticCurveTo(38, -42, 41, -12);
+  ctx.quadraticCurveTo(33, -26, 27, -24);
+  ctx.lineTo(33, -14);
+  ctx.closePath();
+  path(ctx, mood === 2 ? '#3a0a18' : '#c4213f', 2.8);
+  rrect(ctx, -36, -20, 72, 12, 6, '#f4f1f8', 2.6);
+  circle(ctx, 41, -9, 6.5, '#f4f1f8', 2.4);
+  ctx.restore();
+}
+// kk허수아비: 자루 얼굴에 밀짚모자, 가슴에 K
+function drawScarecrow(ctx: Ctx, cx: number, cy: number) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  rrect(ctx, -3.5, 10, 7, 40, 2, '#8a5a2f', 2.4);
+  rrect(ctx, -44, 14, 88, 7, 3, '#8a5a2f', 2.4);
+  // 소매 끝 지푸라기
+  for (const k of [-1, 1])
+    for (const a of [-6, 0, 6]) {
+      ctx.beginPath();
+      ctx.moveTo(k * 36, 17);
+      ctx.lineTo(k * 46, 17 + a);
+      path(ctx, null, 2.4, '#e0b040');
+    }
+  ctx.beginPath();
+  ctx.moveTo(-36, 9);
+  ctx.lineTo(36, 9);
+  ctx.lineTo(36, 25);
+  ctx.lineTo(19, 25);
+  ctx.lineTo(22, 44);
+  ctx.lineTo(-22, 44);
+  ctx.lineTo(-19, 25);
+  ctx.lineTo(-36, 25);
+  ctx.closePath();
+  path(ctx, '#4a4458', 2.8);
+  kkMark(ctx, 0, 27, 1.8, '#ffd84d');
+  circle(ctx, 0, -10, 21, '#e8cd9a', 2.8);
+  for (const k of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(k * 8 - 3.5, -13);
+    ctx.lineTo(k * 8 + 3.5, -6);
+    ctx.moveTo(k * 8 + 3.5, -13);
+    ctx.lineTo(k * 8 - 3.5, -6);
+    path(ctx, null, 2.4);
+  }
+  ctx.beginPath();
+  ctx.moveTo(-9, 2);
+  ctx.quadraticCurveTo(0, 7, 9, 2);
+  for (const x of [-5, 0, 5]) {
+    ctx.moveTo(x, 1.5);
+    ctx.lineTo(x, 7);
+  }
+  path(ctx, null, 2);
+  ellipse(ctx, 0, -23, 33, 7, 0, '#e0b040', 2.6);
+  ctx.beginPath();
+  ctx.moveTo(-17, -24);
+  ctx.quadraticCurveTo(-14, -48, 0, -48);
+  ctx.quadraticCurveTo(14, -48, 17, -24);
+  ctx.closePath();
+  path(ctx, '#f0c65a', 2.6);
+  ctx.beginPath();
+  ctx.moveTo(-16.5, -28);
+  ctx.quadraticCurveTo(0, -24, 16.5, -28);
+  path(ctx, null, 4, '#e8475f');
+  ctx.restore();
+}
+
 // mood: 0 평소, 1 2페이즈, 2 3페이즈, 3 기절
 function drawBoss(ctx: Ctx, id: string, color: string, mood: number) {
   const { w, h, cx, cy } = BOSS_BOX;
@@ -455,6 +555,8 @@ function drawBoss(ctx: Ctx, id: string, color: string, mood: number) {
     circle(ctx, cx, cy, R, null, 3.5);
     return;
   }
+  if (id === 'nightmare') return drawNightmare(ctx, cx, cy, mood);
+  if (id === 'scare') return drawScarecrow(ctx, cx, cy);
   // 임시 동그라미: 과목 색 + 과목 이름
   circle(ctx, cx, cy, R, mood === 3 ? '#b9b6c4' : color, 3.5);
   if (mood === 1 || mood === 2) circle(ctx, cx, cy, R - 6, null, 3.5, mood === 1 ? '#ffd84d' : '#ff2d55');
@@ -889,6 +991,12 @@ export function skeletonArt(frame: number, big: boolean) {
   }, big ? 1.2 : 2);
 }
 
+// 큰 수 짧게: 12,345 → 1만, 3억, 2조
+export const bigNum = (n: number) => {
+  for (const [v, u] of [[1e16, '경'], [1e12, '조'], [1e8, '억'], [1e5, '만']] as const) if (n >= v) return `${Math.floor(n / (u === '만' ? 1e4 : v)).toLocaleString()}${u}`;
+  return n.toLocaleString();
+};
+
 export function iconArt(name: string) {
   return sticker(`i:${name}`, 24, 24, (ctx) => drawIcon(ctx, name), 2.5);
 }
@@ -1176,6 +1284,19 @@ export function spiky(ctx: Ctx, x: number, y: number, r: number, n: number, fill
 
 // ---------- 부하 (공책 / 숫자 / 공) ----------
 const DIGIT_COLORS = ['#4c9bff', '#ff7a1a', '#a45bff', '#2fd477', '#ff4d6a'];
+// 선물 상자. evil: 눈과 이빨이 달린 나쁜 선물
+function giftBox(ctx: Ctx, r: number, evil: boolean) {
+  rrect(ctx, -r, -r * 0.6, r * 2, r * 1.6, 3, evil ? '#5b2a86' : '#c4213f', 2.4);
+  rrect(ctx, -r * 0.22, -r * 0.6, r * 0.44, r * 1.6, 0, '#ffd84d', 1.6);
+  rrect(ctx, -r * 1.15, -r * 0.9, r * 2.3, r * 0.5, 2, evil ? '#7a3fb0' : '#e8475f', 2.2);
+  for (const k of [-1, 1]) ellipse(ctx, k * r * 0.4, -r * 1.12, r * 0.4, r * 0.22, k * -0.4, '#ffd84d', 1.8);
+  if (!evil) return;
+  for (const k of [-1, 1]) circle(ctx, k * r * 0.5, -r * 0.05, r * 0.2, '#ff2d3f', 1.4);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.7, r * 0.45);
+  for (let i = 1; i <= 6; i++) ctx.lineTo(-r * 0.7 + (i * r * 1.4) / 6, r * (i % 2 ? 0.75 : 0.45));
+  path(ctx, null, 1.8, '#ffffff');
+}
 export function drawMinion(ctx: Ctx, look: string, x: number, y: number, r: number, t: number, id: number, hpf: number) {
   ctx.save();
   ctx.translate(x, y);
@@ -1242,6 +1363,9 @@ export function drawMinion(ctx: Ctx, look: string, x: number, y: number, r: numb
     rrect(ctx, -r * 0.48, -r * 1.25, r * 0.96, r * 0.28, 2, '#ffffff', 2);
     circle(ctx, -r * 0.3, r * 0.45, 1.8, INK, 0, null);
     circle(ctx, r * 0.3, r * 0.45, 1.8, INK, 0, null);
+  } else if (look === 'gift') {
+    ctx.rotate(Math.sin(t * 9 + id) * 0.2);
+    giftBox(ctx, r, true);
   } else if (look === 'compass') {
     circle(ctx, 0, 0, r, '#ffd84d', 2.4);
     circle(ctx, 0, 0, r * 0.72, '#fffdf7', 1.8);
@@ -1303,6 +1427,8 @@ export function drawDrop(ctx: Ctx, obj: string, x: number, y: number, s: number,
     ctx.beginPath();
     ctx.arc(0, 0, s * 1.25, -Math.PI * 0.45, Math.PI * 0.45);
     path(ctx, null, 3, '#c9853f');
+  } else if (obj === 'gift') {
+    giftBox(ctx, s * 1.1, false);
   } else if (obj === 'ball') {
     circle(ctx, 0, 0, s, '#ff8a2a', 3);
     ctx.beginPath();

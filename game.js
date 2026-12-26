@@ -108,6 +108,9 @@ const publicTeacher = (t) => ({
   hp: t.hp,
   speed: t.speed,
   desc: t.desc,
+  hidden: t.hidden,
+  dummy: t.dummy,
+  minPhases: t.hard && t.hard.phases,
   phases: t.phases.map((p) => p.name),
 });
 const publicJob = (j) => ({
@@ -143,6 +146,15 @@ const jobFor = (id, name) => {
   const j = jobOf(id);
   return j.hidden && j.hidden !== nameKey(name) ? JOBS[0] : j;
 };
+// 히든 선생님은 히든 이름인 사람만 고를 수 있다 (만든 파티에 들어오는 건 누구나)
+const canPick = (teacherId, name) => {
+  const t = teacherOf(teacherId);
+  return !!t && (!t.hidden || JOBS.some((j) => j.hidden === nameKey(name)));
+};
+// 선생님이 따로 더 어려우면 고른 난이도에 곱한다
+const hardDiff = (d, h) => (h ? { ...d, dmg: d.dmg * h.dmg, cd: d.cd * h.cd, warn: d.warn * h.warn, bullet: d.bullet * h.bullet, phases: h.phases, overlap: true } : d);
+// 허수아비를 끝내는 부수기 버튼 (맵 오른쪽 맨 아래)
+const BREAK_BTN = { x: C.W - 85, y: C.H - 85, r: 50 };
 const jobIndex = (job) => Math.max(0, JOBS.indexOf(job));
 
 const clientConfig = () => ({
@@ -216,7 +228,7 @@ function createParty(id, teacherId, diffId, now) {
   const party = {
     id,
     teacher,
-    diff: diffOf(diffId),
+    diff: hardDiff(diffOf(diffId), teacher.hard),
     status: 'waiting',
     hostId: null,
     players: new Map(),
@@ -368,7 +380,7 @@ function start(party, now) {
   party.startedAt = now;
   party.boss = {
     x: C.W / 2,
-    y: 200,
+    y: party.teacher.dummy ? 480 : 200,
     vx: 0,
     vy: 0,
     hp: maxHp,
@@ -841,6 +853,25 @@ function dealDamage(party, owner, baseDmg, x, y, now) {
   if (owner && now < owner.buffUntil) dmg *= owner.job.ult.dmgMul;
   if (party.bt < b.stun) dmg *= C.STUN_DMG_MUL;
   dmg = Math.max(1, Math.round(dmg));
+  if (party.teacher.dummy && !party.pvp) {
+    // 허수아비: 체력은 그대로, 딜량만 센다
+    if (owner) {
+      owner.dealt += dmg;
+      if (now >= owner.beamUntil && now >= owner.whirlUntil) gainUlt(owner, dmg * C.ULT_GAIN);
+    }
+    party.events.push(['bh', Math.round(x), Math.round(y), dmg, owner ? jobIndex(owner.job) : 0, owner ? owner.id : '']);
+    return;
+  }
+  const guard = !party.pvp && party.teacher.guard;
+  if (guard) {
+    // 1초에 깎을 수 있는 만큼만 (room 은 시간이 지나면 다시 찬다)
+    const cap = b.maxHp * guard;
+    b.room = Math.min(cap, (b.room ?? cap) + (party.bt - (b.roomAt ?? party.bt)) * cap);
+    b.roomAt = party.bt;
+    if (b.room < 1) return;
+    dmg = Math.min(dmg, Math.floor(b.room));
+    b.room -= dmg;
+  }
   const real = Math.min(dmg, b.hp); // 점수와 딜량은 실제로 깎은 만큼만
   b.hp -= dmg;
   party.score += Math.round(real * party.diff.score * C.SCORE_MUL);
@@ -2308,13 +2339,14 @@ function update(party, now, dt) {
       createSeal(party);
     }
 
-    moveBoss(party, dt);
+    const dummy = party.teacher.dummy && !party.pvp;
+    if (!dummy) moveBoss(party, dt);
     party.trail.push({ bt, x: b.x, y: b.y, air: b.air, run: !!b.act && b.act.type === 'charge' && b.act.stage === 'run' ? b.act.a.dmg || 2 : 0 });
     while (party.trail.length && party.trail[0].bt < bt - LAG_MAX - 0.1) party.trail.shift();
 
     // 행동 고르기
     if (party.bossP) PVP.control(party, dt);
-    const busy = party.pvp || !!party.show || bt < b.trans || bt < b.stun || !!b.act;
+    const busy = dummy || party.pvp || !!party.show || bt < b.trans || bt < b.stun || !!b.act;
     if (!busy) {
       b.cd -= dt;
       if (b.cd <= 0) {
@@ -2385,7 +2417,7 @@ function update(party, now, dt) {
     // 보스 몸에 닿으면 (돌진 중에는 더 아픔)
     for (const p of alivePlayers(party)) {
       const o = p.lag ? bossAgo(party, p.lag) : party.trail[party.trail.length - 1];
-      if (o && o.air <= 0 && !party.show && bt >= b.stun && Math.hypot(p.x - o.x, p.y - o.y) < C.BOSS_R * 0.85 + C.HIT_R) hurt(party, p, o.run || C.CONTACT_DMG, now, 'body');
+      if (o && !dummy && o.air <= 0 && !party.show && bt >= b.stun && Math.hypot(p.x - o.x, p.y - o.y) < C.BOSS_R * 0.85 + C.HIT_R) hurt(party, p, o.run || C.CONTACT_DMG, now, 'body');
     }
 
     // 플레이어 피격
@@ -2477,6 +2509,7 @@ function update(party, now, dt) {
 
   // 승패
   if (party.status !== 'playing') return;
+  if (party.teacher.dummy && !party.pvp && alivePlayers(party).some((p) => Math.hypot(p.x - BREAK_BTN.x, p.y - BREAK_BTN.y) < BREAK_BTN.r)) b.hp = 0;
   if (b.hp <= 0) {
     b.hp = 0;
     party.status = 'won';
@@ -2751,6 +2784,7 @@ function snapshot(party, now) {
     },
     hazards: party.hazards.filter((h) => h.t1 - bt <= h.tot + 0.01 && !(h.t2 != null && bt >= h.t2) && !(h.k === 'share' && bt >= h.t1)).map((h) => hazardView(h, bt)),
     santa: party.santa ? [Math.round(party.santa.x), party.santa.y, Math.round(party.santa.vx)] : null,
+    btn: party.teacher && party.teacher.dummy && !party.pvp && party.status === 'playing' ? [BREAK_BTN.x, BREAK_BTN.y, BREAK_BTN.r] : undefined,
     potions: party.potions.map((q) => [q.x, q.y, q.id]),
     gifts: party.gifts.map((q) => [Math.round(q.x), Math.round(q.y), Math.round(q.vx), Math.round(q.vy), q.g, q.id]),
     walls: party.walls.map((q) => [q.id, q.x, q.y, q.w, q.h, bt >= q.on ? 1 : 0]),
@@ -2799,6 +2833,7 @@ module.exports = {
   SHOT,
   jobOf,
   jobFor,
+  canPick,
   teacherOf,
   diffOf,
   publicTeacher,

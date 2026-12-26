@@ -26,6 +26,10 @@
 // 탄 모양 shape: 0 구슬, 1 쌀알(길쭉), 2 별, 3 큰 구슬, 4 마름모, 5 지구본
 // 탄 색 color: 0 빨강, 1 노랑, 2 하늘, 3 보라, 4 초록, 5 주황, 6 하양, 7 분홍
 // dmg: 1발 피해 (기본 1)
+// hidden: true 면 히든 이름(jobs.js 의 hidden)인 사람만 파티를 만들 때 고를 수 있음. 들어오는 건 누구나
+// hard: 난이도에 곱하는 값 (dmg 받는 피해, cd 공격 간격, warn 경고 시간, bullet 탄 속도, phases 페이즈 수)
+// guard: 1초에 깎을 수 있는 최대 체력 비율 (히든 캐릭터한테도 한 방에 안 죽게)
+// dummy: true 면 움직이지도 공격하지도 않고 체력이 무한. 맵 오른쪽 아래 부수기 버튼을 밟으면 이김
 module.exports = [
   // 국어: 글자와 빨간 펜. 위에서 글자가 쏟아지고, 원고지에서 맞춤법이 맞는 칸을 찾는다
   {
@@ -245,5 +249,68 @@ module.exports = [
         ],
       },
     ],
+  },
+  // 히든: 악몽의 산타. 쉴 틈 없이 몰아치는 썰매와 선물 폭탄
+  {
+    id: 'nightmare',
+    name: '악몽의 산타',
+    subject: '산타',
+    color: '#8e1f3a',
+    hp: 420,
+    speed: 1.6,
+    hidden: true,
+    hard: { dmg: 1.8, cd: 0.55, warn: 0.85, bullet: 1.15, phases: 3 },
+    guard: 0.015,
+    special: { type: 'santa', chance: 0.08 },
+    show: { type: 'gravity', name: '악몽 썰매장', how: 'W로 점프! 굴러오는 걸 피해!' },
+    desc: '히든 보스! 무조건 3페이즈에 쉴 틈 없이 공격한다. [썰매 폭주] [선물 폭탄] [착한 아이는 가만히] 아무리 세게 때려도 1초에 조금씩만 깎여요.',
+    phases: [
+      {
+        name: '고요한 밤',
+        actions: [
+          { type: 'charge', name: '썰매 폭주', count: 3, warn: 0.6, speed: 850, dmg: 2, cd: 1.2 },
+          { type: 'slam', name: '선물 폭탄', obj: 'gift', r: 62, warn: 1.2, dmg: 2, extra: 4, cd: 1.8 },
+          { type: 'homing', name: '빨간 코 루돌프', count: 4, speed: 120, turn: 1.7, life: 3, r: 10, shape: 3, color: 0, cd: 1.8 },
+          { type: 'mugung', name: '착한 아이는 가만히', steps: 2, stop: 1.1, n: 10, speed: 130, dmg: 2, cd: 1 },
+          { type: 'rain', name: '눈보라', n: 18, speed: 190, r: 6, shape: 2, color: 6, cd: 1.6 },
+        ],
+      },
+      {
+        name: '나쁜 아이 명단',
+        actions: [
+          { type: 'charge', name: '썰매 폭주', count: 4, warn: 0.55, speed: 900, dmg: 2, cd: 1.2 },
+          { type: 'bomb', name: '시한폭탄 선물', look: '선물', hp: 120, life: 10, dmg: 3, cd: 1.2 },
+          { type: 'slam', name: '선물 폭탄', obj: 'gift', r: 64, warn: 1.1, dmg: 2, extra: 6, cd: 1.8 },
+          { type: 'sweep', name: '빨간 촛불', arms: 3, rot: 0.55, dur: 5, warn: 1.4, width: 20, dmg: 2, cd: 1.6 },
+          { type: 'summon', name: '나쁜 선물 상자', kind: 'chase', look: 'gift', count: 5, hp: 35, speed: 120, life: 9, r: 13, dmg: 2, cd: 1.8 },
+          { type: 'spiral', name: '눈보라 회오리', count: 34, arms: 3, speed: 165, r: 6, shape: 2, color: 2, interval: 0.09, step: 0.33, cd: 2.2 },
+        ],
+      },
+      {
+        name: '악몽의 크리스마스',
+        actions: [
+          { type: 'charge', name: '썰매 대폭주', count: 6, warn: 0.5, speed: 950, dmg: 2, cd: 1.2 },
+          { type: 'hide', name: '산타가 보고 있다', steps: 3, warn: 2.4, next: 2.1, dmg: 3, cd: 1 },
+          { type: 'jump', name: '굴뚝으로 쿵!', count: 4, r: 95, warn: 0.95, dmg: 2, n: 14, speed: 185, cd: 1.6 },
+          { type: 'slam', name: '선물 대폭격', obj: 'gift', r: 66, warn: 1.1, dmg: 2, extra: 9, cd: 1.8 },
+          { type: 'graph', name: '리본 묶기', turns: 2.2, rot: 0.6, warn: 1.8, width: 20, dmg: 2, two: true, cd: 1 },
+          { type: 'shockwave', name: '종소리', speed: 200, thick: 20, dmg: 2, gaps: 2, warn: 0.8, count: 4, gap: 0.8, cd: 1.8 },
+          { type: 'spiral', name: '눈보라 회오리', count: 40, arms: 4, speed: 175, r: 6, shape: 2, color: 0, interval: 0.09, step: 0.3, cd: 2 },
+        ],
+      },
+    ],
+  },
+  // 히든: kk허수아비. 때리기 연습용
+  {
+    id: 'scare',
+    name: 'kk허수아비',
+    subject: '허수아비',
+    color: '#c98d4f',
+    hp: 100,
+    speed: 1,
+    hidden: true,
+    dummy: true,
+    desc: '히든 허수아비! 체력이 무한이고 공격도 안 한다. 마음껏 때려 보고, 끝내려면 맵 오른쪽 맨 아래의 부수기 버튼을 밟아요.',
+    phases: [{ name: '체력 무한', actions: [] }],
   },
 ];

@@ -9,7 +9,7 @@ import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
 import Movement from '@/shared/movement';
 import Roll from '@/shared/roll';
-import { BULLET_COLORS, dashPips, bone, kkMark, skeletonArt, ball, slotIcon, ROLL_VIEW,
+import { BULLET_COLORS, dashPips, bone, kkMark, skeletonArt, ball, slotIcon, ROLL_VIEW, bigNum,
   BASIC_ICON,
   BOSS_BOX,
   INK,
@@ -136,6 +136,7 @@ type PartyState = {
   // 벽(책장): id, 가운데 x, y, 폭, 높이, 단단해졌는지
   walls: [number, number, number, number, number, number][];
   // 산타 선물: x, y, vx, vy, 종류(B C D E, 0 = 0점, - = 감점), id
+  btn?: [number, number, number]; // 허수아비 부수기 버튼: x, y, 반지름
   gifts: [number, number, number, number, string, number][];
   potions?: [number, number, number][]; // 회복 물약: x, y, id
   santa: [number, number, number] | null; // x, y, vx
@@ -514,7 +515,7 @@ export default function PartyPage() {
           const mine = e[5] === socket.id; // 내 총알의 타격 이펙트는 이미 화면에서 보여줬음
           if (!mine || big) burst(x, y, big ? 16 : 4, [col, '#ffffff'], big ? 280 : 150, big ? 5 : 3, 0.45);
           if (!mine && job?.id === 'notes') burst(x, y, 2, POSTIT, 120, 5, 0.5, 300);
-          floater(x + (Math.random() - 0.5) * 24, y - 14, dmg >= 1e8 ? `${Math.floor(dmg / 1e8)}억` : dmg >= 1e4 ? `${Math.floor(dmg / 1e4)}만` : String(dmg), big ? '#ffd84d' : '#ffffff', big ? 28 : 17);
+          floater(x + (Math.random() - 0.5) * 24, y - 14, dmg >= 1e5 ? bigNum(dmg) : String(dmg), big ? '#ffd84d' : '#ffffff', big ? 28 : 17);
           if (big) boom(x, y, 34, '퍽!', '#ffd84d', 0.35);
           fx.shake = Math.max(fx.shake, big ? 7 : 1.2);
           if (!mine || big) fx.bossHit = 1;
@@ -2078,6 +2079,7 @@ export default function PartyPage() {
       };
       if (amBoss()) return;
       if (s.boss) point(rboss.x, rboss.y, BOSS_HIT_R, RED, '선생님');
+      if (s.btn) point(s.btn[0], s.btn[1], s.btn[2], '#e8475f', '부수기 버튼');
       for (const m of s.minions || []) if (m[3] === 2) point(m[0], m[1], m[2], '#ff9f1c', '부숴!');
       for (const [x, y, on] of s.seal?.pads || []) if (!on) point(x, y, 40, '#4c9bff', s.seal?.r ? '모여!' : '발판');
       for (const h of s.hazards) if (h.k === 'share' && h.rem > 0) point(h.x ?? 0, h.y ?? 0, h.r ?? 60, '#ffd84d', '같이 맞기');
@@ -2087,7 +2089,7 @@ export default function PartyPage() {
       const w = 144;
       const k = w / MW;
       const h = MH * k;
-      const x0 = W - w - 10;
+      const x0 = s.btn ? 10 : W - w - 10; // 부수기 버튼을 가리지 않게 왼쪽으로
       const y0 = H - h - 10;
       card(ctx, x0 - 3, y0 - 3, w + 6, h + 6, '#eef6dc', 8, 2);
       ctx.save();
@@ -2114,6 +2116,7 @@ export default function PartyPage() {
       for (const [, x, y, ww, hh] of s.walls || []) ctx.fillRect(x - ww / 2, y - hh / 2, ww, hh);
       for (const [x, y, on] of s.seal?.pads || []) dot(x, y, 45, on ? '#3dbf6e' : '#8cc4ff');
       for (const m of s.minions || []) dot(m[0], m[1], m[3] === 2 ? 45 : 22, '#ff9f1c');
+      if (s.btn) dot(s.btn[0], s.btn[1], 60, '#ff2d3f');
       for (const [x, y] of s.potions || []) dot(x, y, 24, '#ff9db0');
       if (s.boss) dot(rboss.x, rboss.y, BOSS_HIT_R, RED);
       for (const p of s.players) {
@@ -2149,7 +2152,7 @@ export default function PartyPage() {
         }
         const name = [...p.name].length > 5 ? `${[...p.name].slice(0, 5).join('')}…` : p.name;
         txt(ctx, `${i + 1}. ${name}`, 636, y + 15, 12, p.id === socket.id ? RED : INK, 'left');
-        txt(ctx, list.length > 1 ? `${p.dealt.toLocaleString()} (${Math.round((p.dealt / sum) * 100)}%)` : p.dealt.toLocaleString(), 780, y + 15, 12, INK, 'right');
+        txt(ctx, list.length > 1 ? `${bigNum(p.dealt)} (${Math.round((p.dealt / sum) * 100)}%)` : bigNum(p.dealt), 780, y + 15, 12, INK, 'right');
       });
     };
 
@@ -2276,7 +2279,7 @@ export default function PartyPage() {
     // ---------- 산타 선생님 (public/santa/ 의 그림) ----------
     // SVG를 매 프레임 그리면 느려서, 불러올 때 한 번 캔버스에 그려둔다
     const santaArt = new Map<string, HTMLCanvasElement>();
-    for (const name of teacherRef.current?.id === 'english' || !teacherRef.current ? SANTA_FILES : ['boss_english_sled_kkkk', 'boss_english_sled_kkkk_left']) {
+    for (const name of teacherRef.current?.id === 'english' || teacherRef.current?.id === 'nightmare' || !teacherRef.current ? SANTA_FILES : ['boss_english_sled_kkkk', 'boss_english_sled_kkkk_left']) {
       const img = new Image();
       img.onload = () => {
         const c = document.createElement('canvas');
@@ -2466,6 +2469,8 @@ export default function PartyPage() {
     // 선생님마다 다른 입장: 위치·기울기·크기
     const introPose = (id: string, k: number) => {
       const e = 1 - Math.pow(1 - k, 3);
+      if (id === 'nightmare') return { dx: 0, dy: 0, rot: Math.sin(k * 60) * 0.12 * (1 - k), sc: 4 - 3 * e }; // 화면을 덮치듯 확 다가옴
+      if (id === 'scare') return { dx: 0, dy: 160 * (1 - e), rot: Math.sin(k * 14) * 0.25 * (1 - k), sc: Math.max(0.05, e) }; // 땅에서 쑥
       if (id === 'korean') return { dx: 0, dy: -620 * (1 - k * k), rot: 0, sc: 1 }; // 하늘에서 뚝
       if (id === 'math') return { dx: 0, dy: 0, rot: (1 - e) * Math.PI * 6, sc: 0.05 + 0.95 * e }; // 빙글빙글 돌며 커짐
       if (id === 'social') return { dx: -760 * (1 - e), dy: 0, rot: (1 - e) * -Math.PI * 4, sc: 1 }; // 지구본처럼 굴러옴
@@ -2494,7 +2499,8 @@ export default function PartyPage() {
           ctx.globalAlpha = clampN(it / 0.35, 0, 1);
           if (tc.id === 'korean') drawDrop(ctx, 'book', px, py, 17, a);
           else if (tc.id === 'social') drawDrop(ctx, 'globe', px, py, 17, a * 2);
-          else drawMinion(ctx, tc.id === 'math' ? 'num' : tc.id === 'science' ? 'flask' : 'abc', px, py, 18, t, i, 1);
+          else if (tc.id === 'scare') drawArt(ctx, iconArt('kk'), px, py, 12, 12, { scale: 1.6, rot: a });
+          else drawMinion(ctx, tc.id === 'nightmare' ? 'gift' : tc.id === 'math' ? 'num' : tc.id === 'science' ? 'flask' : 'abc', px, py, 18, t, i, 1);
         }
         ctx.globalAlpha = 1;
       }
@@ -2513,7 +2519,7 @@ export default function PartyPage() {
       ctx.fillRect(0, H - 58 * k, W, 58 * k);
       if (it < INTRO_LAND) {
         ctx.globalAlpha = k * (0.6 + 0.4 * Math.sin(it * 14));
-        txt(ctx, '선생님이 오신다…!', W / 2, H - 92, 26, INK, 'center', '#ffffff', 'title', 7);
+        txt(ctx, tc?.id === 'nightmare' ? '썰매 소리가 들린다…' : '선생님이 오신다…!', W / 2, H - 92, 26, INK, 'center', '#ffffff', 'title', 7);
         ctx.globalAlpha = 1;
         return;
       }
@@ -3177,6 +3183,26 @@ export default function PartyPage() {
           }
 
           drawPotions(ctx, s, t);
+          if (s.btn) {
+            // 부수기 버튼: 노란 판 위의 커다란 빨간 단추
+            const [x, y, r] = s.btn;
+            const up = 9 + Math.sin(t * 4) * 2;
+            ctx.beginPath();
+            ctx.roundRect(x - r * 1.25, y - r * 0.8, r * 2.5, r * 1.9, 12);
+            ctx.fillStyle = '#ffd84d';
+            ctx.fill();
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = INK;
+            ctx.stroke();
+            for (const [dy, c] of [[0, '#a81f33'], [-up, '#ff4d6a']] as const) {
+              ctx.beginPath();
+              ctx.ellipse(x, y + 8 + dy, r * 0.95, r * 0.62, 0, 0, Math.PI * 2);
+              ctx.fillStyle = c;
+              ctx.fill();
+              ctx.stroke();
+            }
+            txt(ctx, '부수기', x, y + 15 - up, 24, '#ffffff', 'center', INK, 'title', 6);
+          }
 
           // 해골 부하 (네크로맨서). 땅에서 쑥 올라온다
           for (const a of s.allies || []) {
@@ -3638,7 +3664,7 @@ export default function PartyPage() {
               const phName = tc.phases[b.phase] || '';
               const pc = PHASE_COLORS[Math.min(2, b.phase)];
               // 페이즈 동그라미
-              for (let i = 0; i < b.phases; i++) {
+              for (let i = 0; i < (teacherRef.current?.dummy ? 0 : b.phases); i++) {
                 circlePath(ctx, 590 - (b.phases - 1 - i) * 16, 24, 6);
                 ctx.fillStyle = i <= b.phase ? PHASE_COLORS[Math.min(2, i)] : '#ffffff';
                 ctx.fill();
@@ -3647,11 +3673,11 @@ export default function PartyPage() {
                 ctx.stroke();
               }
               const pct = Math.max(0, Math.ceil((b.hp / b.maxHp) * 100));
-              txt(ctx, `${phName} · ${pct}%`, 590 - b.phases * 16, 30, 13, pc, 'right');
+              txt(ctx, teacherRef.current?.dummy ? '체력 무한 ∞' : `${phName} · ${pct}%`, 590 - b.phases * 16, 30, 13, pc, 'right');
               const gv = ghostOf('boss', b.hp, b.maxHp, dt);
               const barCol = b.shield ? '#9cc3ff' : frozen ? '#8fd3ff' : b.stun > 0 ? '#ffd84d' : RED;
               gauge(ctx, 248, 38, 346, 16, b.hp / b.maxHp, gv / b.maxHp, barCol);
-              for (const th of b.th || []) {
+              for (const th of teacherRef.current?.dummy ? [] : b.th || []) {
                 const tx = 248 + 346 * th;
                 ctx.beginPath();
                 ctx.moveTo(tx, 36);
@@ -4009,7 +4035,7 @@ export default function PartyPage() {
                 {isBoss && pvp && (
                   <>
                     <div className="pvp-looks">
-                      {teachersRef.current.map((q) => (
+                      {teachersRef.current.filter((q) => !q.hidden).map((q) => (
                         <button key={q.id} className={`pvp-look${pvp.look === q.id ? ' on' : ''}`} style={cssVar(q.color)} onClick={() => setBoss({ look: q.id })}>
                           {q.subject}
                         </button>
@@ -4200,7 +4226,7 @@ export default function PartyPage() {
                               <i style={{ width: `${(p.dealt / maxDealt) * 100}%` }} />
                             </div>
                             <span className="num">
-                              {p.dealt.toLocaleString()}
+                              {bigNum(p.dealt)}
                               {p.revives > 0 && (
                                 <>
                                   <br />

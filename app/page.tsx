@@ -369,6 +369,8 @@ function Pager({ page, pages, set }: { page: number; pages: number; set: (n: num
 // ---------- 리더보드 ----------
 // 이 이름으로 고를 수 있는 캐릭터 (히든은 정해진 이름만. 서버 game.js 의 jobFor 와 같은 규칙)
 const canUse = (j: Job, name: string) => !j.hidden || j.hidden === name.normalize('NFC').trim().toLowerCase();
+// 히든 선생님은 히든 이름만 고를 수 있다 (서버 game.js 의 canPick 과 같은 규칙)
+const canPick = (t: Teacher, jobs: Job[], name: string) => !t.hidden || jobs.some((j) => j.hidden && canUse(j, name));
 const LB_PAGE = 6;
 const PARTY_PAGE = 5;
 const RANK_COLOR: Record<string, string> = { E: '#e8475f', D: '#ff9f1c', C: '#e0b400', B: '#3dbf6e', A: '#4c9bff' };
@@ -489,7 +491,7 @@ export default function LobbyPage() {
       jobsRef.current = m.jobs;
       setDiffs(m.diffs || []);
       setConfig(m.config);
-      setSelected((s) => (m.teachers.some((t) => t.id === s) ? s : m.teachers[0]?.id || ''));
+      setSelected((s) => (m.teachers.some((t) => t.id === s && canPick(t, m.jobs, name)) ? s : m.teachers[0]?.id || ''));
       setDiff((d) => ((m.diffs || []).some((x) => x.id === d) ? d : m.diffs?.[0]?.id || 'quiz'));
       setJob((j) => {
         const v = m.jobs.some((x) => x.id === j && canUse(x, name)) ? j : m.jobs[0]?.id || '';
@@ -628,7 +630,7 @@ export default function LobbyPage() {
         ctx.fillStyle = INK;
         ctx.fillRect(0, 126, W, 3);
         txt(ctx, '이번 학기 보스', 60, 30, 16, INK, 'left', '', 'title');
-        const ts = teachersRef.current;
+        const ts = teachersRef.current.filter((q) => !q.hidden);
         ts.forEach((tc, i) => {
           const x = W / 2 + 60 + (i - (ts.length - 1) / 2) * Math.min(170, (W - 200) / ts.length);
           const rot = (i % 2 ? 1 : -1) * 0.05;
@@ -957,10 +959,10 @@ export default function LobbyPage() {
               <h3 className="h-title">
                 <span className="num">2</span>선생님 · 시험 고르기
               </h3>
-              <div className="teacher-grid">
-                {teachers.map((t) => (
+              <div className={`teacher-grid${teachers.some((t) => t.hidden && canPick(t, jobs, name)) ? ' seven' : ''}`}>
+                {teachers.filter((t) => canPick(t, jobs, name)).map((t) => (
                   <div key={t.id} className={`teacher-card${selected === t.id ? ' on' : ''}`} style={cssVar(t.color)} onClick={() => pickTeacher(t.id)}>
-                    <BossSprite id={t.id} color={t.color} scale={0.6} mood={selected === t.id ? 1 : 0} />
+                    <BossSprite id={t.id} color={t.color} scale={teachers.some((q) => q.hidden && canPick(q, jobs, name)) ? 0.46 : 0.6} mood={selected === t.id ? 1 : 0} />
                     <span className="nm">{t.name}</span>
                   </div>
                 ))}
@@ -969,7 +971,7 @@ export default function LobbyPage() {
                 <div className="teacher-desc">
                   {myTeacher.desc}
                   <div className="phases">
-                    {myTeacher.phases.slice(0, myDiff?.phases ?? 2).map((p, i) => (
+                    {myTeacher.phases.slice(0, myTeacher.minPhases ?? myDiff?.phases ?? 2).map((p, i) => (
                       <span key={i} className="tag" style={cssVar(i === 0 ? '#4c9bff' : i === 1 ? '#f59f2a' : '#e8475f')}>
                         {i + 1}페이즈 · {p}
                       </span>
@@ -995,7 +997,7 @@ export default function LobbyPage() {
                   </button>
                 ))}
               </div>
-              <div className="diff-desc">{myDiff?.desc}</div>
+              <div className="diff-desc">{myTeacher?.minPhases ? myDiff?.desc.replace(/^\d페이즈/, `${myTeacher.minPhases}페이즈`) : myTeacher?.dummy ? '난이도와 상관없이 가만히 서 있어요' : myDiff?.desc}</div>
               </>
             )}
             {tab === 'party' && (

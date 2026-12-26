@@ -481,7 +481,7 @@ if (require.main === module) {
   }
   const n = Number(arg('n', 40));
   const teacherArg = arg('teacher', '');
-  const teacherIds = teacherArg ? teacherArg.split(',') : G.TEACHERS.map((t) => t.id);
+  const teacherIds = teacherArg ? teacherArg.split(',') : G.TEACHERS.filter((t) => !t.hidden).map((t) => t.id);
   for (const t of teacherIds) {
     if (!G.teacherOf(t)) {
       console.error('없는 선생님: ' + t);
