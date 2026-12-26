@@ -275,7 +275,7 @@ function resetPlayer(p, i, n) {
   p.dealt = 0;
   p.summonIn = 0.5;
   p.pets = 0; // 지금까지 모은 해골 수
-  p.roll = { dmg: 1, rate: 1 }; // kk킬러: 지금까지 쌓인 배수
+  p.roll = { perk: 1, rate: 1 }; // kk킬러: 지금까지 쌓인 배수
   p.revives = 0;
   p.lag = p.lag || 0; // 왕복 지연(초). 클라이언트가 1초마다 알려줌
 }
@@ -314,7 +314,7 @@ function resetToWaiting(party) {
   for (const p of party.players.values()) resetPlayer(p, i++, n);
 }
 
-function addPlayer(party, id, name, jobId) {
+function addPlayer(party, id, name, jobId, perk) {
   if (party.pvp && !party.players.has(id) && PVP.size(party) >= PVP.P.MAX) return { error: `PVP서버가 꽉 찼어 (최대 ${PVP.P.MAX}명)` };
   if (!party.pvp && !party.players.has(id)) {
     if (party.status !== 'waiting') return { error: '이미 시작된 파티야' };
@@ -328,6 +328,7 @@ function addPlayer(party, id, name, jobId) {
     name: String(name || '익명').slice(0, 12),
     color,
     job,
+    perk: Roll.PERKS.includes(perk) ? perk : Roll.PERKS[0], // kk킬러가 로비에서 고른 능력
     input: emptyInput(),
   };
   party.players.set(id, player);
@@ -466,12 +467,13 @@ function stopShoot(party, id) {
   if (p) p.shooting = false;
 }
 
+const dashOf = (p) => Roll.dash(p.perk, p.roll.perk, p.roll.rate);
 function dash(party, id, now) {
   const p = getP(party, id);
-  if (!canAct(party, p) || SHOW.is(party, 'type') || p.dashFull - now > (M.DASH_MAX - 1) * M.DASH_CD + DASH_SLACK) return false;
+  if (!canAct(party, p) || SHOW.is(party, 'type') || p.dashFull - now > (dashOf(p).max - 1) * dashOf(p).cd + DASH_SLACK) return false;
   if (p.dashLeft > 0 && now - p.autoAt >= AUTO_MS) return false;
   if (!M.startDash(p, p.input)) return false;
-  p.dashFull = Math.max(p.dashFull, now) + M.DASH_CD;
+  p.dashFull = Math.max(p.dashFull, now) + dashOf(p).cd;
   p.bud += M.DASH_DIST + 30;
   p.dinvUntil = Math.max(p.dinvUntil, now + M.DASH_INV);
   party.events.push(['dash', p.id, Math.round(p.x), Math.round(p.y)]);
@@ -488,6 +490,7 @@ function skill(party, id, key, angle, now) {
     const at = key === 'q' ? 'qAt' : 'eAt';
     if (now < p[at]) return false;
     const spec = p.job[key];
+    if (spec.type === 'roll' && p.roll[spec.stat] >= Roll.MAX) return false; // 이미 만랩
     p[at] = now + spec.cd;
     useSkill(party, p, spec, angle, now);
     return true;
@@ -500,7 +503,8 @@ function skill(party, id, key, angle, now) {
     if ((u.type === 'beam' || u.type === 'whirl') && now < Math.max(p.beamUntil, p.whirlUntil)) return false;
     p.ult = 0;
     p.ultLeft = u.cd || 0;
-    p.invUntil = Math.max(p.invUntil, now + C.ULT_INV_MS);
+    // 무제한으로 쓰는 동안에는 궁극기 무적이 없다 (계속 무적이 되니까)
+    if (!ultFree(p)) p.invUntil = Math.max(p.invUntil, now + C.ULT_INV_MS);
     party.events.push(['ult', p.id, Math.round(p.x), Math.round(p.y), u.type]);
     useUlt(party, p, u, angle, now);
     return true;
@@ -604,6 +608,18 @@ function rollDice() {
   for (let k = 0; k < ROLL.length; k++) if ((v -= ROLL[k].p) < 0) return k;
   return 1;
 }
+const ULT_GAP = 250; // 무제한일 때 궁극기 사이 최소 간격(ms)
+const ultFree = (p) => p.job.q.type === 'roll' && p.roll.rate >= Roll.MAX;
+// 룰렛 결과를 쌓고, 바뀐 최대 체력과 대시 칸을 맞춘다
+function applyRoll(p, stat, r, now) {
+  const old = dashOf(p);
+  p.roll[stat] = Roll.stack(p.roll[stat], r);
+  p.dashFull = now + (Math.max(0, p.dashFull - now) / old.cd) * dashOf(p).cd;
+  const hp = Roll.hp(p.perk, p.roll.perk, p.job.hp);
+  if (hp > p.maxHp) p.hp += hp - p.maxHp;
+  p.maxHp = hp;
+  p.hp = Math.min(p.hp, hp);
+}
 function updateRollers(party, dt) {
   for (const p of party.players.values()) {
     if (p.job.q.type !== 'roll' || p.state !== 'alive') continue;
@@ -612,7 +628,7 @@ function updateRollers(party, dt) {
     p.qAt -= (f - 1) * dt * 1000;
     p.eAt -= (f - 1) * dt * 1000;
     const u = p.job.ult;
-    p.ultLeft = Math.max(0, p.ultLeft - f * dt * 1000);
+    p.ultLeft = Math.max(0, (ultFree(p) ? Math.min(ULT_GAP, p.ultLeft) : p.ultLeft) - (ultFree(p) ? 1 : f) * dt * 1000);
     p.ult = u.max * (1 - p.ultLeft / u.cd);
   }
 }
@@ -628,7 +644,7 @@ function callSled(party, p, u) {
   const b = party.boss;
   // 내 뒤쪽 화면 밖에서 나타나 나를 지나 보스에게
   const a = Math.atan2(b.y - p.y, b.x - p.x);
-  const s = { id: ++party.aid, owner: p.id, x: p.x - Math.cos(a) * SLED.back, y: p.y - Math.sin(a) * SLED.back, dmg: u.dmg * p.roll.dmg, passes: u.passes, speed: SLED.speed * Math.min(2, Roll.skillRate(p.roll.rate)) };
+  const s = { id: ++party.aid, owner: p.id, x: p.x - Math.cos(a) * SLED.back, y: p.y - Math.sin(a) * SLED.back, dmg: u.dmg, passes: u.passes, speed: SLED.speed * Math.min(2, Roll.skillRate(p.roll.rate)) };
   aimSled(s, b);
   party.sleds.push(s);
 }
@@ -673,7 +689,7 @@ function useSkill(party, p, spec, angle, now) {
       break;
     case 'roll': {
       const k = rollDice();
-      p.roll[spec.stat] = Roll.stack(p.roll[spec.stat], ROLL[k]);
+      applyRoll(p, spec.stat, ROLL[k], now);
       ev('roll', spec.stat, k);
       break;
     }
@@ -2222,7 +2238,7 @@ function updatePotions(party) {
 }
 
 // 지금 이동 속도 배율 (직업 x 속도 버프)
-const moveMul = (p, now) => p.job.move * (now < p.hasteUntil ? p.haste : 1);
+const moveMul = (p, now) => p.job.move * (p.job.q.type === 'roll' ? Roll.move(p.perk, p.roll.perk) : 1) * (now < p.hasteUntil ? p.haste : 1);
 
 // ---------- 한 틱 ----------
 function update(party, now, dt) {
@@ -2272,7 +2288,7 @@ function update(party, now, dt) {
   // 기본 공격 자동 연사
   for (const p of party.players.values()) {
     if (p.state !== 'alive' || !p.shooting) continue;
-    const basic = p.job.q.type === 'roll' ? Roll.shot(p.job.basic, p.roll.dmg, p.roll.rate) : p.job.basic;
+    const basic = p.job.q.type === 'roll' ? Roll.shot(p.job.basic, p.roll.rate) : p.job.basic;
     const cd = basic.cd / (now < p.rapidUntil ? p.job.q.rate || 1 : 1);
     const since = now - p.lastShot;
     if (since < cd) continue;
@@ -2746,7 +2762,7 @@ function snapshot(party, now) {
       whirl: Math.max(0, p.whirlUntil - now),
       buff: Math.max(0, p.buffUntil - now),
       pets: p.pets || undefined,
-      roll: p.job.q.type === 'roll' ? [r2(p.roll.dmg), r2(p.roll.rate)] : undefined,
+      roll: p.job.q.type === 'roll' ? [r2(p.roll.perk), r2(p.roll.rate), p.perk] : undefined,
       aim: Math.round(p.shootAngle * 100) / 100,
       ult: Math.floor(p.ult),
       ultMax: p.job.ult.max,

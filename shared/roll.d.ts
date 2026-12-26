@@ -1,8 +1,13 @@
-type Basic = { cd: number; dmg?: number; r?: number };
+export type Perk = 'move' | 'dash' | 'hp';
 declare const Roll: {
   MAX: number;
+  PERKS: Perk[];
+  PERK_NAME: Record<Perk, string>;
   stack(now: number, r: { mul?: number; cube?: boolean }): number;
-  shot<T extends Basic>(basic: T, dmg: number, rate: number): T;
+  shot<T extends { cd: number }>(basic: T, rate: number): T;
   skillRate(rate: number): number;
+  move(perk: Perk, m: number): number;
+  hp(perk: Perk, m: number, base: number): number;
+  dash(perk: Perk, m: number, rate: number): { max: number; cd: number; free: boolean };
 };
 export default Roll;

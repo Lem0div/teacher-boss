@@ -1,19 +1,27 @@
-// kk킬러 주사위: 서버(game.js)와 화면이 같이 쓰는 계산.
-// 뽑은 배수는 사라지지 않고 계속 곱해진다 (3배 다음 2배 = 6배).
+// kk의 발표 룰렛: 서버(game.js)와 화면이 같이 쓰는 계산.
+// 뽑은 배수는 사라지지 않고 계속 곱해진다 (3배 다음 2배 = 6배). 만랩(x9)을 찍으면 그대로 고정.
+const M = require('./movement');
+
 const MIN = 0.5; // 운이 나빠도 여기까지만 내려간다
-const MAX = 99999;
-const RATE_MAX = 27; // 1초에 쏠 수 있는 수. 넘치는 속도는 한 발의 데미지로 바뀐다
+const MAX = 9; // 만랩 (속도는 1초에 27발)
+const PERKS = ['move', 'dash', 'hp']; // 로비에서 하나 고르는 능력
+const PERK_NAME = { move: '이동속도', dash: '대시', hp: '체력' };
 
-// 3승: 지금 배수를 세제곱 (배수가 낮을 때도 27배는 보장)
-const stack = (now, r) => Math.max(MIN, Math.min(MAX, r.cube ? now * Math.max(27 / now, now * now) : now * r.mul));
+// 3승은 바로 만랩
+const stack = (now, r) => (now >= MAX || r.cube ? MAX : Math.max(MIN, Math.min(MAX, now * r.mul)));
 
-// 배수가 적용된 기본 공격 (basic: 직업 기본 공격)
-function shot(basic, dmg, rate) {
-  const want = (1000 / basic.cd) * rate;
-  const real = Math.min(RATE_MAX, want);
-  return { ...basic, cd: 1000 / real, dmg: basic.dmg * dmg * (want / real), r: basic.r * Math.max(0.8, Math.min(3.5, dmg ** 0.3)) };
+const shot = (basic, rate) => ({ ...basic, cd: basic.cd / rate });
+// 속도 배수의 절반은 스킬과 궁극기, 대시 충전에도 (최대 5배)
+const skillRate = (rate) => 1 + (rate - 1) * 0.5;
+
+// 이동속도는 9배면 조종이 안 되니까 만랩일 때 2.2배
+const move = (perk, m) => (perk === 'move' ? 1 + (m - 1) * 0.15 : 1);
+const hp = (perk, m, base) => (perk === 'hp' ? Math.round(base * m) : base);
+// 대시: 모아 두는 칸 수와 한 칸이 차는 시간(ms). 만랩이면 무제한
+function dash(perk, m, rate) {
+  if (perk !== 'dash') return { max: M.DASH_MAX, cd: M.DASH_CD, free: false };
+  if (m >= MAX) return { max: 999, cd: 1, free: true };
+  return { max: Math.max(1, Math.round(M.DASH_MAX * m)), cd: M.DASH_CD / skillRate(rate), free: false };
 }
-// 속도 배수의 절반은 스킬에도 (최대 5배)
-const skillRate = (rate) => Math.min(5, 1 + (rate - 1) * 0.5);
 
-module.exports = { MAX, stack, shot, skillRate };
+module.exports = { MAX, PERKS, PERK_NAME, stack, shot, skillRate, move, hp, dash };

@@ -851,11 +851,11 @@ function drawIcon(ctx: Ctx, name: string) {
     case 'kk':
       kkMark(ctx, 12, 12, 1.9, '#ffd84d');
       break;
-    case 'rollDmg':
-      dice(ctx, 12, 12, 8.5, '#ff8fa3');
+    case 'rollPerk':
+      wheel(ctx, 12, 13, 9.5, -0.3);
       break;
     case 'rollRate':
-      dice(ctx, 12, 12, 8.5, '#8fd4ff');
+      wheel(ctx, 12, 13, 9.5, 0.9);
       break;
     case 'sled':
       // 산타 모자
@@ -1004,7 +1004,7 @@ export function iconArt(name: string) {
 // 스킬 아이콘 이름 (보통은 스킬 종류 그대로)
 export const skillIcon = (job: string, type?: string) => (job === 'sports' && type === 'big' ? 'ball' : type || 'star');
 // Q 와 E 가 같은 종류(주사위)면 바꾸는 능력치로 구별
-export const slotIcon = (job: string, k: { type?: string; stat?: string }) => (k.type === 'roll' ? (k.stat === 'dmg' ? 'rollDmg' : 'rollRate') : skillIcon(job, k.type));
+export const slotIcon = (job: string, k: { type?: string; stat?: string }) => (k.type === 'roll' ? (k.stat === 'perk' ? 'rollPerk' : 'rollRate') : skillIcon(job, k.type));
 // 주사위 결과 (game.js 의 ROLL 과 같은 순서)
 export const ROLL_VIEW = [
   { t: 'x0.5', c: '#9aa0ad', r: 0.75, mul: 0.5 },
@@ -1013,6 +1013,46 @@ export const ROLL_VIEW = [
   { t: 'x3', c: '#ff9f1c', r: 1.7, mul: 3 },
   { t: '3승!!', c: '#ff4d6a', r: 3.2, mul: 0 },
 ];
+// 발표 룰렛: 다섯 칸짜리 원판. 위쪽 바늘이 가리키는 칸이 결과
+const WHEEL_COLOR = ['#c3c8d4', '#ffffff', '#ffd84d', '#ff9f1c', '#ff4d6a'];
+export function wheel(ctx: Ctx, x: number, y: number, r: number, rot: number, words = false) {
+  const n = ROLL_VIEW.length;
+  const w = (Math.PI * 2) / n;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.save();
+  ctx.rotate(rot);
+  for (let i = 0; i < n; i++) {
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, r, i * w, (i + 1) * w);
+    ctx.closePath();
+    path(ctx, WHEEL_COLOR[i], Math.max(1.2, r * 0.06));
+    if (words) {
+      ctx.save();
+      ctx.rotate((i + 0.5) * w);
+      ctx.translate(r * 0.62, 0);
+      ctx.rotate(Math.PI / 2);
+      txt(ctx, i === n - 1 ? '3승' : ROLL_VIEW[i].t, 0, r * 0.12, r * 0.34, INK, 'center', '#ffffff', 'title', 3);
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  path(ctx, null, Math.max(2, r * 0.1));
+  circle(ctx, 0, 0, r * 0.2, '#4a4458', Math.max(1.2, r * 0.05));
+  // 바늘
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.22, -r * 1.25);
+  ctx.lineTo(r * 0.22, -r * 1.25);
+  ctx.lineTo(0, -r * 0.75);
+  ctx.closePath();
+  path(ctx, '#e8475f', Math.max(1.2, r * 0.07));
+  ctx.restore();
+}
+// k 번 칸이 바늘에 오는 각도. f 0→1 동안 세 바퀴 돌고 멈춘다
+export const wheelRot = (k: number, f: number) => -Math.PI / 2 - ((k + 0.5) * Math.PI * 2) / ROLL_VIEW.length - Math.pow(1 - Math.min(1, f), 3) * Math.PI * 6;
 // 직업 기본 공격 아이콘 이름
 export const BASIC_ICON: Record<string, string> = {
   model: 'pencil',

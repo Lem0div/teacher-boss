@@ -1,5 +1,5 @@
 // 홈 교실에서 쓰는 스킬 이펙트. 보기만 좋고 피해는 없다 (전투 규칙은 game.js)
-import { BASIC_ICON, INK, drawArt, skeletonArt, iconArt, slotIcon, ROLL_VIEW, spiky, txt } from './art';
+import { BASIC_ICON, INK, drawArt, skeletonArt, iconArt, slotIcon, wheel, wheelRot, ROLL_VIEW, spiky, txt } from './art';
 import type { Job } from './types';
 
 type Ctx = CanvasRenderingContext2D;
@@ -177,7 +177,8 @@ export function createHomeFx() {
       if (a.type === 'roll') {
         // 홈에서는 그냥 굴려 보기만 (3승도 가끔 나온다)
         const v = ROLL_VIEW[a.k];
-        txt(ctx, `${a.key === 'q' ? '데미지' : '속도'} ${v.t}`, p.x, p.y - 44 - f * 26, v.mul ? 17 + a.k * 4 : 44, v.c === '#ffffff' ? INK : v.c, 'center', '#fff', 'title', 5);
+        wheel(ctx, p.x, p.y - 66, 26, wheelRot(a.k, f / 0.45), true);
+        if (f > 0.45) txt(ctx, `${a.key === 'q' ? '능력' : '속도'} ${v.t}`, p.x, p.y - 100 - f * 14, v.mul ? 17 + a.k * 3 : 34, v.c === '#ffffff' ? INK : v.c, 'center', '#fff', 'title', 5);
       }
       if (a.type === 'sled') {
         const x = -80 + f * 960;

@@ -406,7 +406,7 @@ function botAct(party, p, bot, now) {
 function runGame(jobIds, teacherId, diffId, level) {
   let now = 1e9;
   const party = G.createParty('sim', teacherId, diffId, now);
-  jobIds.forEach((j, i) => G.addPlayer(party, 'b' + i, G.jobOf(j).hidden || 'bot' + i, j));
+  jobIds.forEach((j, i) => G.addPlayer(party, 'b' + i, G.jobOf(j).hidden || 'bot' + i, j, process.env.PERK || ['move', 'dash', 'hp'][Math.floor(Math.random() * 3)]));
   const res = G.start(party, now);
   if (res.error) return { error: res.error };
   const bots = jobIds.map(() => makeBot(level));

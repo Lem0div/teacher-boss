@@ -918,6 +918,31 @@ b {
 .pips i.on {
   background: var(--c);
 }
+.perks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 5px;
+  margin-top: 5px;
+}
+.perks small {
+  flex: 1 0 100%;
+  font-size: 11px;
+  line-height: 1.2;
+}
+.perks button {
+  padding: 3px 9px;
+  border: 2px solid var(--ink);
+  border-radius: 9px;
+  background: #fff;
+  font-family: var(--title);
+  font-size: 13px;
+  cursor: pointer;
+}
+.perks button.on {
+  background: #ffd84d;
+  box-shadow: 0 2px 0 var(--ink);
+}
 .skill-row {
   display: flex;
   align-items: center;

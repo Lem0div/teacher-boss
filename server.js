@@ -120,10 +120,10 @@ app.prepare().then(() => {
       cb && cb({ id });
     });
 
-    socket.on('joinParty', ({ partyId, name, job } = {}, cb) => {
+    socket.on('joinParty', ({ partyId, name, job, perk } = {}, cb) => {
       const party = parties.get(partyId);
       if (!party) return cb && cb({ error: '없는 파티야' });
-      const res = G.addPlayer(party, socket.id, name, job);
+      const res = G.addPlayer(party, socket.id, name, job, perk);
       if (res.error) return cb && cb({ error: res.error });
 
       socket.leave('lobby');

@@ -7,6 +7,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
+import Roll, { type Perk } from '@/shared/roll';
 import { BASIC_ICON, slotIcon, BOSS_BOX, INK, PLAYER_BOX, bossArt, drawArt, paper, playerArt, txt, dashPips } from '@/lib/art';
 import { HOME_CD, createHomeFx, drawHomeSlot, homeIcon, specOf, type SkillKey } from '@/lib/homeFx';
 import Movement from '@/shared/movement';
@@ -45,7 +46,8 @@ function Pips({ n, max, color }: { n: number; max: number; color: string }) {
 }
 
 // ---------- 직업 상세 ----------
-function JobDetail({ j }: { j: Job }) {
+const PERK_TIP: Record<Perk, string> = { move: '최대 2.2배까지 빨라짐', dash: '속도만큼 빨리 참, 만랩은 무제한', hp: '최대 9배' };
+function JobDetail({ j, perk, onPerk }: { j: Job; perk: Perk; onPerk: (p: Perk) => void }) {
   const spd = Math.max(1, Math.min(5, Math.round((j.move - 0.8) / 0.07)));
   return (
     <div className="job-detail" key={j.id} style={cssVar(j.color)}>
@@ -70,6 +72,16 @@ function JobDetail({ j }: { j: Job }) {
           사거리 <b>{j.basic.range ? '중거리' : '화면 끝까지'}</b>
         </div>
         <p style={{ margin: '4px 0 0', fontSize: 13, lineHeight: 1.4 }}>{j.desc}</p>
+        {j.q.stat === 'perk' && (
+          <div className="perks">
+            <small>Q로 키울 능력: {PERK_TIP[perk]}</small>
+            {Roll.PERKS.map((k) => (
+              <button key={k} className={perk === k ? 'on' : ''} onClick={() => onPerk(k)}>
+                {k === 'dash' ? '대시 수' : Roll.PERK_NAME[k]}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       <div className="skills">
         <div className="skill-row">
@@ -87,7 +99,7 @@ function JobDetail({ j }: { j: Job }) {
               <span className="key sm">{k.toUpperCase()}</span>
             </span>
             <span className="t">
-              {j[k].name} <small>· 쿨 {sec(j[k].cd)}</small>
+              {j[k].name} <small>· {j[k].stat ? `${k === 'q' ? Roll.PERK_NAME[perk] : '속도'}` : `쿨 ${sec(j[k].cd)}`}</small>
             </span>
           </div>
         ))}
@@ -438,6 +450,11 @@ export default function LobbyPage() {
   const [selected, setSelected] = useState('');
   const [diff, setDiff] = useState('quiz');
   const [job, setJob] = useState('');
+  const [perk, setPerk] = useState<Perk>('move'); // kk킬러가 룰렛으로 키울 능력
+  const pickPerk = (k: Perk) => {
+    setPerk(k);
+    localStorage.setItem('kkPerk', k);
+  };
   const [parties, setParties] = useState<PartyInfo[]>([]);
   const [showTutorial, setShowTutorial] = useState(false);
   const [partyPg, setPartyPg] = useState(0);
@@ -459,6 +476,8 @@ export default function LobbyPage() {
     if (back) setEntered(true);
     const j = localStorage.getItem('playerJob') || '';
     setJob(j);
+    const k = Roll.PERKS.find((q) => q === localStorage.getItem('kkPerk'));
+    if (k) setPerk(k);
     jobRef.current = j;
     setDiff(localStorage.getItem('playerDiff') || 'quiz');
     setSelected(localStorage.getItem('playerTeacher') || '');
@@ -951,7 +970,7 @@ export default function LobbyPage() {
                   </div>
                 ))}
               </div>
-              {myJob && <JobDetail j={myJob} />}
+              {myJob && <JobDetail j={myJob} perk={perk} onPerk={pickPerk} />}
               </>
             )}
             {tab === 'boss' && (
