@@ -48,7 +48,6 @@ export function createHomeFx() {
     else {
       auras = auras.filter((a) => a.id !== id || a.type !== type);
       auras.push({ id, type: type || '', key, ang, color: job.color, job: job.id, t: 0, dur: DUR[type || ''] || 1 });
-      if (type === 'whirl') for (let i = 0; i < 4; i++) shoot(at, ang + (i - 1.5) * 0.5, job, 1.1, 480, { bounce: true, life: 5 });
       if (type === 'convert') for (let i = 0; i < 14; i++) shoot(at, (i / 14) * Math.PI * 2, job, 0.9, 260, { icon: 'star', life: 3, home: 'board' });
       if (type === 'laser' || type === 'beam') shake = 5;
     }
@@ -169,10 +168,12 @@ export function createHomeFx() {
       if (a.type === 'guard') bubble(ctx, p, 38, '#7cff6b', fade);
       if (a.type === 'fortress') for (const q of all()) bubble(ctx, q, 36, '#ffd84d', fade);
       if (a.type === 'whirl')
-        for (let i = 0; i < 5; i++) {
-          const g = t * 5 + (i / 5) * Math.PI * 2;
-          drawArt(ctx, iconArt('ball'), p.x + Math.cos(g) * 54, p.y + Math.sin(g) * 54, 12, 12, { scale: 1.1 * fade, rot: g });
-        }
+        [34, 54, 74].forEach((r, k) => {
+          for (let i = 0; i < 3 + k; i++) {
+            const g = ((k % 2 ? -1 : 1) * t * 150) / r + (i / (3 + k)) * Math.PI * 2;
+            drawArt(ctx, iconArt('ball'), p.x + Math.cos(g) * r, p.y + Math.sin(g) * r, 12, 12, { scale: 1.1 * fade, rot: g });
+          }
+        });
       if (a.type === 'heal' || a.type === 'rally')
         for (const q of a.type === 'heal' ? [p] : all())
           for (let i = 0; i < 3; i++) txt(ctx, a.type === 'heal' ? '+' : '♥', q.x + (i - 1) * 20, q.y - 14 - ((f * 60 + i * 16) % 56), 24, a.type === 'heal' ? '#3dbf6e' : '#ff5a8a', 'center', '#fff', 'title', 5);

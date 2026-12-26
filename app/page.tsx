@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import SoundControl from '@/components/SoundControl';
-import { SKILL_SFX, setMusic, sfx } from '@/lib/sound';
+import { SKILL_SFX, muffle, setMusic, sfx } from '@/lib/sound';
 import type { CSSProperties, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
@@ -460,7 +460,10 @@ export default function LobbyPage() {
     setSelected(localStorage.getItem('playerTeacher') || '');
   }, []);
 
-  useEffect(() => setMusic('home'), []);
+  useEffect(() => {
+    muffle(false);
+    setMusic(entered ? 'home' : 'title');
+  }, [entered]);
 
   useEffect(() => {
     if (!entered) return;

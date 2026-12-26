@@ -146,12 +146,12 @@ module.exports = (G) => {
   }
   function press(party, id, i, x, y) {
     const p = party.bossP;
-    if (p && p.id === id && party.status === 'playing' && party.picks[i]) p.want = { i, until: party.bt + P.BUFFER, at: Number.isFinite(x) && Number.isFinite(y) ? { x: Math.max(0, Math.min(C.W, x)), y: Math.max(0, Math.min(C.H, y)) } : null };
+    if (p && p.id === id && party.status === 'playing' && !party.boss.intro && party.picks[i]) p.want = { i, until: party.bt + P.BUFFER, at: Number.isFinite(x) && Number.isFinite(y) ? { x: Math.max(0, Math.min(C.W, x)), y: Math.max(0, Math.min(C.H, y)) } : null };
   }
   // 직접 움직일 수 있는 때 (레이저를 쏘는 중에도 움직일 수 있다)
   const free = (party) => {
     const b = party.boss;
-    return !!b && !b.act && !party.show && party.bt >= b.trans && party.bt >= b.stun;
+    return !!b && !b.intro && !b.act && !party.show && party.bt >= b.trans && party.bt >= b.stun;
   };
   const speed = (party) => C.BOSS_SPEED * P.SPEED * (1 + 0.15 * party.boss.phase);
   function move(party, dt, now) {

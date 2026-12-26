@@ -38,11 +38,19 @@ export const SFX: Record<string, Layer[]> = {
   bell: notes('sine', [659, 523, 587, 392], 0.22, 0.6, 0.075), // 수업 종
   jingle: [0, 0.16, 0.32, 0.64, 0.8, 0.96].flatMap((at) => [{ w: 'sine', f: [2093, 2093], d: 0.14, v: 0.028, at }, { w: 'triangle', f: [659, 659], d: 0.14, v: 0.05, at }] as Layer[]),
   good: notes('triangle', [523, 659, 784, 1047], 0.08, 0.26, 0.07, 2800),
+  // 선생님 등장: 발소리 → 두근두근 올라가는 소리 → 선생님마다 다른 등장음
+  step: [{ w: 'sine', f: [95, 40], d: 0.22, v: 0.2 }, { w: 'noise', f: [400, 150], d: 0.1, v: 0.06 }],
+  rise: [{ w: 'triangle', f: [110, 520], d: 1.2, v: 0.06, lp: 1200 }, { w: 'noise', f: [300, 2600], d: 1.2, v: 0.03 }],
+  in_korean: notes('triangle', [440, 587, 659, 880], 0.13, 0.5, 0.085, 1800),
+  in_math: notes('square', [330, 494, 659, 988], 0.08, 0.22, 0.045, 1600),
+  in_social: notes('triangle', [392, 392, 523, 659], 0.11, 0.4, 0.09, 2200),
+  in_science: notes('sine', [494, 740, 587, 1175], 0.09, 0.3, 0.09),
+  in_english: notes('triangle', [349, 440, 523, 698], 0.12, 0.35, 0.09, 2600),
   win: [...notes('triangle', [523, 523, 659, 784, 659, 784, 1047], 0.15, 0.4, 0.09, 2600), ...notes('sine', [262, 262, 330, 392, 330, 392, 523], 0.15, 0.4, 0.07)],
   lose: [...notes('triangle', [440, 392, 349, 294], 0.26, 0.5, 0.085, 1600), ...notes('sine', [220, 196, 175, 147], 0.26, 0.55, 0.07)],
 };
 const GAP: Record<string, number> = { hit: 0.06, boom: 0.09, laser: 0.09, pop: 0.06, heal: 0.12, warn: 0.15, brk: 0.12 }; // 같은 소리 사이 최소 간격
-const DUCK = new Set(['hurt', 'die', 'warn', 'phase', 'ult', 'boom', 'brk', 'bell', 'good']); // 날 때 배경음악이 잠깐 비켜 주는 소리
+const DUCK = new Set(['hurt', 'die', 'warn', 'phase', 'ult', 'boom', 'brk', 'bell', 'good', 'step']); // 날 때 배경음악이 잠깐 비켜 주는 소리
 
 let noiseBuf: AudioBuffer | null = null;
 function noise(c: BaseAudioContext) {
@@ -103,7 +111,7 @@ export function playSfx(c: BaseAudioContext, out: AudioNode, t: number, kind: st
 // ===== 배경음악 =====
 // 화음(prog)은 음계의 몇 번째 음에서 시작하는지, 가락(mel)은 한 마디 8칸이고 숫자는 화음 첫 음에서 몇 칸 위인지(. 은 쉼).
 // 그래서 숫자를 아무렇게나 바꿔도 음이 크게 어긋나지 않는다.
-type Track = { root: number; minor?: boolean; bpm: number; prog: number[]; mel: string[]; lead: Wave; swing?: number; calm?: boolean };
+type Track = { root: number; minor?: boolean; bpm: number; prog: number[]; mel: string[]; lead: Wave; swing?: number; calm?: boolean; tick?: boolean; bells?: boolean };
 export const TRACKS: Record<string, Track> = {
   // 홈: 느긋한 쉬는 시간
   home: { root: 60, bpm: 88, prog: [0, 5, 3, 4, 0, 2, 3, 4], mel: ['4..2..4.', '2...4...', '4..5..4.', '2.1.....', '4..2..4.', '7...4...', '5..4..2.', '1.......'], lead: 'sine', calm: true },
@@ -117,6 +125,22 @@ export const TRACKS: Record<string, Track> = {
   science: { root: 59, minor: true, bpm: 110, prog: [0, 6, 5, 6, 0, 2, 5, 4], mel: ['0.2.4.7.', '..4.2...', '0.2.4.7.', '........', '0.2.4.9.', '..7.4...', '4..2..4.', '2.......'], lead: 'sine' },
   // 영어: 통통 튀는 스윙
   english: { root: 53, bpm: 116, prog: [0, 5, 1, 4, 0, 5, 3, 4], mel: ['4..24...', '.4.2....', '4..25...', '.4......', '4..27...', '.4.2....', '4.2.4...', '2.......'], lead: 'triangle', swing: 0.28 },
+  // ----- 상황별 -----
+  // 제목 화면: 등교하는 아침
+  title: { root: 65, bpm: 96, prog: [0, 4, 5, 3, 0, 4, 3, 4], mel: ['2.4.7...', '4.2.....', '2.4.5...', '4.......', '2.4.7.9.', '7.4.....', '4.2.1.2.', '1.......'], lead: 'triangle', calm: true },
+  // 대기실: 시험 보기 전 두근두근
+  wait: { root: 57, bpm: 100, prog: [0, 0, 3, 3, 1, 1, 4, 4], mel: ['4.4.2...', '4.4.2...', '5.5.4...', '2.......', '4.4.2...', '4.5.4...', '2.1.2...', '4.......'], lead: 'sine', calm: true, tick: true },
+  // 특별 능력 문제 푸는 시간: 째깍째깍, 가락은 거의 없음
+  quiz: { root: 60, minor: true, bpm: 100, prog: [0, 0, 5, 5, 3, 3, 4, 4], mel: ['0...2...', '........', '0...2...', '........', '2...4...', '........', '2...1...', '........'], lead: 'sine', calm: true, tick: true },
+  // 선생님 무적(봉인): 빨리 풀어야 할 것 같은
+  seal: { root: 53, minor: true, bpm: 124, prog: [0, 0, 1, 1, 0, 0, 4, 4], mel: ['0.0.0.2.', '........', '0.0.0.2.', '........', '4.4.4.2.', '........', '2.1.0.1.', '........'], lead: 'triangle', tick: true },
+  // 산타: 징글벨 (1857년 곡이라 저작권 없음)
+  santa: { root: 60, bpm: 126, prog: [0, 0, 0, 0, 3, 0, 1, 4], mel: ['2.2.2...', '2.2.2...', '2.4.0.1.', '2.......', '0.0.0.0.', '3.2.2.2.', '1.0.0.1.', '7...3...'], lead: 'sine', bells: true },
+  // 3페이즈이거나 선생님 체력이 얼마 안 남았을 때
+  last: { root: 52, minor: true, bpm: 130, prog: [0, 5, 6, 0, 0, 5, 3, 4], mel: ['7.7.4.7.', '4.2.4...', '4.4.2.4.', '2.......', '7.7.4.7.', '9...7...', '4.7.4.2.', '4.......'], lead: 'triangle' },
+  // 결과 화면
+  win: { root: 62, bpm: 100, prog: [0, 3, 4, 0, 5, 3, 4, 0], mel: ['4.4.5.4.', '2...4...', '4.4.7.4.', '2.......', '4.4.5.4.', '7...4...', '4.2.1.2.', '0.......'], lead: 'triangle', calm: true },
+  lose: { root: 57, minor: true, bpm: 72, prog: [0, 5, 3, 4, 0, 5, 4, 0], mel: ['4...2...', '2.......', '4...2...', '1.......', '4...2...', '4.......', '2...1...', '0.......'], lead: 'sine', calm: true },
   // PVP: 조금 더 긴장감 있게
   pvp: { root: 50, minor: true, bpm: 122, prog: [0, 0, 5, 5, 3, 3, 4, 4], mel: ['0..0..2.', '4...2...', '0..0..4.', '2.......', '0..0..2.', '4...7...', '4.2.1.2.', '1.......'], lead: 'triangle' },
 };
@@ -151,6 +175,8 @@ export function playStep(c: BaseAudioContext, out: AudioNode, tr: Track, step: n
   if (tr.calm ? s === 0 || s === 8 : s % 8 === 0 || s === 6 || (level > 0 && s === 14)) n('triangle', deg + (s === 8 || s === 14 ? 4 : 0), -1, tr.calm ? 0.6 : 0.26, 0.07, 700, 0.012);
   // 잔잔한 아르페지오
   if (tr.calm ? !singing && s % 4 === 0 : level > 0 && s % (level > 1 ? 2 : 4) === 2 % (level > 1 ? 2 : 4)) n('sine', deg + [0, 2, 4, 7][(s >> 1) % 4], 1, 0.18, 0.015);
+  if (tr.tick && s % 4 === 0) tone(c, out, t, { w: 'sine', f: [s % 8 ? 1500 : 1900, 1200], d: 0.03, v: 0.022 }); // 시계 소리
+  if (tr.bells && s % 4 === 0) tone(c, out, t, { w: 'noise', f: [7000, 7000], d: 0.07, v: 0.022 }); // 썰매 방울
   if (tr.calm) return;
   // 북과 하이햇 (작게)
   if (s === 0 || s === 8 || (level > 1 && s === 10)) tone(c, out, t, { w: 'sine', f: [110, 45], d: 0.14, v: 0.09 });
@@ -170,8 +196,11 @@ let ctx: AudioContext | null = null;
 let master: GainNode;
 let bgmBus: GainNode;
 let duckBus: GainNode;
+let muffler: BiquadFilterNode;
+let muffled = false;
 let sfxBus: GainNode;
-let scene: { name: string; level: number } = { name: '', level: 0 };
+let scene: { name: string; level: number; delay: number } = { name: '', level: 0, delay: 0 };
+const resume: Record<string, number> = {}; // 잠깐 다른 곡이 나왔다 돌아오면 끊긴 마디부터 이어서
 let playing: { name: string; gain: GainNode; step: number; at: number } | null = null;
 let voices = 0;
 let typedAt = 0;
@@ -209,7 +238,11 @@ function unlock() {
       const comp = ctx.createDynamicsCompressor(); // 소리가 한꺼번에 몰려도 귀 아프지 않게
       comp.threshold.value = -20;
       comp.ratio.value = 6;
-      bgmBus.connect(duckBus);
+      muffler = ctx.createBiquadFilter();
+      muffler.type = 'lowpass';
+      muffler.frequency.value = muffled ? 500 : 16000;
+      bgmBus.connect(muffler);
+      muffler.connect(duckBus);
       duckBus.connect(master);
       sfxBus.connect(master);
       master.connect(comp);
@@ -229,15 +262,16 @@ function tick() {
     const g = playing.gain;
     g.gain.setTargetAtTime(0, ctx.currentTime, 0.25);
     setTimeout(() => g.disconnect(), 1800);
+    resume[playing.name] = Math.floor(playing.step / 16) * 16;
     playing = null;
   }
   if (!playing) {
     if (!TRACKS[scene.name]) return;
     const gain = ctx.createGain();
     gain.gain.value = 0;
-    gain.gain.setTargetAtTime(1, ctx.currentTime + 0.2, 0.6);
+    gain.gain.setTargetAtTime(1, ctx.currentTime + 0.1 + scene.delay, 0.35);
     gain.connect(bgmBus);
-    playing = { name: scene.name, gain, step: 0, at: ctx.currentTime + 0.3 };
+    playing = { name: scene.name, gain, step: resume[scene.name] || 0, at: ctx.currentTime + 0.2 + scene.delay };
   }
   const tr = TRACKS[playing.name];
   if (playing.at < ctx.currentTime) playing.at = ctx.currentTime + 0.05; // 화면이 멈췄다 돌아와도 밀린 음을 한꺼번에 내지 않게
@@ -269,9 +303,19 @@ export function initSound() {
   setInterval(tick, 80);
 }
 
-// 배경음악 고르기: TRACKS 이름, '' 이면 끔
-export function setMusic(name: string, level = 0) {
-  scene = { name, level: Math.max(0, Math.min(2, level)) };
+// 배경음악 고르기: TRACKS 이름, '' 이면 끔. delay 초 뒤에 시작 (승패 효과음이 끝난 뒤 등)
+export function setMusic(name: string, level = 0, delay = 0) {
+  scene = { name, level: Math.max(0, Math.min(2, level)), delay };
+}
+// 새 판이 시작되면 곡을 처음부터
+export function rewindMusic() {
+  for (const k of Object.keys(resume)) delete resume[k];
+}
+// 쓰러져 있거나 관전 중일 때는 음악이 먹먹하게 들린다
+export function muffle(on: boolean) {
+  if (muffled === on) return;
+  muffled = on;
+  if (ctx) muffler.frequency.setTargetAtTime(on ? 500 : 16000, ctx.currentTime, 0.2);
 }
 
 export function sfx(kind: string, pitch = 1, vol = 1) {

@@ -16,8 +16,8 @@
 //   beam     : dur(ms) 동안 마우스 방향으로 굵은 레이저 (초당 dps, 닿는 보스 탄 삭제)
 //   convert  : 화면의 보스 탄을 전부 지우고, 지운 탄을 보스를 쫓아가는 유도탄으로 바꿈 (dmgPer, maxShots)
 //   fortress : 파티 전원 invDur(ms) 무적 + 나는 buffDur(ms) 동안 데미지 dmgMul배
-//   whirl    : dur(ms) 동안 던진 공이 안 사라지고 궤도를 왔다 갔다 함 (다시 지나갈 때마다 dmg, 최대 keep 개).
-//              orbit 확률로 돌아와서 내 주변을 공전하며 보스 탄을 막음 (최대 orbits 개)
+//   whirl    : dur(ms) 동안 던진 공(스킬 포함)이 돌아와 내 주변 궤도 3개 중 하나를 돎. 궤도는 game.js 의 ORBITS
+//              dmg: 돌면서 맞힐 때 데미지 { 0: 기본 공격, 4: Q 여러 발, 2: E 큰 공 }
 //   rally    : 파티 전원 체력 +heal, 쓰러진/부활 대기 동료 즉시 부활, 전원 invDur(ms) 무적
 // 기본 공격 speed: 탄 속도(px/초)
 // range: 사거리(px). 있으면 그만큼만 날아가고 사라진다 (없으면 화면 끝까지)
@@ -62,7 +62,7 @@ module.exports = [
     basic: { name: '피구공', cd: 320, dmg: 12, speed: 760, r: 7, count: 1, spread: 0, range: 400 },
     q: { name: '연속 패스', type: 'spread', cd: 5500, count: 5, spread: 0.2, dmg: 10, speed: 760, r: 7, range: 400 },
     e: { name: '강스파이크', type: 'big', cd: 8000, dmg: 60, speed: 800, r: 16, range: 480 },
-    ult: { name: '체육대회', desc: '20초 동안 던진 공이 그 길을 계속 왔다 갔다 함. 가끔은 내 주변을 돌며 탄을 막아줌', type: 'whirl', max: 260, dur: 20000, dmg: 3, keep: 12, orbit: 0.25, orbits: 5 },
+    ult: { name: '체육대회', desc: '20초 동안 던진 공과 스킬 공이 돌아와 내 주변 궤도 3개를 돎. 도는 공은 탄을 막아줌', type: 'whirl', max: 260, dur: 20000, dmg: { 0: 8, 4: 9, 2: 20 } },
   },
   {
     id: 'notes',

@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import SoundControl from '@/components/SoundControl';
-import { SKILL_SFX, setMusic, sfx, typed } from '@/lib/sound';
+import { SKILL_SFX, muffle, rewindMusic, setMusic, sfx, typed } from '@/lib/sound';
 import type { CSSProperties } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
@@ -108,6 +108,7 @@ type Boss = {
   trans: number;
   stun: number;
   air: number;
+  intro: number; // 등장 연출이 남은 시간(초)
   act: string;
   spin: [number, number, number, number, number] | null; // 각도, 도는 속도, 갈래, 색, 준비 중
 };
@@ -186,6 +187,9 @@ const BIG = BOSS_HIT_R / 40; // 선생님 그림 배율
 const PS = 0.95; // 플레이어 그림 배율 (작게)
 const PLAYER_R = 10;
 const BANNER_LIFE = 1.5;
+const INTRO = 3.6; // 선생님 등장 연출 길이 (game.js 의 INTRO_S)
+const INTRO_IN = 1.4; // 이때부터 선생님이 들어오고
+const INTRO_LAND = 1.95; // 이때 쿵
 const RED = '#e8475f';
 const RANK_COLORS: Record<string, string> = { E: '#e8475f', D: '#ff9f1c', C: '#e0b400', B: '#3dbf6e', A: '#4c9bff' };
 const PHASE_COLORS = ['#4c9bff', '#f59f2a', '#e8475f'];
@@ -258,6 +262,7 @@ export default function PartyPage() {
     });
 
     const jobOf = (id: string | undefined) => jobsRef.current.find((j) => j.id === id);
+    const introOn = () => (stateRef.current?.status === 'playing' && stateRef.current.boss?.intro || 0) > 0;
     const dashCd = () => configRef.current?.DASH_CD ?? Movement.DASH_CD;
 
     // ---------- 클라이언트 상태 ----------
@@ -429,7 +434,7 @@ export default function PartyPage() {
           const a = Math.atan2(oy - y, ox - x);
           hitFx(x + Math.cos(a) * r * 0.8, y + Math.sin(a) * r * 0.8, jobsRef.current[s.ji], id === -1);
           if (id !== -1 && s.kind === 1) (s.hit = s.hit || new Set()).add(id); // 형광펜은 부하를 뚫고 지나감
-          else if (s.ball) (s.hit = s.hit || new Set()).add(id); // 체육대회 공은 뚫고 갔다가 돌아옴
+          else if (s.ball) (s.hit = s.hit || new Set()).add(id); // 체육대회 공은 뚫고 갔다가 돌아와서 공전함
           else return false;
         }
         if (s.left != null) {
@@ -852,20 +857,32 @@ export default function PartyPage() {
       }
       for (const e of s.ev || []) handleEvent(e);
 
-      // 배경음악: 대기실은 홈 음악, 전투는 선생님마다 다른 곡. 페이즈가 오르면 악기가 늘고, 특별 능력 문제를 푸는 동안은 단순해진다
-      if (s.status === 'waiting') setMusic('home');
-      else if (s.status === 'playing') setMusic(isPvp ? 'pvp' : teacherRef.current?.id || 'home', s.show ? 0 : s.boss?.phase ?? 0);
-      else setMusic('');
+      // 배경음악: 상황마다 다른 곡
+      const bossSide = s.pvp?.bossId === socket.id;
+      const iWon = (s.status === 'won') !== bossSide;
+      const bs = s.boss;
+      if (s.status === 'waiting') setMusic('wait');
+      else if (s.status !== 'playing' || !bs) setMusic(iWon ? 'win' : 'lose', 0, 2.2);
+      else if (bs.intro > 0) setMusic('');
+      else if (s.show) setMusic('quiz');
+      else if (s.seal || bs.shield) setMusic('seal', 1);
+      else if (s.santa) setMusic('santa', 1);
+      else if (bs.phase >= 2 || bs.hp < bs.maxHp * 0.2) setMusic('last', bs.phase);
+      else setMusic(isPvp ? 'pvp' : teacherRef.current?.id || 'home', bs.phase);
+      const meS = s.players.find((p) => p.id === socket.id);
+      muffle(s.status === 'playing' && !!meS && meS.state !== 'alive');
       if (s.status !== lastStatus) {
-        if (s.status === 'playing' && lastStatus === 'waiting') sfx('bell');
-        if (s.status === 'won' || s.status === 'lost') sfx((s.status === 'won') !== (s.pvp?.bossId === socket.id) ? 'win' : 'lose');
+        if (s.status === 'playing' && lastStatus === 'waiting') {
+          sfx('bell');
+          rewindMusic();
+        }
+        if (s.status === 'won' || s.status === 'lost') sfx(iWon ? 'win' : 'lose');
         lastStatus = s.status;
       }
       if (s.status === 'waiting' && lastCount && s.players.length > lastCount) sfx('join');
       lastCount = s.players.length;
       // 궁극기가 다 찬 순간 한 번 알려준다
-      const mine = s.players.find((p) => p.id === socket.id);
-      const full = s.status !== 'playing' || !mine || amBoss() || mine.ult >= mine.ultMax;
+      const full = s.status !== 'playing' || !meS || amBoss() || meS.ult >= meS.ultMax;
       if (full && !ultReady && s.status === 'playing') sfx('ready');
       ultReady = full;
 
@@ -1017,7 +1034,7 @@ export default function PartyPage() {
         const d = /^(?:Digit|Numpad)([1-6])$/.exec(code);
         if (d) {
           e.preventDefault();
-          if (e.repeat) return;
+          if (e.repeat || introOn()) return;
           const i = Number(d[1]) - 1;
           const k = skillsRef.current.find((q) => q.id === s?.pvp?.picks[i]);
           if (k?.aim && aimSlot !== i && (s?.boss?.phase ?? 0) + 1 >= SLOT_STAR[i]) aimSlot = i;
@@ -1029,6 +1046,7 @@ export default function PartyPage() {
 
       const sk = skillMap[code];
       if (sk) {
+        if (introOn()) return;
         if (!me || me.state !== 'alive' || !s || s.status !== 'playing' || e.repeat) return;
         const job = jobOf(me.job);
         if (sk === 'q' && (me.cdQ > 0 || Date.now() < skillReadyAt.q)) return;
@@ -1131,7 +1149,7 @@ export default function PartyPage() {
         return;
       }
       const me = meNow();
-      const can = !!s && s.status === 'playing' && !!me && me.state === 'alive';
+      const can = !!s && s.status === 'playing' && !!me && me.state === 'alive' && !introOn();
       const now = Date.now();
       if (!can) {
         if (shootingSent) {
@@ -2329,6 +2347,109 @@ export default function PartyPage() {
     };
 
     // ---------- 선생님 ----------
+    // ---------- 선생님 등장 연출 ----------
+    // it: 시작하고 지난 시간. 0~1.4 발소리와 소품이 모임 → 1.4~1.95 선생님이 저마다 다르게 들어옴 → 쿵! 이름표
+    let introCue = 0;
+    const introSounds = (it: number) => {
+      const id = teacherRef.current?.id || 'math';
+      const cues: [number, () => void][] = [
+        ...[0.35, 0.7, 1.05].map((at, i) => [at, () => {
+          sfx('step', 1, 0.5 + i * 0.25);
+          fx.shake = Math.max(fx.shake, 3 + i * 3);
+        }] as [number, () => void]),
+        [0.4, () => sfx('rise')],
+        [INTRO_LAND, () => {
+          sfx('boom', 0.8);
+          boom(rboss.x + 170, rboss.y - 50, 62, '쿵!', '#ffb84d', 0.7);
+          burst(rboss.x, rboss.y + 60, 50, [teacherRef.current?.color || RED, '#e8dcc4', '#ffffff', '#ffd84d'], 460, 7, 0.9, 300);
+          ring(rboss.x, rboss.y, 60, teacherRef.current?.color || RED, 0.7, 5, 8);
+          fx.shake = Math.max(fx.shake, 20);
+        }],
+        [INTRO_LAND + 0.2, () => sfx('in_' + id)],
+      ];
+      if (it < 0.2) introCue = 0;
+      while (introCue < cues.length) {
+        const sorted = cues.sort((a, b) => a[0] - b[0]);
+        if (it < sorted[introCue][0]) break;
+        if (it < sorted[introCue][0] + 0.4) sorted[introCue][1](); // 중간에 들어온 사람에게 밀린 소리를 한꺼번에 내지 않게
+        introCue++;
+      }
+    };
+    // 선생님마다 다른 입장: 위치·기울기·크기
+    const introPose = (id: string, k: number) => {
+      const e = 1 - Math.pow(1 - k, 3);
+      if (id === 'korean') return { dx: 0, dy: -620 * (1 - k * k), rot: 0, sc: 1 }; // 하늘에서 뚝
+      if (id === 'math') return { dx: 0, dy: 0, rot: (1 - e) * Math.PI * 6, sc: 0.05 + 0.95 * e }; // 빙글빙글 돌며 커짐
+      if (id === 'social') return { dx: -760 * (1 - e), dy: 0, rot: (1 - e) * -Math.PI * 4, sc: 1 }; // 지구본처럼 굴러옴
+      if (id === 'science') return { dx: Math.sin(k * 40) * 8 * (1 - k), dy: 0, rot: 0, sc: Math.max(0.05, easeBack(k)) }; // 연기 속에서 펑
+      return { dx: 760 * (1 - k), dy: -Math.abs(Math.sin(k * Math.PI * 3)) * 150 * (1 - k * 0.6), rot: Math.sin(k * 12) * 0.2, sc: 1 }; // 통통 튀어서
+    };
+    const drawIntroBoss = (ctx: Ctx, it: number, t: number) => {
+      const tc = teacherRef.current;
+      if (!tc) return;
+      const { x, y } = rboss;
+      const feet = y + 46 * BIG;
+      // 바닥 그림자가 점점 커진다
+      const g = clampN(it / INTRO_LAND, 0, 1);
+      ctx.beginPath();
+      ctx.ellipse(x, feet, 95 * g, 25 * g, 0, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(43,34,51,${0.08 + 0.16 * g})`;
+      ctx.fill();
+      // 과목 소품이 빙글빙글 모여든다
+      if (it < INTRO_LAND) {
+        const k = clampN(it / INTRO_LAND, 0, 1);
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2 + t * 0.6 + k * k * 7;
+          const d = 60 + 380 * (1 - k * k);
+          const px = x + Math.cos(a) * d;
+          const py = y + Math.sin(a) * d * 0.75;
+          ctx.globalAlpha = clampN(it / 0.35, 0, 1);
+          if (tc.id === 'korean') drawDrop(ctx, 'book', px, py, 17, a);
+          else if (tc.id === 'social') drawDrop(ctx, 'globe', px, py, 17, a * 2);
+          else drawMinion(ctx, tc.id === 'math' ? 'num' : tc.id === 'science' ? 'flask' : 'abc', px, py, 18, t, i, 1);
+        }
+        ctx.globalAlpha = 1;
+      }
+      if (it < INTRO_IN) return;
+      const p = introPose(tc.id, clampN((it - INTRO_IN) / (INTRO_LAND - INTRO_IN), 0, 1));
+      if (tc.id === 'science' && it < INTRO_LAND + 0.1) burst(x, y + 40, 3, ['#dff3e4', '#ffffff', '#6fdc8c'], 260, 12, 0.6);
+      if (tc.id === 'social' && it < INTRO_LAND) burst(x + p.dx, feet, 2, ['#e8dcc4', '#c9b99a'], 120, 7, 0.4);
+      drawArt(ctx, bossArt(tc.id, tc.color, 1), x + p.dx, y + p.dy, BOSS_BOX.cx, BOSS_BOX.cy, { scale: 0.92 * BIG * p.sc, rot: p.rot, shadow: true });
+    };
+    // 위아래 검은 띠와 이름표
+    const drawIntroCard = (ctx: Ctx, it: number) => {
+      const tc = teacherRef.current;
+      const k = Math.min(clampN(it / 0.3, 0, 1), clampN((INTRO - it) / 0.35, 0, 1));
+      ctx.fillStyle = INK;
+      ctx.fillRect(0, 0, W, 58 * k);
+      ctx.fillRect(0, H - 58 * k, W, 58 * k);
+      if (it < INTRO_LAND) {
+        ctx.globalAlpha = k * (0.6 + 0.4 * Math.sin(it * 14));
+        txt(ctx, '선생님이 오신다…!', W / 2, H - 92, 26, INK, 'center', '#ffffff', 'title', 7);
+        ctx.globalAlpha = 1;
+        return;
+      }
+      if (!tc) return;
+      const a = clampN((it - INTRO_LAND) / 0.28, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = k;
+      ctx.translate((1 - (1 - Math.pow(1 - a, 3))) * -W, H - 150);
+      ctx.beginPath();
+      ctx.moveTo(-20, -44);
+      ctx.lineTo(W + 20, -58);
+      ctx.lineTo(W + 20, 36);
+      ctx.lineTo(-20, 50);
+      ctx.closePath();
+      ctx.fillStyle = tc.color;
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+      txt(ctx, `${tc.name} 등장!`, W / 2, 6, 44, '#ffffff', 'center', INK, 'title', 9);
+      txt(ctx, isPvp ? '한 팀이 되어 보스를 잡아라!' : tc.phases[0] || '', W / 2, 32, 17, '#ffffff', 'center', INK, 'title', 5);
+      ctx.restore();
+    };
+
     const drawBoss = (ctx: Ctx, s: PartyState, t: number, frozen: boolean) => {
       const b = s.boss;
       const tc = teacherRef.current;
@@ -2863,6 +2984,12 @@ export default function PartyPage() {
             }
           }
 
+          // 선생님 등장 연출
+          const intro = playing && (s.boss?.intro ?? 0) > 0;
+          const it = INTRO - (s.boss?.intro ?? 0) + Math.min(0.1, (performance.now() - stateAt) / 1000);
+          if (intro) introSounds(it);
+          const look = intro && it < INTRO - 0.6; // 카메라가 선생님을 비추다가 끝나기 전에 내게 돌아온다
+
           // 관전 대상 + 카메라
           const spectating = !!myS && (myS.state === 'out' || myS.state === 'respawning') && playing;
           let target: PPlayer | undefined;
@@ -2877,13 +3004,13 @@ export default function PartyPage() {
           if (fx.shake > 0) ctx.translate((Math.random() - 0.5) * 2 * fx.shake, (Math.random() - 0.5) * 2 * fx.shake);
           {
             const who = target || myS;
-            const at = iAmBoss ? rboss : who ? posOf(who) : { x: MW / 2, y: MH / 2 };
+            const at = iAmBoss || look ? rboss : who ? posOf(who) : { x: MW / 2, y: MH / 2 };
             const wide = wideView(s);
             const f = cam.init ? 1 - Math.exp(-dt * 5) : 1;
             cam.z += ((wide ? W / MW : iAmBoss ? 0.8 : 1) - cam.z) * f; // 보스는 덩치가 커서 조금 더 넓게 본다
             const hw = W / 2 / cam.z;
             const hh = H / 2 / cam.z;
-            const m = cam.init ? 1 - Math.exp(-dt * (spectating ? 7 : 14)) : 1;
+            const m = cam.init ? 1 - Math.exp(-dt * (intro ? 5 : spectating ? 7 : 14)) : 1;
             cam.x = clampN(cam.x + (at.x - cam.x) * m, Math.min(hw, MW / 2), Math.max(MW - hw, MW / 2));
             // 맵 끝에서는 점수판·스킬바에 가리지 않게 위아래로 조금 더 보여줌
             const pad = wide ? 0 : 75;
@@ -2964,7 +3091,8 @@ export default function PartyPage() {
 
           // 선생님
           spinAhead = sinceState;
-          drawBoss(ctx, s, t, frozen);
+          if (intro) drawIntroBoss(ctx, it, t);
+          else drawBoss(ctx, s, t, frozen);
           drawSanta(ctx, s, t, sinceState);
           drawGifts(ctx, s, t, sinceState);
 
@@ -3157,6 +3285,18 @@ export default function PartyPage() {
               // 체육대회 중: 몸 주변에 도는 불꽃 줄 + 남은 시간
               const pos = posOf(p);
               const left = clampN(p.whirl / 20000, 0, 1);
+              // 공이 도는 궤도 3개 (game.js 의 ORBITS 와 같은 크기)
+              ctx.save();
+              ctx.lineWidth = 2;
+              ctx.setLineDash([6, 8]);
+              ctx.strokeStyle = 'rgba(255,122,107,0.45)';
+              for (const or of [38, 62, 86]) {
+                ctx.lineDashOffset = (or === 62 ? 1 : -1) * t * 60;
+                ctx.beginPath();
+                ctx.arc(pos.x, pos.y, or, 0, Math.PI * 2);
+                ctx.stroke();
+              }
+              ctx.restore();
               for (let i = 0; i < 3; i++) {
                 const a = t * 7 + (i / 3) * Math.PI * 2;
                 ctx.beginPath();
@@ -3316,7 +3456,8 @@ export default function PartyPage() {
           }
 
           // ================= HUD =================
-          if (s.status !== 'waiting') {
+          if (intro) drawIntroCard(ctx, it);
+          else if (s.status !== 'waiting') {
             // 등급 도장 + 점수
             const rc = RANK_COLORS[s.rank] || INK;
             if (s.rank !== rankShown) {
