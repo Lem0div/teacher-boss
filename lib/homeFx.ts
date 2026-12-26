@@ -11,7 +11,7 @@ type Bit = { x: number; y: number; vx: number; vy: number; r: number; color: str
 
 // 홈에서는 가볍게 놀 수 있게 쿨타임이 짧다. 서버(server.js 의 HOME_CD)와 같은 값
 export const HOME_CD: Record<SkillKey, number> = { q: 1500, e: 2500, r: 6000 };
-const DUR: Record<string, number> = { laser: 0.4, beam: 2.2, whirl: 5, raise: 3.5, corpse: 1, giant: 5, roll: 1, sled: 1.6, barrier: 0.6, guard: 1.6, heal: 1.2, haste: 4, rapid: 3, timeStop: 1.6, convert: 0.8, fortress: 2.2, rally: 1.8 };
+const DUR: Record<string, number> = { laser: 0.4, beam: 2.2, whirl: 5, empower: 3.5, corpse: 1, giant: 5, roll: 1, sled: 1.6, barrier: 0.6, guard: 1.6, heal: 1.2, haste: 4, rapid: 3, timeStop: 1.6, convert: 0.8, fortress: 2.2, rally: 1.8 };
 const W = 800;
 const H = 600;
 const TOP = 128; // 게시판 아래쪽 끝
@@ -186,12 +186,12 @@ export function createHomeFx() {
         drawArt(ctx, iconArt('sled'), x, y, 12, 12, { scale: 3.4, rot: 0.15 });
         txt(ctx, '돌격!', x, y - 54, 26, '#e8475f', 'center', '#fff', 'title', 5);
       }
-      if (a.type === 'raise' || a.type === 'corpse' || a.type === 'giant') {
+      if (a.type === 'empower' || a.type === 'corpse' || a.type === 'giant') {
         const n = a.type === 'giant' ? 6 : 8;
         for (let i = 0; i < n; i++) {
           const g = (i / n) * Math.PI * 2 + t * 0.9;
           const d = a.type === 'corpse' ? 40 + f * 260 : 58;
-          drawArt(ctx, skeletonArt(Math.floor(t * 12 + i) % 8, false), p.x + Math.cos(g) * d, p.y + Math.sin(g) * d * 0.8, 20, 20, { scale: Math.min(1, a.t * 5) * fade });
+          drawArt(ctx, skeletonArt(Math.floor(t * 12 + i) % 8, false, a.type === 'empower'), p.x + Math.cos(g) * d, p.y + Math.sin(g) * d * 0.8, 20, 20, { scale: Math.min(1, a.t * 5) * fade });
         }
         if (a.type === 'giant') drawArt(ctx, skeletonArt(Math.floor(t * 9) % 8, true), p.x, p.y - 62, 20, 20, { scale: 2.6 * Math.min(1, a.t * 3) * fade });
       }

@@ -991,6 +991,22 @@ function drawIcon(ctx: Ctx, name: string) {
     case 'bone':
       bone(ctx, 12, 12, 1);
       break;
+    case 'empower':
+      // 불타는 해골
+      ctx.beginPath();
+      ctx.moveTo(12, 0);
+      ctx.quadraticCurveTo(15, 5, 18, 3.5);
+      ctx.quadraticCurveTo(24, 11, 20, 18);
+      ctx.quadraticCurveTo(16, 24, 12, 24);
+      ctx.quadraticCurveTo(8, 24, 4, 18);
+      ctx.quadraticCurveTo(0, 11, 6, 3.5);
+      ctx.quadraticCurveTo(9, 5, 12, 0);
+      ctx.closePath();
+      path(ctx, '#ff7a3d', 2);
+      circle(ctx, 12, 14, 6.5, '#f4f1f8', 1.8);
+      circle(ctx, 9.6, 14, 1.8, '#e8475f', 0, null);
+      circle(ctx, 14.4, 14, 1.8, '#e8475f', 0, null);
+      break;
     case 'raise':
       // 땅에서 올라오는 해골
       circle(ctx, 12, 9, 6.5, '#f4f1f8', 2);
@@ -1078,8 +1094,8 @@ export function bone(ctx: Ctx, x: number, y: number, k: number) {
 }
 
 // 해골 부하. frame 0~7 걸음 (한 바퀴 = 두 걸음), -1 서 있기. 오른쪽을 보는 그림. big: 왕관 쓴 대왕 해골
-export function skeletonArt(frame: number, big: boolean) {
-  return sticker(`sk:${frame}:${big}`, 40, 48, (ctx) => {
+export function skeletonArt(frame: number, big: boolean, hot = false) {
+  return sticker(`sk:${frame}:${big}:${hot}`, 40, 48, (ctx) => {
     ctx.translate(20, 20);
     const ph = (frame / 8) * Math.PI * 2;
     const go = frame >= 0;
@@ -1108,11 +1124,11 @@ export function skeletonArt(frame: number, big: boolean) {
     };
     leg(ph + Math.PI, '#cfc7de');
     arm(ph, '#cfc7de');
-    rrect(ctx, -6, 3, 12, 9, 3, '#8a63d2', 1.8);
+    rrect(ctx, -6, 3, 12, 9, 3, hot ? '#e8475f' : '#8a63d2', 1.8);
     leg(go ? ph : 0, '#f4f1f8');
     arm(go ? ph + Math.PI : 0, '#f4f1f8');
     circle(ctx, 0, -5, 9.5, '#f4f1f8', 2);
-    for (const x of go ? [-1.2, 5.2] : [-3.6, 3.6]) circle(ctx, x, -4.5, 2.5, big ? '#e8475f' : INK, big ? 1 : 0, big ? INK : null);
+    for (const x of go ? [-1.2, 5.2] : [-3.6, 3.6]) circle(ctx, x, -4.5, 2.5, hot ? '#ffb800' : big ? '#e8475f' : INK, big || hot ? 1 : 0, big || hot ? INK : null);
     ctx.beginPath();
     for (const x of go ? [0, 2.4, 4.8] : [-2.5, 0, 2.5]) {
       ctx.moveTo(x, 1);

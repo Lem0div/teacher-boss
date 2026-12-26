@@ -281,6 +281,7 @@ function resetPlayer(p, i, n) {
   p.ultLeft = p.job.ult.cd || 0; // 쿨타임형 궁극기가 다시 차기까지 남은 ms
   p.dealt = 0;
   p.summonIn = 0.5;
+  p.empUntil = 0; // 해골 강화가 끝나는 시각
   p.pets = 0; // 지금까지 모은 해골 수
   p.roll = { perk: 1, rate: 1 }; // kk킬러: 지금까지 쌓인 배수
   p.revives = 0;
@@ -489,7 +490,7 @@ function dash(party, id, now) {
 
 // less: 해골 less 마리마다 쿨타임 1초 감소, 최소 0.01초 (네크로맨서)
 const AUTO_CD = 100; // 소환 쿨타임(ms)이 이만큼 줄면 자동 소환
-const cdOf = (p, spec) => (spec.less ? Math.max(10, spec.cd - Math.floor(p.pets / spec.less) * 1000) : spec.cd);
+const cdOf = (p, spec) => (spec.less ? Math.max(spec.min || 10, spec.cd - Math.floor(p.pets / spec.less) * 1000) : spec.cd);
 
 // key: 'q' | 'e' | 'r'
 function skill(party, id, key, angle, now) {
@@ -501,6 +502,7 @@ function skill(party, id, key, angle, now) {
     const at = key === 'q' ? 'qAt' : 'eAt';
     if (now < p[at]) return false;
     const spec = p.job[key];
+    if (spec.always && p.pets >= spec.always) return false; // 이미 항상 켜져 있음
     if (spec.type === 'roll' && p.roll[spec.stat] >= Roll.MAX) return false; // 이미 만랩
     p[at] = now + cdOf(p, spec);
     useSkill(party, p, spec, angle, now);
@@ -704,9 +706,9 @@ function useSkill(party, p, spec, angle, now) {
       ev('roll', spec.stat, k);
       break;
     }
-    case 'raise':
-      NECRO.summon(party, p, spec.count);
-      ev('sk', 'raise');
+    case 'empower':
+      p.empUntil = now + spec.dur;
+      ev('sk', 'empower');
       break;
     case 'giant':
       NECRO.summon(party, p, 1, spec.dmg);
@@ -798,7 +800,7 @@ function useUlt(party, p, u, angle, now) {
       callSled(party, p, u);
       break;
     case 'corpse':
-      NECRO.burst(party, p, u);
+      NECRO.burst(party, p, u, now);
       break;
     case 'whirl':
       p.whirlUntil = now + u.dur;
@@ -2866,6 +2868,7 @@ function snapshot(party, now) {
       whirl: Math.max(0, p.whirlUntil - now),
       buff: Math.max(0, p.buffUntil - now),
       pets: p.pets || undefined,
+      emp: NECRO.power(p, now) > 1 ? Math.max(1, p.empUntil - now) : undefined,
       roll: p.job.q.type === 'roll' ? [r2(p.roll.perk), r2(p.roll.rate), p.perk] : undefined,
       aim: Math.round(p.shootAngle * 100) / 100,
       ult: Math.floor(p.ult),
@@ -2921,7 +2924,7 @@ function snapshot(party, now) {
       bl.sh,
       bl.co,
     ]),
-    allies: NECRO.view(party),
+    allies: NECRO.view(party, now),
     sleds: party.sleds.map((s) => [Math.round(s.x), Math.round(s.y), Math.round(s.vx), Math.round(s.vy), s.id]),
     shots: party.shots.map((s) => [Math.round(s.x), Math.round(s.y), s.r, s.kind, Math.round(s.vx), Math.round(s.vy), s.ji, s.oi]),
     pvp: party.pvp ? PVP.view(party, now) : undefined,

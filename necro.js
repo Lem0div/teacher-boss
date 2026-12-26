@@ -16,6 +16,11 @@ const NUMBER_DMG = 3;
 module.exports = ({ C, hitMinion, dealDamage, vulnerable }) => {
   const mine = (party, id, big) => party.allies.filter((a) => a.owner === id && !!a.big === big && !a.rush);
 
+  // 해골 강화 배수. always 마리를 넘기면 항상 켜져 있다
+  const power = (p, now) => {
+    const q = p.job.q;
+    return q.type === 'empower' && (now < p.empUntil || p.pets >= q.always) ? q.mul : 1;
+  };
   // big: 대왕 해골이 한 번에 주는 피해 (보통 해골이면 없음)
   function summon(party, p, n, big) {
     for (let i = 0; i < n; i++) {
@@ -35,8 +40,9 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable }) => {
     }
   }
   // 전부 폭발: 지금까지 소환한 해골이 모두 달려가 터진다
-  function burst(party, p, u) {
-    for (const a of party.allies) if (a.owner === p.id && !a.rush) a.rush = (a.big ? u.bigDmg : u.dmg) * a.n;
+  function burst(party, p, u, now) {
+    const k = power(p, now); // 강화 중에 터뜨리면 폭발도 그만큼 세다
+    for (const a of party.allies) if (a.owner === p.id && !a.rush) a.rush = (a.big ? u.bigDmg : u.dmg) * a.n * k;
     p.pets = 0;
   }
   function kill(party, a) {
@@ -107,7 +113,7 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable }) => {
       a.x += a.vx * dt;
       a.y += a.vy * dt;
       if ((t || boss) && party.bt >= a.hitAt && Math.hypot(o.x - a.x, o.y - a.y) < reach + 6) {
-        const dmg = a.rush || (t && t.kind === NUMBER ? NUMBER_DMG : a.big || p.job.passive.dmg) * a.n;
+        const dmg = a.rush || (t && t.kind === NUMBER ? NUMBER_DMG : (a.big || p.job.passive.dmg) * power(p, now)) * a.n;
         a.hitAt = party.bt + (a.big ? CFG.BIG.hitS : CFG.HIT_S);
         if (t) hitMinion(party, t, dmg, p, now);
         else sum.set(p, (sum.get(p) || 0) + dmg);
@@ -122,6 +128,6 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable }) => {
       dealDamage(party, p, dmg, b.x + Math.cos(a) * C.BOSS_R * 0.7, b.y + Math.sin(a) * C.BOSS_R * 0.7, now);
     }
   }
-  const view = (party) => party.allies.map((a) => [Math.round(a.x), Math.round(a.y), Math.round(a.vx), Math.round(a.vy), a.big ? 1 : 0, a.id, a.rush ? 1 : 0, a.n]);
-  return { CFG, summon, burst, update, view };
+  const view = (party, now) => party.allies.map((a) => [Math.round(a.x), Math.round(a.y), Math.round(a.vx), Math.round(a.vy), a.big ? 1 : 0, a.id, a.rush ? 1 : 0, a.n, party.players.has(a.owner) && power(party.players.get(a.owner), now) > 1 ? 1 : 0]);
+  return { CFG, power, summon, burst, update, view };
 };

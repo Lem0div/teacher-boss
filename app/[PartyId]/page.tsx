@@ -60,6 +60,7 @@ type PPlayer = {
   beam: number;
   whirl: number;
   buff: number;
+  emp?: number; // 해골 강화가 남은 ms (켜져 있을 때만)
   pets?: number; // 네크로맨서가 지금까지 모은 해골 수
   roll?: [number, number, Perk]; // kk킬러: 고른 능력 배수, 속도 배수, 고른 능력
   aim: number;
@@ -181,7 +182,7 @@ type Laser = { x: number; y: number; ang: number; len: number; color: string; li
 type MyShot = { x: number; y: number; vx: number; vy: number; r: number; kind: number; ji: number; left?: number; ball?: boolean; hit?: Set<number> };
 // 쌓인 배수: x0.5, x6, x1,296, x9.9만
 // 네크로맨서: 해골 less 마리마다 1초 감소 (game.js 의 cdOf 와 같은 계산)
-const cdOf = (p: { pets?: number }, k?: { cd: number; less?: number }) => (k?.less ? Math.max(10, k.cd - Math.floor((p.pets || 0) / k.less) * 1000) : k?.cd || 0);
+const cdOf = (p: { pets?: number }, k?: { cd: number; less?: number; min?: number }) => (k?.less ? Math.max(k.min || 10, k.cd - Math.floor((p.pets || 0) / k.less) * 1000) : k?.cd || 0);
 // 소환 쿨타임이 0.1초까지 줄면 자동 소환 (game.js 의 AUTO_CD)
 const autoOn = (p: { pets?: number }, k?: { cd: number; less?: number }) => !!k?.less && cdOf(p, k) <= 100;
 const mulText = (m: number) => (m >= Roll.MAX ? 'MAX' : 'x' + (m >= 1e5 ? bigNum(m) : m < 10 ? Math.round(m * 10) / 10 : Math.round(m).toLocaleString()));
@@ -650,6 +651,11 @@ export default function PartyPage() {
           }
           break;
         case 'sk':
+          if (e[4] === 'empower') {
+            ring(n(2), n(3), 60, '#ff7a3d', 0.7, 4, 8);
+            floater(n(2), n(3) - 44, '해골 강화! 10배', '#ff7a3d', 24, 1.2);
+            burst(n(2), n(3), 30, ['#ff7a3d', '#ffd84d', '#8a63d2'], 340, 6, 0.7);
+          }
           if (String(e[1]) !== socket.id) burst(n(2), n(3), 8, colorOf(String(e[1])), 160, 4, 0.35);
           break;
         case 'lz': {
@@ -1210,6 +1216,7 @@ export default function PartyPage() {
         const job = jobOf(me.job);
         // 무제한 궁극기와 쿨타임이 거의 없어진 해골 소환은 누르고 있어도 나간다
         if (e.repeat && !(sk === 'r' ? me.roll && me.roll[1] >= Roll.MAX : cdOf(me, job?.[sk as 'q' | 'e']) < 500)) return;
+        if (sk === 'q' && job?.q.always && (me.pets || 0) >= job.q.always) return; // 해골 강화가 항상 켜져 있음
         if (sk !== 'r' && autoOn(me, job?.[sk as 'q' | 'e'])) return; // 서버가 자동으로 소환 중
         if (me.roll && sk !== 'r' && me.roll[sk === 'q' ? 0 : 1] >= Roll.MAX) return; // 이미 만랩
         if (sk === 'q' && (me.cdQ > 0 || Date.now() < skillReadyAt.q)) return;
@@ -3337,7 +3344,7 @@ export default function PartyPage() {
             ctx.save();
             ctx.translate(q.x, q.y - hop);
             ctx.scale(q.face, 1);
-            drawArt(ctx, skeletonArt(step, !!a[4]), 0, 0, 20, 20, { scale: sc, rot: step < 0 ? 0 : a[6] ? 0.22 : 0.06 });
+            drawArt(ctx, skeletonArt(step, !!a[4], !!a[8]), 0, 0, 20, 20, { scale: sc, rot: step < 0 ? 0 : a[6] ? 0.22 : 0.06 });
             ctx.restore();
           }
 
@@ -3966,25 +3973,28 @@ export default function PartyPage() {
               let x = W / 2 - total / 2;
               const yS = H - 84;
               const rollText = (i: number) => (myS.roll ? rollView(shownRoll(myS.id, myS.roll), i, !!s.pvp) : '');
-              drawSlot(ctx, x, yS + (R - S), S, '자동', BASIC_ICON[myJob.id] || 'star', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
+              drawSlot(ctx, x, yS + (R - S), S, '자동', BASIC_ICON[myJob.id] || 'star', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myS.pets ? `해골 ${myS.pets.toLocaleString()}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
               x += S + gap;
-              drawSlot(ctx, x, yS + (R - S), S, 'Q', slotIcon(myJob.id, myJob.q), rollText(0) || (myS.pets ? `해골 ${myS.pets}` : myJob.q.name), autoOn(myS, myJob.q) ? 0 : Math.max(myS.cdQ, skillReadyAt.q - nowMs), cdOf(myS, myJob.q), myJob.color);
+              drawSlot(ctx, x, yS + (R - S), S, 'Q', slotIcon(myJob.id, myJob.q), rollText(0) || myJob.q.name, (myS.pets || 0) >= (myJob.q.always || Infinity) ? 0 : Math.max(myS.cdQ, skillReadyAt.q - nowMs), cdOf(myS, myJob.q), myJob.color);
               x += S + gap;
               drawSlot(ctx, x, yS + (R - S), S, 'E', slotIcon(myJob.id, myJob.e), rollText(1) || myJob.e.name, autoOn(myS, myJob.e) ? 0 : Math.max(myS.cdE, skillReadyAt.e - nowMs), cdOf(myS, myJob.e), myJob.color);
               // 네크로맨서: 쿨타임이 0.1초 밑이면 자동 소환 중
               ([[myJob.q, x - S - gap], [myJob.e, x]] as const).forEach(([spec, sx]) => {
-                if (!autoOn(myS, spec)) return;
+                const emp = spec.type === 'empower' && !!myS.emp;
+                const always = emp && (myS.pets || 0) >= (spec.always || Infinity);
+                if (!emp && !autoOn(myS, spec)) return;
+                const c = emp ? '#ff7a3d' : '#b98cff';
                 const cy = yS + (R - S);
                 ctx.save();
                 ctx.lineWidth = 4;
                 ctx.setLineDash([9, 7]);
                 ctx.lineDashOffset = -t * 45;
-                ctx.strokeStyle = '#b98cff';
+                ctx.strokeStyle = c;
                 ctx.beginPath();
                 ctx.roundRect(sx - 4, cy - 4, S + 8, S + 8, 13);
                 ctx.stroke();
                 ctx.restore();
-                txt(ctx, '자동 소환!', sx + S / 2, cy - 16 - Math.abs(Math.sin(t * 5)) * 3, 14, '#b98cff', 'center', INK, 'title', 4);
+                txt(ctx, emp ? (always ? '상시 10배!' : `10배 ${((myS.emp || 0) / 1000).toFixed(1)}`) : '자동 소환!', sx + S / 2, cy - 16 - Math.abs(Math.sin(t * 5)) * 3, 14, c, 'center', INK, 'title', 4);
               });
               x += S + gap;
               const uf = myS.roll && myS.roll[1] >= Roll.MAX ? 1 : clampN(myS.ult / (myS.ultMax || 200), 0, 1);

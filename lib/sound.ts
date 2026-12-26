@@ -350,4 +350,4 @@ export const typed = () => (typedAt = Date.now());
 export const justTyped = () => Date.now() - typedAt < 1000;
 
 // 스킬 종류마다 어울리는 소리
-export const SKILL_SFX: Record<string, string> = { laser: 'laser', beam: 'laser', barrier: 'shield', guard: 'shield', fortress: 'shield', heal: 'heal', rally: 'heal', haste: 'speed', rapid: 'speed', big: 'throw', breaker: 'throw', whirl: 'throw', raise: 'raise', corpse: 'boom', giant: 'raise', roll: 'pop', sled: 'jingle', timeStop: 'freeze', convert: 'good' };
+export const SKILL_SFX: Record<string, string> = { laser: 'laser', beam: 'laser', barrier: 'shield', guard: 'shield', fortress: 'shield', heal: 'heal', rally: 'heal', haste: 'speed', rapid: 'speed', big: 'throw', breaker: 'throw', whirl: 'throw', raise: 'raise', empower: 'phase', corpse: 'boom', giant: 'raise', roll: 'pop', sled: 'jingle', timeStop: 'freeze', convert: 'good' };

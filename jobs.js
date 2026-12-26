@@ -11,7 +11,7 @@
 //   heal    : 살아있는 파티원 체력 +amount
 //   shield  : 살아있는 파티원 전원 dur(ms) 무적
 //   haste   : 살아있는 파티원 전원 dur(ms) 동안 이동 속도 move배 + 쓰는 순간 inv(ms) 무적
-//   raise   : 해골 부하 count 마리를 한꺼번에 소환 (히든 직업)
+//   empower : dur(ms) 동안 내 해골의 데미지 mul 배. 해골 less 마리마다 쿨타임 1초 감소(min 까지), always 마리부터는 항상 켜짐 (히든 직업)
 //   giant   : 대왕 해골 하나 소환, 0.5초마다 dmg
 // 궁극기 type (R, 게이지 max 를 채우면 사용. cd(ms)가 있으면 때려서 채우지 않고 시간으로 참)
 //   timeStop : 퍼지는 파동이 보스에 닿으면 dur(ms) 동안 보스·탄·광역기가 멈춤
@@ -123,10 +123,10 @@ module.exports = [
     hp: 13,
     move: 1.06,
     hidden: 'tester',
-    desc: '히든 캐릭터! 가만히 있어도 절대 안 죽는 해골 부하가 끝없이 나와서 대신 싸우고 탄도 막아준다. 50마리마다 쿨타임이 1초씩 줄고, 0.1초까지 줄면 저절로 소환된다!',
-    passive: { every: 0.7, dmg: 0.3 },
+    desc: '히든 캐릭터! 가만히 있어도 절대 안 죽는 해골 부하가 끝없이 나와서 대신 싸우고 탄도 막아준다. 많이 모을수록 쿨타임이 줄고, 대왕 해골은 200마리부터 저절로 나온다. 해골 강화는 10초 동안 데미지 10배, 1000마리부터는 항상!',
+    passive: { every: 0.35, dmg: 0.3 },
     basic: { name: '자동 소환', off: true, cd: 240 },
-    q: { name: '일어나라!', type: 'raise', cd: 6000, count: 8, less: 50 },
+    q: { name: '해골 강화', type: 'empower', cd: 20000, min: 10000, less: 100, dur: 10000, mul: 10, always: 1000 },
     e: { name: '대왕 해골', type: 'giant', cd: 4000, dmg: 1, less: 50 },
     ult: { name: '전부 폭발', desc: '지금까지 소환한 해골이 전부 달려가 터진다. 많이 모을수록 엄청나게 세다', type: 'corpse', max: 260, dmg: 100, bigDmg: 500 },
   },
