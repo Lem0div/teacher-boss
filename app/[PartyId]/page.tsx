@@ -10,6 +10,8 @@ import { createSocket } from '@/lib/socket';
 import Movement from '@/shared/movement';
 import Roll, { type Perk } from '@/shared/roll';
 import Builder from '@/shared/builder';
+import Gun, { type Gun as GunSpec } from '@/shared/gun';
+import CodePane, { type CodeOut } from '@/components/CodePane';
 import { BULLET_COLORS, dashPips, bone, kkMark, skeletonArt, robotArt, toyBlock, devTag, ball, slotIcon, PROOF, drawProof, wheel, wheelRot, ROLL_VIEW, bigNum,
   BASIC_ICON,
   BOSS_BOX,
@@ -40,6 +42,8 @@ type PPlayer = {
   id: string;
   name: string;
   dev?: boolean; // 히든 이름이면 "개발자" 이름표
+  gun?: GunSpec; // 코드 창에서 바꾼 기본 공격
+  jobs?: number; // 코드 창에서 돌고 있는 코드 수
   bd?: [string, number, string, number, number, number]; // 빌더: 치는 줄, x, 마지막 줄, heal과 shield 남은 쿨타임(ms), 실행 중
   color: string;
   job: string;
@@ -256,6 +260,12 @@ export default function PartyPage() {
   const teachersRef = useRef<Teacher[]>([]);
   const skillsRef = useRef<BossSkill[]>([]);
   const isPvp = PartyId === 'pvp';
+  // 빌더의 코드 창 (Y 로 열고 Ctrl+X 로 닫는다)
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [codeJobs, setCodeJobs] = useState(0);
+  const codeRef = useRef(false);
+  const codeOut = useRef<CodeOut | null>(null);
+  codeRef.current = codeOpen;
   const [pvp, setPvp] = useState<PvpInfo | null>(null);
 
   const [status, setStatus] = useState<PartyState['status']>('waiting');
@@ -690,6 +700,11 @@ export default function PartyPage() {
           floater(x + (Math.random() - 0.5) * 90, y - 72 - Math.random() * 16, text, id === 'let' || id === 'print' ? '#ffd84d' : '#4dff9a', 18, 0.8);
           break;
         }
+        case 'cout':
+          if (String(e[1]) !== socket.id) break;
+          if (codeOut.current) codeOut.current(String(e[2]), !!n(3));
+          else floater(local.x + (Math.random() - 0.5) * 60, local.y - 80, String(e[2]).slice(0, 40), n(3) ? '#ff8b8b' : '#ffffff', 16, 1.2);
+          break;
         case 'cmsg':
           if (String(e[1]) !== socket.id) break;
           codeMsg = { text: String(e[2]), at: performance.now() };
@@ -1022,6 +1037,8 @@ export default function PartyPage() {
       stateAt = nowT;
       newSnap = true;
       setStatus(s.status);
+      if (s.status !== 'playing') setCodeOpen(false);
+      setCodeJobs(s.players.find((p) => p.id === socket.id)?.jobs || 0);
       setHostId(s.hostId);
       const key = s.players.map((p) => p.id + p.job + p.name).join('|');
       if (key !== rosterKey) {
@@ -1196,6 +1213,28 @@ export default function PartyPage() {
       const code = e.code;
       const s = stateRef.current;
       const me = meNow();
+
+      // 코드 창이 열려 있으면 Ctrl+X 만 받고 나머지는 전부 창에 글자로 들어간다
+      if (codeRef.current) {
+        const area = document.querySelector<HTMLTextAreaElement>('.codepane textarea');
+        if (e.ctrlKey && code === 'KeyX') {
+          e.preventDefault();
+          setCodeOpen(false);
+        } else if (area && document.activeElement !== area && !e.ctrlKey && !e.metaKey) area.focus();
+        return;
+      }
+      if (me?.bd && code === 'KeyY' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        if (e.repeat || introOn() || s?.status !== 'playing' || s.show?.k === 'type') return;
+        if (s.pvp) {
+          codeMsg = { text: 'PVP에서는 코드 창을 못 열어요', at: performance.now() };
+          return;
+        }
+        onBlur(); // 누르고 있던 이동 키를 놓은 것으로
+        sfx('ult');
+        setCodeOpen(true);
+        return;
+      }
 
       if (me && me.state === 'out') {
         if (code === 'ArrowLeft' || code === 'KeyA') {
@@ -1399,7 +1438,7 @@ export default function PartyPage() {
       }
       // 발사음/총구 이펙트는 직업 연사 속도에 맞춰 화면에서만
       const job = jobOf(me.job);
-      const basic = job && me.roll ? Roll.shot(job.basic, me.roll[1]) : job?.basic;
+      const basic = job && me.roll ? Roll.shot(job.basic, me.roll[1]) : job && Gun.shot(job.basic, me.gun);
       const cd = (basic?.cd ?? 250) / (me.rapid > 0 ? 1.6 : 1);
       if (!basic?.off && now - lastShotFx >= cd) {
         // 서버와 같은 연사 속도가 되도록 쿨타임 단위로 누적
@@ -3995,7 +4034,7 @@ export default function PartyPage() {
                 ctx.stroke();
               }
               const pct = Math.max(0, Math.ceil((b.hp / b.maxHp) * 100));
-              txt(ctx, teacherRef.current?.dummy ? b.endless ? '체력 ∞' : `체력 ${Math.ceil(b.hp).toLocaleString()}` : b.left != null ? (b.proof ? '증거를 주워!' : `${phName} · ${b.left}초`) : `${phName} · ${pct}%`, 590 - b.phases * 16, 30, 13, pc, 'right');
+              txt(ctx, teacherRef.current?.dummy ? b.endless || b.hp >= Builder.INF ? '체력 ∞' : `체력 ${Math.ceil(b.hp).toLocaleString()}` : b.left != null ? (b.proof ? '증거를 주워!' : `${phName} · ${b.left}초`) : `${phName} · ${pct}%`, 590 - b.phases * 16, 30, 13, pc, 'right');
               const gv = ghostOf('boss', b.hp, b.maxHp, dt);
               const barCol = b.shield ? '#9cc3ff' : frozen ? '#8fd3ff' : b.stun > 0 ? '#ffd84d' : RED;
               gauge(ctx, 248, 38, 346, 16, b.hp / b.maxHp, gv / b.maxHp, barCol);
@@ -4076,7 +4115,7 @@ export default function PartyPage() {
             if (playing) drawMinimap(ctx, s, posOf);
             {
               const me = s.players.find((p) => p.id === socket.id);
-              if (playing && me?.bd && me.state !== 'out') drawRecipes(ctx, me, 50 + (s.seal ? 70 : frozen ? 40 : 0) + 36 + s.players.length * 27);
+              if (playing && me?.bd && me.state !== 'out' && !codeRef.current) drawRecipes(ctx, me, 50 + (s.seal ? 70 : frozen ? 40 : 0) + 36 + s.players.length * 27);
             }
 
             // 파티원
@@ -4153,12 +4192,12 @@ export default function PartyPage() {
 
             // 내 스킬바 (관전 중에는 관전 안내가 그 자리에 나온다)
             if (myS && myS.state !== 'out' && myS.state !== 'down' && playing && myJob && !(spectating && target)) {
-              const near = myS.state === 'alive' && (local.y - cam.y) * cam.z + H / 2 > H - 110 && Math.abs((local.x - cam.x) * cam.z) < (myS.bd ? 340 : 210);
+              const near = myS.state === 'alive' && (local.y - cam.y) * cam.z + H / 2 > H - 110 && Math.abs((local.x - cam.x) * cam.z) < (myS.bd ? 370 : 210);
               ctx.globalAlpha = near ? 0.28 : 1;
               const S = 50;
               const R = 60;
               const gap = 14;
-              const total = myS.bd ? S * 10 + gap * 9 : S * 4 + R + gap * 4;
+              const total = myS.bd ? S * 11 + gap * 10 : S * 4 + R + gap * 4;
               let x = W / 2 - total / 2;
               const yS = H - 84;
               const rollText = (i: number) => (myS.roll ? rollView(shownRoll(myS.id, myS.roll), i, !!s.pvp) : '');
@@ -4167,6 +4206,8 @@ export default function PartyPage() {
               if (myS.bd) {
                 drawBuilder(ctx, myS, x, yS + (R - S), S, gap, t);
                 x += (S + gap) * 8;
+                drawSlot(ctx, x, yS + (R - S), S, 'Y', 'build', myS.jobs ? `${myS.jobs}개 실행 중` : '코드 창', 0, 0, '#ffb800', !!myS.jobs || codeRef.current);
+                x += S + gap;
               } else {
               drawSlot(ctx, x, yS + (R - S), S, 'Q', slotIcon(myJob.id, myJob.q), rollText(0) || myJob.q.name, (myS.pets || 0) >= (myJob.q.always || Infinity) ? 0 : Math.max(myS.cdQ, skillReadyAt.q - nowMs), cdOf(myS, myJob.q), myJob.color);
               x += S + gap;
@@ -4357,6 +4398,7 @@ export default function PartyPage() {
 
       <div className="stage">
         <canvas ref={canvasRef} width={W} height={H} />
+        {codeOpen && status === 'playing' && socketRef.current && <CodePane socket={socketRef.current} outRef={codeOut} jobs={codeJobs} onClose={() => setCodeOpen(false)} />}
 
         {status !== 'playing' && (
           <div className="overlay">
@@ -4536,7 +4578,7 @@ export default function PartyPage() {
                   <span className="key sm">WASD</span> 이동 <span className="key sm">마우스</span> 조준(자동 공격) <span className="key sm">SPACE</span> 대시{' '}
                   {jobs.find((j) => j.id === players.find((p) => p.id === myId)?.job)?.build ? (
                     <>
-                      <span className="key sm">E</span> 0 <span className="key sm">R</span> 1 <span className="key sm">Q</span> 숫자로 <span className="key sm">T</span> 명령어로 <span className="key sm">V</span> 실행
+                      <span className="key sm">E</span> 0 <span className="key sm">R</span> 1 <span className="key sm">Q</span> 숫자로 <span className="key sm">T</span> 명령어로 <span className="key sm">V</span> 실행 <span className="key sm">Y</span> 코드 창
                     </>
                   ) : (
                     <>

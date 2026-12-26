@@ -134,5 +134,5 @@ module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerab
   // 화면에 보낼 것: 치는 줄, x, 마지막 줄, heal·shield 쿨타임(ms), 실행 중인지
   const cd = (p, id, now) => Math.max(0, (p.wordAt[id] || 0) - now);
   const view = (p, now) => [p.line.join(' '), p.env.x, p.lastLine.join(' '), cd(p, 'heal', now), cd(p, 'shield', now), p.prog ? 1 : 0];
-  return { reset, press, update, view };
+  return { reset, press, update, view, exec };
 };

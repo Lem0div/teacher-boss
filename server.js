@@ -149,6 +149,15 @@ app.prepare().then(() => {
       if (party && typeof key === 'string' && /^[qertzxcv]$/.test(key)) G.skill(party, socket.id, key, angle, Date.now());
     });
 
+    // 빌더의 코드 창. 할 수 있는 일은 devtool.js 에 적힌 것뿐이다
+    socket.on('codeOpen', (on) => G.codeOpen(partyOf(socket), socket.id, !!on));
+    socket.on('code', (text) => G.code(partyOf(socket), socket.id, text, Date.now()));
+    socket.on('codeInfo', (cb) => {
+      if (typeof cb !== 'function' || Date.now() - (socket.data.infoAt || 0) < 150) return;
+      socket.data.infoAt = Date.now();
+      cb(G.codeInfo(partyOf(socket), socket.id, Date.now()));
+    });
+
     // PVP: 보스 하기, 보스 꾸미기(선생님 모습, 스킬 6개), 보스 조준과 스킬
     const pvpOf = () => (partyOf(socket) === pvp ? pvp : null);
     socket.on('pvpBoss', (on) => pvpOf() && G.PVP.claim(pvp, socket.id, !!on));

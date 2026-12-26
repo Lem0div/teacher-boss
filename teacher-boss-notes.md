@@ -281,6 +281,14 @@ lib/socket.ts
 - x 는 판마다 1로 시작해서 `repeat(x) laser(x)` 가 약한 레이저 1발로 끝났고, 0 이하면 아무 말 없이 안 돌았다. 이제 repeat 가 1번 이하면 이유를 터미널에 띄운다.
 - 실행 중에 누른 V 가 씹히던 것: 빈 줄이면 끝난 뒤 이어서 한 번 더, 새로 친 코드면 하던 것을 멈추고 바로 실행.
 
+## 59. 55차: 빌더의 코드 창 (Y)
+- Y 를 누르면 화면 오른쪽에 파이썬 같은 창이 뜬다. Ctrl+X 만 닫기이고 나머지 키는 전부 글자로 들어간다. 게이지 없이 언제나 열 수 있고, 여는 동안은 움직일 수 없는 대신 무적. PVP 에서는 못 연다.
+- 바꿀 수 있는 것(`devtool.js` 에 적힌 것만): me(hp, max_hp, lives, damage, speed, invincible, x, y), enemy.선생님이름(hp, max_hp, damage, speed, attack, stun, x, y, 버티기면 time_left), weapon(damage, cooldown, count, spread, speed, size), bullets(speed, size, clear()), minions, team.이름, game(score, freeze), x, 그리고 fire laser bomb heal shield.
+- 이름의 빈칸은 _ 로: `enemy.수학_선생님.hp = 1`. 체력을 inf 로 두면 안 깎인다. 친구 체력은 1 밑으로 못 내린다.
+- 말(`shared/script.js`): 변수, 계산, if elif else, for in range, while, print, sleep. eval 없이 직접 해석한다. 한 틱에 할 수 있는 일이 정해져 있고 while 은 한 틱에 한 바퀴라 무한 반복을 써도 서버가 안 멈춘다. 동시에 5개까지 돌고 stop() 으로 끈다.
+- 자동추천: 치는 대로 이름, 지금 값, 어울리는 값이 뜬다. 한글 설명으로도 찾는다(체력 → me.hp). 오타는 "혹시 enemy?" 로 알려준다.
+- 바꾼 값은 그 판에서만 남는다. 친구의 화면에도 그대로 보인다.
+
 ## 5. 직업 (공부 테마 6종)
 
 | 직업 (역할) | 체력 | 이동 | 기본 / Q / E | R 궁극기 |

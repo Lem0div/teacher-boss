@@ -1755,3 +1755,173 @@ b {
   font-size: 11px;
   white-space: nowrap;
 }
+
+/* 빌더의 코드 창 */
+.codepane {
+  position: absolute;
+  z-index: 4;
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  width: 33%;
+  min-width: 300px;
+  display: flex;
+  flex-direction: column;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #16211d;
+  color: #e8fff2;
+  font: 14px/1.5 ui-monospace, Menlo, Consolas, 'Apple SD Gothic Neo', 'Malgun Gothic', monospace;
+}
+.codepane header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 8px 7px 12px;
+  background: #ffe98a;
+  color: var(--ink);
+  border-bottom: 3px solid var(--ink);
+  font-family: var(--title);
+}
+.codepane header b {
+  flex: 1;
+  font-weight: 400;
+}
+.codepane header button {
+  padding: 2px 8px;
+  border: 2px solid var(--ink);
+  border-radius: 7px;
+  background: #fffdf7;
+  color: var(--ink);
+  font: 12px var(--title);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cp-log {
+  flex: 1 1 0;
+  min-height: 60px;
+  overflow: auto;
+  padding: 8px 12px 2px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cp-log i {
+  color: #6f9c86;
+  font-style: normal;
+}
+.cp-log .r-err {
+  color: #ff9a9a;
+}
+.cp-log .r-tip {
+  color: #8fb8a4;
+}
+.cp-edit {
+  display: flex;
+  flex: 0 1 auto;
+  max-height: 45%;
+  overflow: auto;
+  padding: 4px 12px 8px;
+}
+.cp-edit pre,
+.cp-edit textarea {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  letter-spacing: 0;
+  tab-size: 4;
+  white-space: pre;
+}
+.cp-mark {
+  color: #4dff9a;
+  margin-right: 1ch !important;
+}
+.cp-text {
+  position: relative;
+  flex: 1 0 auto;
+}
+.cp-text pre {
+  min-height: 1.5em;
+  padding-right: 2ch;
+}
+.cp-text textarea {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  resize: none;
+  overflow: hidden;
+  outline: none;
+  background: none;
+  color: transparent;
+  caret-color: #4dff9a;
+}
+.cp-text textarea::selection {
+  background: rgba(77, 255, 154, 0.3);
+}
+.codepane .c-num {
+  color: #ffd84d;
+}
+.codepane .c-str {
+  color: #ffb27a;
+}
+.codepane .c-key {
+  color: #d59bff;
+}
+.codepane .c-op {
+  color: #ff9cc8;
+}
+.codepane .c-com {
+  color: #6f9c86;
+}
+.cp-hints {
+  flex: 0 0 38%;
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  list-style: none;
+  border-top: 2px solid #3a5148;
+  background: #1e2c27;
+}
+.cp-hints li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 1px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cp-hints code {
+  font: inherit;
+  color: #9dffc9;
+}
+.cp-hints span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #a9c4b8;
+  font-size: 12px;
+}
+.cp-hints em {
+  color: #ffd84d;
+  font-style: normal;
+  font-size: 12px;
+}
+.cp-hints li.on {
+  background: #2e443b;
+}
+.cp-hints li.pick,
+.cp-hints li:hover {
+  background: #3f6655;
+}
+.codepane footer {
+  padding: 4px 12px;
+  background: #101815;
+  color: #8fb8a4;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

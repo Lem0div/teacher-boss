@@ -3,6 +3,7 @@
 // 보스 쪽 시간은 party.bt(초)로 따로 센다. 시간 정지 중에는 bt가 멈춰서 보스·탄·광역기가 전부 멈춘다.
 const Roll = require('./shared/roll');
 const M = require('./shared/movement');
+const Gun = require('./shared/gun');
 const SHOW = require('./shows');
 // 넓은 맵에 맞게 플레이어 총알의 속도와 사거리를 여기서 한 번에 키운다 (jobs.js 숫자 x SHOT_FAST)
 const SHOT_FAST = 1.3;
@@ -293,12 +294,14 @@ function resetPlayer(p, i, n) {
   p.empUntil = 0; // 해골 강화가 끝나는 시각
   p.pets = 0; // 지금까지 모은 해골 수
   BUILD.reset(p);
+  DEV.reset(p);
   p.roll = { perk: 1, rate: 1 }; // kk킬러: 지금까지 쌓인 배수
   p.revives = 0;
   p.lag = p.lag || 0; // 왕복 지연(초). 클라이언트가 1초마다 알려줌
 }
 
 function resetToWaiting(party) {
+  DEV.resetParty(party);
   party.status = 'waiting';
   party.boss = null;
   party.bullets = [];
@@ -886,7 +889,8 @@ function gainUlt(p, v) {
 }
 
 // kk킬러가 데미지를 골랐을 때 커지는 배수
-const dmgMul = (p, pvp) => (p && p.job.q.type === 'roll' ? Roll.dmg(p.perk, p.roll.perk, pvp) : p && p.job.build ? (pvp ? 0.25 : p.job.build) : 1);
+const dmgMul = (p, pvp) => (p && p.job.q.type === 'roll' ? Roll.dmg(p.perk, p.roll.perk, pvp) : p && p.job.build ? (pvp ? 0.25 : p.job.build * p.mod.damage) : 1);
+const ENDLESS = 1e15; // 코드 창에서 체력을 inf 로 바꾸면 안 깎인다
 function dealDamage(party, owner, baseDmg, x, y, now) {
   const b = party.boss;
   if (!b || b.hp <= 0 || party.status !== 'playing') return;
@@ -900,7 +904,7 @@ function dealDamage(party, owner, baseDmg, x, y, now) {
   dmg = Math.max(1, Math.round(dmg));
   if (party.teacher.dummy && !party.pvp) {
     // 허수아비: 화면에 뜬 숫자만큼 그대로 깎인다
-    if (!party.diff.endless) b.hp = Math.max(0, b.hp - dmg);
+    if (!party.diff.endless && b.hp < ENDLESS) b.hp = Math.max(0, b.hp - dmg);
     if (owner) {
       owner.dealt += dmg;
       if (now >= owner.beamUntil && now >= owner.whirlUntil) gainUlt(owner, dmg * C.ULT_GAIN);
@@ -925,7 +929,7 @@ function dealDamage(party, owner, baseDmg, x, y, now) {
     b.room -= dmg;
   }
   const real = Math.min(dmg, b.hp); // 점수와 딜량은 실제로 깎은 만큼만
-  b.hp -= dmg;
+  if (b.hp < ENDLESS) b.hp -= dmg;
   party.score += Math.round(real * party.diff.score * C.SCORE_MUL);
   if (owner) {
     owner.dealt += real;
@@ -1096,9 +1100,9 @@ function pushBullet(party, x, y, ang, sp, a, extra) {
   const bl = {
     x,
     y,
-    vx: Math.cos(ang) * sp * C.BULLET_FAST,
-    vy: Math.sin(ang) * sp * C.BULLET_FAST,
-    r: Math.round((a.r || 6) * C.BULLET_BIG),
+    vx: Math.cos(ang) * sp * C.BULLET_FAST * party.mod.bulletSpeed,
+    vy: Math.sin(ang) * sp * C.BULLET_FAST * party.mod.bulletSpeed,
+    r: Math.max(1, Math.round((a.r || 6) * C.BULLET_BIG * party.mod.bulletSize)),
     dmg: a.dmg || 1,
     sh: a.shape || 0,
     co: a.color || 0,
@@ -1875,7 +1879,7 @@ function moveBoss(party, dt) {
   b.air = 0;
   let tx = b.tx;
   let ty = b.ty;
-  let spd = C.BOSS_SPEED * party.teacher.speed * (1 + 0.15 * b.phase) * (b.shield ? 0.8 : 1);
+  let spd = C.BOSS_SPEED * party.teacher.speed * (1 + 0.15 * b.phase) * (b.shield ? 0.8 : 1) * party.mod.speed;
   if (bt < b.trans || b.shield || party.show) {
     tx = C.W / 2;
     ty = b.shield ? 165 : 215;
@@ -2043,15 +2047,15 @@ function updateMinions(party, now, dt) {
 // 선(레이저, 충격파 고리, 그래프, 빙글 레이저)과 점(탄, 부하, 몸통 박치기)은 대시로 피할 수 있다.
 const AREA = new Set(['circle', 'land', 'pool', 'tiles', 'gaze', 'share', 'spread', 'mugung', 'bomb', 'seal', 'fail']);
 function hurt(party, p, dmg, now, src) {
-  if (p.state !== 'alive' || now < p.invUntil || (now < p.dinvUntil && !AREA.has(src)) || dmg <= 0) return false;
+  if (p.state !== 'alive' || now < p.invUntil || (now < p.dinvUntil && !AREA.has(src)) || dmg <= 0 || !party.mod.damage) return false;
   if (surviving(party) && party.teacher.touch) {
     // 학생주임: 맞은 뒤 무적이 없고 닿아 있는 동안 조금씩 계속 깎인다. 숫자도 틱마다 하나씩
-    p.hp = Math.round((p.hp - party.teacher.touch) * 100) / 100;
+    p.hp = Math.round((p.hp - party.teacher.touch * party.mod.damage) * 100) / 100;
     party.events.push(['ph', p.id, Math.round(p.x), Math.round(p.y), party.teacher.touch, src || 'bullet', 1]);
     killCheck(party, p, now);
     return false; // 맞은 걸로 치지 않아서 겹쳐 있으면 계속 닿는다
   }
-  dmg = Math.max(1, Math.round(dmg * party.diff.dmg));
+  dmg = Math.max(1, Math.round(dmg * party.diff.dmg * party.mod.damage));
   p.hp -= dmg;
   p.invUntil = now + C.HIT_INV_MS;
   party.events.push(['ph', p.id, Math.round(p.x), Math.round(p.y), dmg, src || 'bullet']);
@@ -2348,7 +2352,7 @@ function updatePotions(party) {
 }
 
 // 지금 이동 속도 배율 (직업 x 속도 버프)
-const moveMul = (p, now) => p.job.move * (p.job.q.type === 'roll' ? Roll.move(p.perk, p.roll.perk) : 1) * (now < p.hasteUntil ? p.haste : 1);
+const moveMul = (p, now) => p.job.move * (p.job.q.type === 'roll' ? Roll.move(p.perk, p.roll.perk) : 1) * (now < p.hasteUntil ? p.haste : 1) * p.mod.speed;
 
 // ---------- 한 틱 ----------
 function update(party, now, dt) {
@@ -2398,7 +2402,7 @@ function update(party, now, dt) {
   // 기본 공격 자동 연사
   for (const p of party.players.values()) {
     if (p.state !== 'alive' || !p.shooting || p.job.basic.off) continue;
-    const basic = p.job.q.type === 'roll' ? Roll.shot(p.job.basic, p.roll.rate) : p.job.basic;
+    const basic = p.job.q.type === 'roll' ? Roll.shot(p.job.basic, p.roll.rate) : Gun.shot(p.job.basic, p.gun);
     const cd = basic.cd / (now < p.rapidUntil ? p.job.q.rate || 1 : 1);
     const since = now - p.lastShot;
     if (since < cd) continue;
@@ -2476,7 +2480,7 @@ function update(party, now, dt) {
       updateSurvive(party, dt);
       alsoFire(party, dt);
     }
-    const busy = dummy || party.pvp || !!party.show || bt < b.trans || bt < b.stun || !!b.act;
+    const busy = dummy || !party.mod.attack || party.pvp || !!party.show || bt < b.trans || bt < b.stun || !!b.act;
     if (!busy) {
       b.cd -= dt;
       if (b.cd <= 0) {
@@ -2577,7 +2581,10 @@ function update(party, now, dt) {
   if (party.status === 'playing')
     for (const p of party.players.values())
       if (p.state === 'alive') for (const k of ['q', 'e']) if (isAuto(p, p.job[k])) skill(party, p.id, k, p.shootAngle, now);
-  if (party.status === 'playing') BUILD.update(party, now);
+  if (party.status === 'playing') {
+    BUILD.update(party, now);
+    DEV.update(party, now);
+  }
   NECRO.update(party, dt, now);
   updateSleds(party, dt, now);
   updateRollers(party, dt);
@@ -2884,6 +2891,8 @@ function snapshot(party, now) {
       whirl: Math.max(0, p.whirlUntil - now),
       buff: Math.max(0, p.buffUntil - now),
       bd: p.job.build ? BUILD.view(p, now) : undefined,
+      gun: p.gun || undefined,
+      jobs: p.jobs.length || undefined, // 코드 창에서 돌고 있는 코드 수
       pets: p.pets || undefined,
       emp: NECRO.power(p, now) > 1 ? Math.max(1, p.empUntil - now) : undefined,
       roll: p.job.q.type === 'roll' ? [r2(p.roll.perk), r2(p.roll.rate), p.perk] : undefined,
@@ -2953,6 +2962,7 @@ function snapshot(party, now) {
 
 const NECRO = require('./necro')({ C, hitMinion, dealDamage, vulnerable: bossVulnerable, isAuto });
 const BUILD = require('./builder')({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerable: bossVulnerable });
+const DEV = require('./devtool')({ C, exec: BUILD.exec, killCheck, surviving, shownName });
 const PVP = require('./pvp')({ shownName, C, M, enlarge, teacherOf, sanitizeInput, resetToWaiting, doAction, hasHazard, follow, AUTO_MS, SHOW });
 
 module.exports = {
@@ -3004,6 +3014,10 @@ module.exports = {
   stopShoot,
   dash,
   skill,
+  // 빌더의 코드 창
+  code: (party, id, text, now) => !!party && DEV.code(party, party.players.get(id), text, now),
+  codeInfo: (party, id, now) => (party ? DEV.info(party, party.players.get(id), now) : null),
+  codeOpen: (party, id, on) => !!party && party.players.has(id) && DEV.open(party, party.players.get(id), on),
   update,
   snapshot,
   alivePlayers,
