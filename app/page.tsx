@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
 import { BASIC_ICON, skillIcon, BOSS_BOX, INK, PLAYER_BOX, bossArt, drawArt, paper, playerArt, txt } from '@/lib/art';
+import { HOME_CD, createHomeFx, drawHomeSlot, homeIcon, specOf, type SkillKey } from '@/lib/homeFx';
+import Movement from '@/shared/movement';
 import { BossSprite, DoodleBg, Icon, PlayerSprite } from '@/components/Art';
 import { DIFF_COLOR, sec, type Config, type Diff, type Job, type LeaderRow, type Meta, type Teacher } from '@/lib/types';
 
@@ -26,6 +28,7 @@ const W = 800;
 const H = 600;
 // 교실 오른쪽 벽의 PVP서버 문. 걸어서 닿으면 들어간다
 const DOOR = { x: 752, y: 350, w: 84, h: 128 };
+const HOME_DASH = 1000; // 홈 대시 쿨타임(ms)
 const cssVar = (c: string) => ({ '--c': c }) as CSSProperties;
 const LOGO_COLORS = ['#ff6b9a', '#ffd84d', '#4c9bff', '#3dbf6e', '#9b6bff', '#ff9f1c'];
 
@@ -269,7 +272,7 @@ function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs:
           </div>
           <div className="mech" style={cssVar('#3dbf6e')}>
             <h4>부활</h4>
-            <p>둘 이상이면 체력이 0이 될 때 그 자리에 누워. 동료가 옆에 2초 서 있어야 목숨 1개를 쓰고 일어나! 모두 누우면 전멸. 혼자면 바로 죽어.</p>
+            <p>둘 이상이면 체력이 0이 될 때 그 자리에 누워. 동료가 옆에 1.5초 서 있어야 목숨 1개를 쓰고 일어나! 모두 누우면 전멸. 혼자면 바로 죽어.</p>
           </div>
         </div>
       ),
@@ -282,10 +285,10 @@ function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs:
             홈 교실에서 <b>WASD</b>로 걸어서 오른쪽 벽의 <b>보라색 문</b>에 들어가면 돼. <b>한 명이 보스</b>가 되고 나머지(최대 6명)는 한 팀이 되어 싸워!
           </p>
           <p>
-            <b>보스</b>는 선생님 모습과 <b>스킬 6개</b>를 골라. WASD로 움직이고, 마우스로 노리고, <b>1~6</b> 키로 스킬을 써. 스킬은 1성 3개, 2성 2개(2페이즈부터), 3성 1개(3페이즈부터)! 겹쳐서 쓸 수 있고, 기본 공격은 없어.
+            <b>보스</b>는 선생님 모습과 <b>스킬 6개</b>를 골라. WASD로 움직이고, 마우스로 노리고, <b>1~6</b> 키로 스킬을 써. 떨어뜨리거나 돌진하는 스킬은 번호를 누르고 원하는 곳을 <b>클릭</b>! 스킬은 1성 3개, 2성 2개(2페이즈부터), 3성 1개(3페이즈부터)! 겹쳐서 쓸 수 있고, 기본 공격은 없어.
           </p>
           <p>
-            <b>도전자</b>는 보스전이랑 똑같아. 쓰러진 친구 옆에 2초 서 있으면 부활! 보스를 잡으면 승리, 전멸하거나 <b>8분</b>이 지나면 보스 승리.
+            <b>도전자</b>는 보스전이랑 똑같아. 쓰러진 친구 옆에 1.5초 서 있으면 부활! 보스를 잡으면 승리, 전멸하거나 <b>8분</b>이 지나면 보스 승리.
           </p>
           <p className="muted">싸우는 중에 들어오면 구경하다가 다음 판부터 할 수 있어. PVP 점수는 리더보드에 안 올라가.</p>
         </>
@@ -440,6 +443,7 @@ export default function LobbyPage() {
   const teachersRef = useRef<Teacher[]>([]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const jobRef = useRef('');
+  const jobsRef = useRef<Job[]>([]);
   const pvpCountRef = useRef(0);
 
   // 파티에서 나오면 제목 화면을 건너뛰고 바로 홈 (inLobby: 이 탭에서 게임을 시작했는지)
@@ -459,11 +463,21 @@ export default function LobbyPage() {
     const socket = createSocket();
     socketRef.current = socket;
 
-    socket.on('connect', () => socket.emit('enterLobby', { name, job: jobRef.current }));
+    // 내 캐릭터는 이 화면에서 바로 움직이고 위치를 서버에 알려준다 (조작이 밀리지 않게)
+    const my = { x: 0, y: 0, moveT: 0, dashLeft: 0, dashDx: 0, dashDy: 0, vy: 0, init: false, dashAt: 0, sentAt: 0, sx: 0, sy: 0 };
+    const fx = createHomeFx();
+    const ready: Record<SkillKey, number> = { q: 0, e: 0, r: 0 };
+    const mouse = { x: W / 2, y: 200 };
+
+    socket.on('connect', () => {
+      my.init = false;
+      socket.emit('enterLobby', { name, job: jobRef.current });
+    });
     socket.on('meta', (m: Meta) => {
       setTeachers(m.teachers);
       teachersRef.current = m.teachers;
       setJobs(m.jobs);
+      jobsRef.current = m.jobs;
       setDiffs(m.diffs || []);
       setConfig(m.config);
       setSelected((s) => (m.teachers.some((t) => t.id === s) ? s : m.teachers[0]?.id || ''));
@@ -478,7 +492,8 @@ export default function LobbyPage() {
     socket.on('lobbyState', (list: LobbyPlayer[]) => {
       playersRef.current = list;
       const me = list.find((p) => p.id === socket.id);
-      if (!gone && me && Math.abs(me.x - DOOR.x) < DOOR.w / 2 && Math.abs(me.y - DOOR.y) < DOOR.h / 2) {
+      if (me && !my.init) Object.assign(my, { x: me.x, y: me.y, init: true });
+      if (!gone && my.init && Math.abs(my.x - DOOR.x) < DOOR.w / 2 && Math.abs(my.y - DOOR.y) < DOOR.h / 2) {
         gone = true;
         localStorage.setItem('playerJob', jobRef.current);
         router.push('/pvp');
@@ -500,20 +515,58 @@ export default function LobbyPage() {
       KeyD: 'right',
       ArrowRight: 'right',
     };
+    // 홈에서도 스킬과 대시를 쓸 수 있다 (기본 공격은 없음)
+    socket.on('lobbyFx', (id: string, key: SkillKey, ang: number, x: number, y: number, jobId: string) => {
+      const j = jobsRef.current.find((q) => q.id === jobId);
+      if (j && id !== socket.id) fx.cast(id, j, key, ang, { x, y });
+    });
+    const aim = () => Math.atan2(mouse.y - my.y, mouse.x - my.x);
+    const skillKeys: Record<string, SkillKey> = { KeyQ: 'q', KeyE: 'e', KeyR: 'r' };
+    const useSkill = (key: SkillKey) => {
+      const j = jobsRef.current.find((q) => q.id === jobRef.current);
+      const now = Date.now();
+      if (!j || !my.init || now < ready[key]) return;
+      ready[key] = now + HOME_CD[key];
+      const ang = aim();
+      fx.cast(socket.id || '', j, key, ang, my);
+      socket.emit('lobbySkill', key, ang);
+    };
+    const dash = () => {
+      const now = Date.now();
+      if (!my.init || now < my.dashAt || !Movement.startDash(my, keys)) return;
+      my.dashAt = now + HOME_DASH;
+      fx.burst(my.x, my.y, 10, ['#ffffff', '#e8dcc4'], 140);
+    };
+    const onMouse = (e: MouseEvent) => {
+      const r = canvasRef.current?.getBoundingClientRect();
+      if (!r?.width) return;
+      mouse.x = ((e.clientX - r.left) / r.width) * W;
+      mouse.y = ((e.clientY - r.top) / r.height) * H;
+    };
+    window.addEventListener('mousemove', onMouse);
+
     const onKey = (down: boolean) => (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (down && !e.repeat) dash();
+        return;
+      }
+      const sk = skillKeys[e.code];
+      if (sk && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (down && !e.repeat) useSkill(sk);
+        return;
+      }
       const k = map[e.code];
       if (!k) return;
       e.preventDefault();
       if (keys[k] === down) return;
       keys[k] = down;
-      socket.emit('lobbyInput', keys);
     };
     const kd = onKey(true);
     const ku = onKey(false);
     const onBlur = () => {
       keys.up = keys.down = keys.left = keys.right = false;
-      socket.emit('lobbyInput', keys);
     };
     window.addEventListener('keydown', kd);
     window.addEventListener('keyup', ku);
@@ -529,6 +582,19 @@ export default function LobbyPage() {
       last = t;
       const k = 1 - Math.exp(-dt * 20);
       const s = t / 1000;
+      if (my.init) {
+        Movement.step(my, keys, dt, fx.hasty(socket.id || '') ? 1.2 : 0.8);
+        my.x = Math.min(my.x, W - 10);
+        my.y = Math.max(175, Math.min(my.y, H - 10));
+        if (t - my.sentAt > 33 && (my.sx !== my.x || my.sy !== my.y)) {
+          my.sentAt = t;
+          my.sx = my.x;
+          my.sy = my.y;
+          socket.emit('lobbyAt', Math.round(my.x), Math.round(my.y));
+        }
+      }
+      const posOf = (id: string) => (id === socket.id ? (my.init ? my : undefined) : renderPos.get(id));
+      fx.step(dt, posOf);
       const c = canvasRef.current;
       const ctx = c?.getContext('2d');
       if (c && ctx) {
@@ -537,6 +603,8 @@ export default function LobbyPage() {
           c.height = H * dpr;
         }
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const sh = fx.shake();
+        if (sh) ctx.translate((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
         ctx.drawImage(paper(W, H), 0, 0);
         // 게시판 + 선생님 사진
         ctx.fillStyle = '#e9d7b5';
@@ -616,13 +684,16 @@ export default function LobbyPage() {
           const ax = x - w / 2 - 34 + Math.sin(s * 5) * 5;
           txt(ctx, '→', ax, y + 14, 34, '#9b6bff', 'center', '#fff', 'title', 6);
         }
-        txt(ctx, 'W A S D 로 돌아다니기', W / 2, H - 16, 14, 'rgba(43,34,51,0.35)', 'center', '', 'title');
 
         const list = playersRef.current;
         const ids = new Set(list.map((p) => p.id));
         for (const id of [...renderPos.keys()]) if (!ids.has(id)) renderPos.delete(id);
+        const everyone = () => list.map((p) => posOf(p.id)).filter((p): p is NonNullable<typeof p> => !!p);
+        const angOf = (id: string) => (id === socket.id ? aim() : null);
+        fx.draw(ctx, s, true, posOf, everyone, angOf);
         const sorted = [...list].sort((a, b) => a.y - b.y);
-        for (const p of sorted) {
+        for (const q of sorted) {
+          const p = q.id === socket.id && my.init ? { ...q, x: my.x, y: my.y } : q;
           let r = renderPos.get(p.id);
           if (!r) {
             r = { x: p.x, y: p.y, moving: 0, ang: Math.PI / 2 };
@@ -630,14 +701,14 @@ export default function LobbyPage() {
           }
           const dx = p.x - r.x;
           const dy = p.y - r.y;
-          if (Math.hypot(dx, dy) > 120) {
+          if (p.id === socket.id || Math.hypot(dx, dy) > 160) {
             r.x = p.x;
             r.y = p.y;
           } else {
             r.x += dx * k;
             r.y += dy * k;
           }
-          const mv = Math.hypot(dx, dy) > 1.2;
+          const mv = Math.hypot(dx, dy) > (p.id === socket.id ? 0.2 : 1.2);
           r.moving = mv ? 0.15 : Math.max(0, r.moving - dt);
           if (mv) {
             // 걷는 방향으로 부드럽게 돌기
@@ -664,6 +735,17 @@ export default function LobbyPage() {
             ctx.stroke();
           }
         }
+        fx.draw(ctx, s, false, posOf, everyone, angOf);
+
+        // 스킬 칸
+        const j = jobsRef.current.find((q) => q.id === jobRef.current);
+        if (j) {
+          ctx.globalAlpha = my.y > H - 110 && Math.abs(my.x - W / 2) < 170 ? 0.35 : 1;
+          const now = Date.now();
+          (['q', 'e', 'r'] as const).forEach((k, i) => drawHomeSlot(ctx, W / 2 - 138 + i * 78, H - 68, k.toUpperCase(), homeIcon(j, k), specOf(j, k).name, Math.max(0, ready[k] - now), HOME_CD[k]));
+          drawHomeSlot(ctx, W / 2 + 96, H - 68, 'SPACE', 'dash', '대시', Math.max(0, my.dashAt - now), HOME_DASH);
+          ctx.globalAlpha = 1;
+        }
       }
       raf = requestAnimationFrame(draw);
     };
@@ -674,6 +756,7 @@ export default function LobbyPage() {
       window.removeEventListener('keydown', kd);
       window.removeEventListener('keyup', ku);
       window.removeEventListener('blur', onBlur);
+      window.removeEventListener('mousemove', onMouse);
       socket.disconnect();
     };
   }, [entered, name, router]);

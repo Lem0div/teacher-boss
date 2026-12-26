@@ -18,23 +18,23 @@ const DIFF = { id: 'pvp', name: 'PVP', tag: 'PVP', desc: '한 명이 보스, 나
 // 보스 스킬 목록. a 는 teachers.js 의 공격과 같은 모양, cd 는 쿨타임(초), big 은 한 번에 하나만 쓸 수 있는 큰 기술
 const SKILLS = [
   { id: 'rain', star: 1, name: '글자 소나기', icon: 'pencil', cd: 4, desc: '위에서 글자가 쏟아진다', a: { type: 'rain', n: 16, speed: 185, r: 6, shape: 1, color: 0 } },
-  { id: 'book', star: 1, name: '국어사전 쿵!', icon: 'book', cd: 4, desc: '마우스 위치에 사전이 떨어진다', a: { type: 'slam', obj: 'book', r: 66, warn: 1.1, dmg: 1, extra: 3 } },
-  { id: 'ruler', star: 1, name: '자로 쭉!', icon: 'laser', cd: 4, desc: '마우스 쪽으로 레이저 세 줄', a: { type: 'line', mode: 'aim', count: 3, warn: 1.0, width: 24, dmg: 1, active: 0.35 } },
-  { id: 'grid', star: 2, name: '격자 무늬', icon: 'breaker', cd: 7, desc: '가로세로 레이저 여섯 줄', a: { type: 'line', mode: 'grid', count: 6, warn: 1.2, width: 22, dmg: 1, active: 0.35 } },
+  { id: 'book', star: 1, name: '국어사전 쿵!', icon: 'book', cd: 4, desc: '찍은 곳에 사전 네 권이 떨어진다', a: { type: 'slam', obj: 'book', r: 66, warn: 1.1, dmg: 1, extra: 3 } },
+  { id: 'ruler', star: 1, name: '자로 쭉!', icon: 'laser', cd: 4, desc: '찍은 쪽으로 레이저 세 줄', a: { type: 'line', mode: 'aim', count: 3, warn: 1.0, width: 24, dmg: 1, active: 0.35 } },
+  { id: 'grid', star: 2, name: '격자 무늬', icon: 'breaker', cd: 7, desc: '찍은 곳에 가로세로 여섯 줄', a: { type: 'line', mode: 'grid', count: 6, warn: 1.2, width: 22, dmg: 1, active: 0.35 } },
   { id: 'ring', star: 1, name: '동그라미 그리기', icon: 'barrier', cd: 6, desc: '빈틈 있는 충격파 두 번', a: { type: 'shockwave', speed: 175, thick: 18, dmg: 1, gaps: 3, warn: 0.9, count: 2, gap: 0.9 } },
   { id: 'cross', star: 1, name: '더하기 빼기', icon: 'whirl', cd: 6, desc: '네 갈래로 돌면서 쏜다', a: { type: 'cross', arms: 4, dur: 2.0, interval: 0.14, speed: 170, rotSpeed: 1.1, r: 5, shape: 4, color: 2 } },
   { id: 'spiral', star: 1, name: 'ABC 회오리', icon: 'fortress', cd: 7, desc: '별이 빙글빙글 회오리친다', a: { type: 'spiral', count: 26, arms: 3, speed: 155, r: 5, shape: 2, color: 3, interval: 0.1, step: 0.33 } },
   { id: 'flower', star: 1, name: '꽃가루 폭발', icon: 'spread', cd: 5, desc: '사방으로 빠르고 느린 탄', a: { type: 'flower', n: 18, speeds: [150, 205], r: 6, shape: 0, color: 7 } },
   { id: 'magnet', star: 1, name: '자석 구슬', icon: 'convert', cd: 6, desc: '도전자를 따라가는 구슬 셋', a: { type: 'homing', count: 3, speed: 105, turn: 1.6, life: 2.4, r: 8, shape: 3, color: 3 } },
   { id: 'globe', star: 1, name: '지구본 데굴데굴', icon: 'big', cd: 6, desc: '옆에서 큰 지구본이 굴러온다', a: { type: 'side', n: 6, speed: 175, r: 17, shape: 5, color: 2 } },
-  { id: 'rush', star: 2, name: '세계 일주 돌진', icon: 'dash', cd: 6, desc: '마우스 쪽으로 두 번 돌진', a: { type: 'charge', count: 2, warn: 0.75, speed: 720, dmg: 2 } },
-  { id: 'jump', star: 2, name: '중력 점프', icon: 'plane', cd: 6, desc: '마우스 위치로 점프해서 쾅', a: { type: 'jump', count: 1, r: 85, warn: 1.1, dmg: 2, n: 12, speed: 175 } },
+  { id: 'rush', star: 2, name: '세계 일주 돌진', icon: 'dash', cd: 6, desc: '찍은 곳으로 돌진, 한 번 더', a: { type: 'charge', count: 2, warn: 0.75, speed: 720, dmg: 2 } },
+  { id: 'jump', star: 2, name: '중력 점프', icon: 'plane', cd: 6, desc: '찍은 곳으로 점프해서 쾅', a: { type: 'jump', count: 1, r: 85, warn: 1.1, dmg: 2, n: 12, speed: 175 } },
   { id: 'sweep', star: 2, name: '빙글 레이저', icon: 'beam', cd: 9, desc: '레이저 두 줄이 돌면서 쓴다', a: { type: 'sweep', arms: 2, rot: 0.75, dur: 2.6, warn: 1.1, width: 18, dmg: 1 } },
-  { id: 'pool', star: 1, name: '부글부글 용액', icon: 'rally', cd: 6, desc: '마우스 위치와 근처에 웅덩이', a: { type: 'pool', count: 3, r: 55, warn: 1.0, life: 5, dmg: 1 } },
-  { id: 'notes', star: 1, name: '받아쓰기 공책', icon: 'postit', cd: 9, desc: '쫓아가는 공책 셋 소환', a: { type: 'summon', kind: 'chase', look: 'note', count: 3, hp: 30, speed: 90, life: 8, r: 12, dmg: 1 } },
-  { id: 'abc', star: 1, name: '알파벳 친구들', icon: 'star', cd: 8, desc: '튕겨 다니는 알파벳 넷 소환', a: { type: 'summon', kind: 'bounce', look: 'abc', count: 4, hp: 30, speed: 130, life: 8, r: 11, dmg: 1 } },
-  { id: 'bomb', star: 2, name: '밀린 숙제', icon: 'lead', cd: 17, desc: '10초 안에 못 부수면 모두 피해', a: { type: 'bomb', look: '숙제', hp: 100, life: 10, dmg: 2 } },
-  { id: 'graph', star: 2, name: 'y = ax 그래프', icon: 'rapid', cd: 14, big: true, desc: '맵 전체를 도는 직선', a: { type: 'graph', turns: 2, rot: 0.55, warn: 2.0, width: 20, dmg: 1 } },
+  { id: 'pool', star: 1, name: '부글부글 용액', icon: 'rally', cd: 6, desc: '찍은 곳과 근처에 웅덩이', a: { type: 'pool', count: 3, r: 55, warn: 1.0, life: 5, dmg: 1 } },
+  { id: 'notes', star: 1, name: '받아쓰기 공책', icon: 'postit', cd: 9, desc: '찍은 곳에 쫓아가는 공책 셋', a: { type: 'summon', kind: 'chase', look: 'note', count: 3, hp: 30, speed: 90, life: 8, r: 12, dmg: 1 } },
+  { id: 'abc', star: 1, name: '알파벳 친구들', icon: 'star', cd: 8, desc: '찍은 곳에 튕겨 다니는 알파벳', a: { type: 'summon', kind: 'bounce', look: 'abc', count: 4, hp: 30, speed: 130, life: 8, r: 11, dmg: 1 } },
+  { id: 'bomb', star: 2, name: '밀린 숙제', icon: 'lead', cd: 17, desc: '찍은 곳에 숙제. 10초 안에 못 부수면 피해', a: { type: 'bomb', look: '숙제', hp: 100, life: 10, dmg: 2 } },
+  { id: 'graph', star: 2, name: 'y = ax 그래프', icon: 'rapid', cd: 14, big: true, desc: '보스를 따라다니며 도는 직선', a: { type: 'graph', turns: 2, rot: 0.55, warn: 2.0, width: 20, dmg: 1 } },
   { id: 'spell', star: 2, name: '맞춤법 원고지', icon: 'heal', cd: 13, big: true, desc: '맞춤법이 맞는 칸만 안전', a: { type: 'tiles', style: 'korean', safe: 2, warn: 2.8, dmg: 2 } },
   { id: 'map', star: 2, name: '세계지도', icon: 'shield', cd: 13, big: true, desc: '문제의 나라가 있는 대륙만 안전', a: { type: 'tiles', style: 'map', steps: 1, warn: 3.2, dmg: 2 } },
   { id: 'acid', star: 2, name: '산·염기 반응', icon: 'timeStop', cd: 12, big: true, desc: '바둑판이 번갈아 펑펑', a: { type: 'tiles', style: 'science', steps: 3, warn: 2.0, next: 1.5, dmg: 1 } },
@@ -51,6 +51,8 @@ const SKILLS = [
 const DEFAULT = ['book', 'ruler', 'magnet', 'rush', 'spell', 'solve'];
 // 같이 나오면 피할 수 없는 큰 기술끼리는 앞의 것이 끝나야 나간다. 나머지는 마음대로 겹쳐 쓸 수 있다
 const CLASH = { tiles: ['tiles', 'gaze', 'mugung'], hide: ['tiles', 'gaze', 'mugung'], mugung: ['tiles', 'gaze', 'mugung', 'graph'], graph: ['graph', 'mugung'] };
+// 마우스로 찍어서 쓰는 스킬. spot: 찍은 곳에 떨어짐, move: 보스가 찍은 곳으로 이동, dir: 찍은 쪽으로
+const AIM = { book: 'spot', pool: 'spot', notes: 'spot', abc: 'spot', bomb: 'spot', grid: 'spot', jump: 'move', rush: 'move', ruler: 'dir' };
 const BODY = new Set(['charge', 'jump', 'hide']); // 몸으로 하는 기술
 
 module.exports = (G) => {
@@ -142,9 +144,9 @@ module.exports = (G) => {
     p.aim.x = Math.max(0, Math.min(C.W, x));
     p.aim.y = Math.max(0, Math.min(C.H, y));
   }
-  function press(party, id, i) {
+  function press(party, id, i, x, y) {
     const p = party.bossP;
-    if (p && p.id === id && party.status === 'playing' && party.picks[i]) p.want = { i, until: party.bt + P.BUFFER };
+    if (p && p.id === id && party.status === 'playing' && party.picks[i]) p.want = { i, until: party.bt + P.BUFFER, at: Number.isFinite(x) && Number.isFinite(y) ? { x: Math.max(0, Math.min(C.W, x)), y: Math.max(0, Math.min(C.H, y)) } : null };
   }
   // 직접 움직일 수 있는 때 (레이저를 쏘는 중에도 움직일 수 있다)
   const free = (party) => {
@@ -197,14 +199,20 @@ module.exports = (G) => {
     const b = party.boss;
     p.cds = p.cds.map((v) => Math.max(0, v - dt));
     if (!p.want || party.bt < b.trans || party.bt < b.stun) return;
-    const { i, until } = p.want;
+    const { i, until, at } = p.want;
     const k = skillOf(party.picks[i]);
     if (party.bt > until || b.phase + 1 < k.star) p.want = null;
     else if (p.cds[i] <= 0 && canCast(party, k)) {
       p.want = null;
       p.cds[i] = k.cd * P.PHASE_CD[Math.min(b.phase, 2)];
       if (k.show) startShow(party);
-      else G.doAction(party, acts.get(k.id));
+      else {
+        const live = p.aim;
+        if (at) p.aim = { ...at, state: 'alive' }; // 찍은 곳
+        G.doAction(party, acts.get(k.id));
+        if (b.act && b.act.type === 'jump') b.act.spot = p.aim;
+        p.aim = live;
+      }
     }
   }
 
@@ -225,7 +233,7 @@ module.exports = (G) => {
     };
   }
   const maxHp = (n) => Math.round(P.HP * (1 + P.HP_EXTRA * (Math.max(1, n) - 1)));
-  const publicSkills = SKILLS.map(({ id, name, icon, cd, desc, big, star }) => ({ id, name, icon, cd, desc, star, big: !!big }));
+  const publicSkills = SKILLS.map(({ id, name, icon, cd, desc, big, star }) => ({ id, name, icon, cd, desc, star, big: !!big, aim: AIM[id] || '', r: acts.get(id)?.r || 0 }));
 
   return { P, DIFF, SKILLS, publicSkills, create, size, claim, choose, prepare, back, leave, verdict, aim, press, move, moveTo, control, view, maxHp };
 };

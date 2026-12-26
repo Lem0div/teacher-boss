@@ -26,5 +26,7 @@ Start Command: npm start
 - 나머지 그림: lib/art.ts
 - 직업 밸런스: jobs.js
 - PVP서버(보스 스킬 목록, 체력): pvp.js
+- 맵 크기: shared/movement.js (W, H)
+- 홈 교실 스킬 이펙트: lib/homeFx.ts
 - 게임 규칙 숫자: game.js 맨 위 C
 - 이동/대시: shared/movement.js

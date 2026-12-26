@@ -73,6 +73,7 @@ type Hz = {
   x?: number;
   y?: number;
   r?: number;
+  f?: number; // 1이면 보스를 따라다니는 공격
   x2?: number;
   y2?: number;
   w?: number;
@@ -143,7 +144,7 @@ type PartyState = {
 };
 // PVP서버: 한 명이 보스. 대기실에서 보스가 선생님 모습과 스킬 6개를 고른다
 type PvpInfo = { bossId: string; bossName: string; look: string; picks: string[]; cds: number[]; seq: number; ep: number; spd: number; left: number };
-type BossSkill = { id: string; name: string; icon: string; cd: number; desc: string; big: boolean; star: number };
+type BossSkill = { id: string; name: string; icon: string; cd: number; desc: string; big: boolean; star: number; aim: '' | 'spot' | 'move' | 'dir'; r: number };
 // 보스 스킬 칸: 1~3번은 1성(1페이즈부터), 4~5번은 2성(2페이즈부터), 6번은 3성(3페이즈부터)
 const SLOT_STAR = [1, 1, 1, 2, 2, 3];
 const STAR_COLOR = ['', '#4c9bff', '#9b6bff', '#ffb800'];
@@ -812,7 +813,7 @@ export default function PartyPage() {
         case 'tiles': {
           const c = TILE_COLOR[String(e[1])] || RED;
           fx.shake = Math.max(fx.shake, 12);
-          for (let i = 0; i < 7; i++) burst(60 + i * 113, 170 + Math.random() * 380, 7, [c, '#ffd84d', '#ffffff'], 260, 5, 0.5, 200);
+          for (let i = 0; i < 10; i++) burst(((i + 0.5) / 10) * MW, 230 + Math.random() * (MH - 330), 7, [c, '#ffd84d', '#ffffff'], 260, 5, 0.5, 200);
           sfx('boom', 1.1);
           break;
         }
@@ -970,6 +971,20 @@ export default function PartyPage() {
       socket.emit('bossAim', x, y);
     };
 
+    // 마우스로 찍어서 쓰는 스킬: 번호를 누르면 조준, 클릭(또는 같은 번호)하면 그 자리에 쓴다
+    let aimSlot = -1;
+    const castBoss = (i: number) => {
+      const x = Math.round((mouse.x - W / 2) / cam.z + cam.x);
+      const y = Math.round((mouse.y - H / 2) / cam.z + cam.y);
+      aimSlot = -1;
+      sendAim();
+      socket.emit('bossSkill', i, x, y);
+      if (skillsRef.current.find((k) => k.id === stateRef.current?.pvp?.picks[i])?.aim) {
+        ring(clampN(x, 0, MW), clampN(y, 0, MH), 40, RED, 0.3, 0.2, 5);
+        sfx('warn');
+      }
+    };
+
     let typedAt = 0;
     const onKeyDown = (e: KeyboardEvent) => {
       const code = e.code;
@@ -1023,10 +1038,13 @@ export default function PartyPage() {
         if (d) {
           e.preventDefault();
           if (e.repeat) return;
-          sendAim();
-          socket.emit('bossSkill', Number(d[1]) - 1);
+          const i = Number(d[1]) - 1;
+          const k = skillsRef.current.find((q) => q.id === s?.pvp?.picks[i]);
+          if (k?.aim && aimSlot !== i && (s?.boss?.phase ?? 0) + 1 >= SLOT_STAR[i]) aimSlot = i;
+          else castBoss(i);
           return;
         }
+        if (code === 'Escape') aimSlot = -1;
       }
 
       const sk = skillMap[code];
@@ -1050,7 +1068,7 @@ export default function PartyPage() {
             if (type === 'spread') fireLocal(job, spec, ang, 4);
             else if (type === 'breaker') fireLocal(job, spec, ang, 1);
             else if (type === 'big') fireLocal(job, spec, ang, 2);
-            else if (type === 'laser') fx.lasers.push({ x: local.x, y: local.y, ang, len: 1600, color: job.color, life: 0.32, w: 22 });
+            else if (type === 'laser') fx.lasers.push({ x: local.x, y: local.y, ang, len: 2200, color: job.color, life: 0.32, w: 22 });
             else if (type === 'barrier') ring(local.x, local.y, spec.radius || 100, '#b388ff', 0.45, 0.25, 5);
           }
           sfx(type === 'laser' ? 'laser' : 'skill');
@@ -1087,10 +1105,15 @@ export default function PartyPage() {
     const md = (e: MouseEvent) => {
       if (e.button !== 0) return;
       toCanvas(e);
+      if (aimSlot >= 0 && amBoss()) return castBoss(aimSlot);
       const me = meNow();
       if (me && (me.state === 'out' || me.state === 'respawning')) cycleSpec(1);
     };
     const mm = (e: MouseEvent) => toCanvas(e);
+    const onMenu = (e: MouseEvent) => {
+      e.preventDefault();
+      aimSlot = -1;
+    };
     const mEnter = () => {
       mouse.inside = true;
     };
@@ -1099,6 +1122,7 @@ export default function PartyPage() {
     };
     const canvas = canvasRef.current;
     canvas?.addEventListener('mousedown', md);
+    canvas?.addEventListener('contextmenu', onMenu);
     canvas?.addEventListener('mouseenter', mEnter);
     canvas?.addEventListener('mouseleave', mLeave);
     window.addEventListener('mousemove', mm);
@@ -1243,8 +1267,10 @@ export default function PartyPage() {
     // ---------- 바닥 경고 / 광역기 ----------
     const drawGroundHazards = (ctx: Ctx, s: PartyState, t: number, eb: number, posOf: (p: PPlayer) => { x: number; y: number }) => {
       for (const h of s.hazards) {
-        const x = h.x ?? 0;
-        const y = h.y ?? 0;
+        const x = h.f ? rboss.x : h.x ?? 0;
+        const y = h.f ? rboss.y : h.y ?? 0;
+        const x2 = (h.x2 ?? x) + (h.f ? x - (h.x ?? 0) : 0);
+        const y2 = (h.y2 ?? y) + (h.f ? y - (h.y ?? 0) : 0);
         const r = h.r ?? 0;
         const prog = h.tot > 0 ? clampN(1 - h.rem / h.tot, 0, 1) : 1;
         switch (h.k) {
@@ -1304,7 +1330,7 @@ export default function PartyPage() {
           case 'line': {
             if (h.rem <= 0) break;
             const w = h.w ?? 20;
-            bandPath(ctx, x, y, h.x2 ?? x, h.y2 ?? y, w);
+            bandPath(ctx, x, y, x2, y2, w);
             ctx.fillStyle = `rgba(232,71,95,${0.08 + prog * 0.18})`;
             ctx.fill();
             ctx.lineWidth = 2;
@@ -1359,7 +1385,7 @@ export default function PartyPage() {
             const w = h.w ?? 20;
             for (let k = 0; k < n; k++) {
               const ang = (h.a ?? 0) + (k / n) * Math.PI * 2;
-              bandPath(ctx, x, y, x + Math.cos(ang) * 1600, y + Math.sin(ang) * 1600, w);
+              bandPath(ctx, x, y, x + Math.cos(ang) * 2200, y + Math.sin(ang) * 2200, w);
               ctx.fillStyle = `rgba(155,107,255,${0.08 + prog * 0.16})`;
               ctx.fill();
               ctx.lineWidth = 2;
@@ -1448,11 +1474,13 @@ export default function PartyPage() {
     // ---------- 위에 덮는 광역기 (실제로 아픈 것들) ----------
     const drawActiveHazards = (ctx: Ctx, s: PartyState, t: number, eb: number) => {
       for (const h of s.hazards) {
-        const x = h.x ?? 0;
-        const y = h.y ?? 0;
+        const x = h.f ? rboss.x : h.x ?? 0;
+        const y = h.f ? rboss.y : h.y ?? 0;
+        const x2 = (h.x2 ?? x) + (h.f ? x - (h.x ?? 0) : 0);
+        const y2 = (h.y2 ?? y) + (h.f ? y - (h.y ?? 0) : 0);
         switch (h.k) {
           case 'line':
-            if (h.rem <= 0 && (h.end ?? 0) > 0) beam(ctx, x, y, h.x2 ?? x, h.y2 ?? y, h.w ?? 20, '#ff5a6e', t);
+            if (h.rem <= 0 && (h.end ?? 0) > 0) beam(ctx, x, y, x2, y2, h.w ?? 20, '#ff5a6e', t);
             break;
           case 'sweep':
             if (h.rem <= 0) {
@@ -1460,7 +1488,7 @@ export default function PartyPage() {
               const base = (h.a ?? 0) + (h.rot ?? 0) * eb;
               for (let k = 0; k < n; k++) {
                 const ang = base + (k / n) * Math.PI * 2;
-                beam(ctx, x, y, x + Math.cos(ang) * 1600, y + Math.sin(ang) * 1600, h.w ?? 20, '#b388ff', t);
+                beam(ctx, x, y, x + Math.cos(ang) * 2200, y + Math.sin(ang) * 2200, h.w ?? 20, '#b388ff', t);
               }
             }
             break;
@@ -1523,7 +1551,7 @@ export default function PartyPage() {
       [[572, 440], [620, 402], [662, 410], [688, 392], [742, 455], [728, 510], [680, 528], [630, 505], [582, 512]],
     ];
     const landPath = (ctx: Ctx, i: number) => {
-      const p = LAND[i].map(([x, y]) => [x * 1.5, y * 1.5]);
+      const p = LAND[i].map(([x, y]) => [(x * MW) / 800, (y * MH) / 600]);
       ctx.beginPath();
       for (let k = 0; k <= p.length; k++) {
         const a = p[k % p.length];
@@ -1540,8 +1568,8 @@ export default function PartyPage() {
     // a 가 계속 바뀌므로 기울기는 0.1 단위로. 거의 세로일 때는 아주 큰 값이라 ±로 표시
     const big = (...a: Parameters<typeof txt>) => {
       // 카메라가 물러난 만큼 글씨를 키움
-      a[4] *= 1.5;
-      if (a[9]) a[9] *= 1.5;
+      a[4] *= MW / W;
+      if (a[9]) a[9] *= MW / W;
       txt(...a);
     };
     const eq = (ang: number) => {
@@ -1551,6 +1579,8 @@ export default function PartyPage() {
     const drawGraph = (ctx: Ctx, s: PartyState, t: number) => {
       const h = s.hazards.find((q) => q.k === 'graph');
       if (!h) return;
+      const gx = h.f ? rboss.x : h.x ?? MW / 2; // 원점
+      const gy = h.f ? rboss.y : h.y ?? MH / 2;
       const live = h.rem <= 0;
       const prog = clampN(1 - h.rem / h.tot, 0, 1);
       ctx.fillStyle = 'rgba(76,155,255,0.07)';
@@ -1570,21 +1600,21 @@ export default function PartyPage() {
       ctx.lineWidth = 3;
       ctx.strokeStyle = INK;
       ctx.beginPath();
-      ctx.moveTo(0, MH / 2);
-      ctx.lineTo(MW, MH / 2);
-      ctx.moveTo(MW / 2, 0);
-      ctx.lineTo(MW / 2, MH);
+      ctx.moveTo(0, gy);
+      ctx.lineTo(MW, gy);
+      ctx.moveTo(gx, 0);
+      ctx.lineTo(gx, MH);
       ctx.stroke();
-      big(ctx, 'x', MW - 16, MH / 2 - 12, 22, INK, 'center', '#fff', 'title', 5);
-      big(ctx, 'y', MW / 2 + 26, 190, 22, INK, 'center', '#fff', 'title', 5);
-      big(ctx, 'O', MW / 2 - 16, MH / 2 + 24, 18, INK, 'center', '#fff', 'title', 4);
+      big(ctx, 'x', MW - 16, gy - 12, 22, INK, 'center', '#fff', 'title', 5);
+      big(ctx, 'y', gx + 26, 190, 22, INK, 'center', '#fff', 'title', 5);
+      big(ctx, 'O', gx - 16, gy + 24, 18, INK, 'center', '#fff', 'title', 4);
       // 스냅샷 사이에도 부드럽게 돌도록 각도를 이어서 계산
       const ang = (h.a ?? 0) + (live ? (h.rot ?? 0) * Math.min(0.15, (performance.now() - stateAt) / 1000) : 0);
       const lines = h.n === 2 ? [ang, ang + Math.PI / 2] : [ang];
       const along = (ang: number, w: number) => {
-        const dx = Math.cos(ang) * 800;
-        const dy = -Math.sin(ang) * 800;
-        bandPath(ctx, MW / 2 - dx, MH / 2 - dy, MW / 2 + dx, MH / 2 + dy, w);
+        const dx = Math.cos(ang) * 2200;
+        const dy = -Math.sin(ang) * 2200;
+        bandPath(ctx, gx - dx, gy - dy, gx + dx, gy + dy, w);
       };
       for (const g of lines) {
         along(g, h.w ?? 20);
@@ -1616,10 +1646,10 @@ export default function PartyPage() {
         ctx.lineCap = 'round';
         ctx.strokeStyle = '#4c9bff';
         ctx.beginPath();
-        ctx.arc(MW / 2, MH / 2, 285, st, en, dir < 0);
+        ctx.arc(gx, gy, 285, st, en, dir < 0);
         ctx.stroke();
-        const ex = MW / 2 + Math.cos(en) * 285;
-        const ey = MH / 2 + Math.sin(en) * 285;
+        const ex = gx + Math.cos(en) * 285;
+        const ey = gy + Math.sin(en) * 285;
         const tx = en + (dir * Math.PI) / 2;
         ctx.beginPath();
         ctx.moveTo(ex - Math.cos(tx - 0.6) * 16, ey - Math.sin(tx - 0.6) * 16);
@@ -1740,8 +1770,8 @@ export default function PartyPage() {
           dashed(ctx, true, 0, 10);
           ctx.strokeRect(x, y, cw, ch);
           dashed(ctx, false);
-          big(ctx, 'ABCD'[i], mx, 435, 74, lc, 'center', '#fff', 'title', 9);
-          big(ctx, q.lb?.[i] || '', mx, 510, 28, lc, 'center', '#fff', 'title', 5);
+          big(ctx, 'ABCD'[i], mx, MH * 0.48, 74, lc, 'center', '#fff', 'title', 9);
+          big(ctx, q.lb?.[i] || '', mx, MH * 0.57, 28, lc, 'center', '#fff', 'title', 5);
         } else if (q.st === 'science' && !ok) {
           // 터질 칸은 부글부글
           for (let k = 0; k < 5; k++) {
@@ -1791,10 +1821,10 @@ export default function PartyPage() {
         ctx.lineTo(MW, MH / 2);
         ctx.moveTo(MW / 2, 0);
         ctx.lineTo(MW / 2, MH);
-        for (let i = 1; i < 16; i++) {
+        for (let i = 1; i * 75 < MW; i++) {
           ctx.moveTo(i * 75, MH / 2 - 6);
           ctx.lineTo(i * 75, MH / 2 + 6);
-          if (i < 12) {
+          if (i * 75 < MH) {
             ctx.moveTo(MW / 2 - 6, i * 75);
             ctx.lineTo(MW / 2 + 6, i * 75);
           }
@@ -3113,6 +3143,34 @@ export default function PartyPage() {
 
           drawActiveHazards(ctx, s, t, eb);
 
+          // 보스: 찍을 곳 미리보기
+          if (!iAmBoss) aimSlot = -1;
+          const aimK = aimSlot >= 0 ? skillsRef.current.find((k) => k.id === s.pvp?.picks[aimSlot]) : undefined;
+          if (aimK) {
+            const ax = clampN((mouse.x - W / 2) / cam.z + cam.x, 0, MW);
+            const ay = clampN((mouse.y - H / 2) / cam.z + cam.y, 0, MH);
+            const pr = aimK.aim === 'move' ? Math.max(BOSS_HIT_R, aimK.r) : aimK.r || 60;
+            if (aimK.aim !== 'spot') {
+              const an = Math.atan2(ay - rboss.y, ax - rboss.x);
+              const far = aimK.aim === 'dir' ? 2200 : Math.hypot(ax - rboss.x, ay - rboss.y);
+              bandPath(ctx, rboss.x, rboss.y, rboss.x + Math.cos(an) * far, rboss.y + Math.sin(an) * far, aimK.aim === 'dir' ? 38 : 60);
+              ctx.fillStyle = 'rgba(232,71,95,0.16)';
+              ctx.fill();
+            }
+            if (aimK.aim !== 'dir') {
+              circlePath(ctx, ax, ay, pr);
+              ctx.fillStyle = 'rgba(232,71,95,0.16)';
+              ctx.fill();
+              ctx.lineWidth = 4;
+              ctx.strokeStyle = RED;
+              dashed(ctx, true, t);
+              ctx.stroke();
+              dashed(ctx, false);
+            }
+            txt(ctx, aimK.name, ax, ay - (aimK.aim === 'dir' ? 54 : pr + 34), 22, RED, 'center', '#fff', 'title', 6);
+            txt(ctx, '클릭해서 쓰기 · 우클릭 취소', ax, ay - (aimK.aim === 'dir' ? 32 : pr + 12), 16, INK, 'center', '#fff', 'title', 5);
+          }
+
           // 벼락치기 궁극기 빔 (지속형)
           for (const p of s.players) {
             if (p.state === 'alive' && p.whirl > 0) {
@@ -3136,7 +3194,7 @@ export default function PartyPage() {
             if (p.state !== 'alive' || p.beam <= 0) continue;
             const pos = posOf(p);
             const ang = aimOf(p);
-            beam(ctx, pos.x, pos.y, pos.x + Math.cos(ang) * 1600, pos.y + Math.sin(ang) * 1600, 26, '#ff9f1c', t);
+            beam(ctx, pos.x, pos.y, pos.x + Math.cos(ang) * 2200, pos.y + Math.sin(ang) * 2200, 26, '#ff9f1c', t);
             if (Math.random() < 0.6) burst(pos.x + Math.cos(ang) * 16, pos.y + Math.sin(ang) * 16, 1, ['#ffd84d', '#ffffff'], 200, 4, 0.25);
           }
           // 플레이어 레이저 스킬
@@ -3451,6 +3509,13 @@ export default function PartyPage() {
                     txt(ctx, '★'.repeat(star), x + w / 2, H - 91, 13, lock ? '#b9ad9a' : STAR_COLOR[star], 'center', '#fff', 'title', 3);
                   }
                   drawSlot(ctx, x, H - 80, S, String(i + 1), k.icon, k.name, lock ? 1 : left, lock ? 0 : k.cd * 1000, STAR_COLOR[star]);
+                  if (aimSlot === i) {
+                    ctx.beginPath();
+                    ctx.roundRect(x - 5, H - 85, S + 10, S + 10, 14);
+                    ctx.lineWidth = 4;
+                    ctx.strokeStyle = RED;
+                    ctx.stroke();
+                  }
                   if (lock) txt(ctx, `${star}페이즈`, x + S / 2, H - 80 + S / 2 + 5, 13, '#fff', 'center', INK, 'title', 4);
                 }
                 x += S + gap;
@@ -3506,7 +3571,7 @@ export default function PartyPage() {
               } else if (myS.state === 'down') {
                 card(ctx, W / 2 - 200, H - 100, 400, 60, '#fff0f2', 14);
                 txt(ctx, '쓰러졌다!', W / 2, H - 73, 22, RED);
-                txt(ctx, '동료가 옆에 2초 서 있으면 목숨 1개를 쓰고 일어나', W / 2, H - 52, 14, INK);
+                txt(ctx, '동료가 옆에 1.5초 서 있으면 목숨 1개를 쓰고 일어나', W / 2, H - 52, 14, INK);
               }
             }
             if (spectating) {
@@ -3561,6 +3626,7 @@ export default function PartyPage() {
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('mousemove', mm);
       canvas?.removeEventListener('mousedown', md);
+      canvas?.removeEventListener('contextmenu', onMenu);
       canvas?.removeEventListener('mouseenter', mEnter);
       canvas?.removeEventListener('mouseleave', mLeave);
       socket.disconnect();
@@ -3737,7 +3803,7 @@ export default function PartyPage() {
                 <div className="controls">
                   {isBoss ? (
                     <>
-                      <span className="key sm">WASD</span> 이동 <span className="key sm">마우스</span> 노릴 곳 <span className="key sm">1</span>~<span className="key sm">6</span> 스킬
+                      <span className="key sm">WASD</span> 이동 <span className="key sm">마우스</span> 노릴 곳 <span className="key sm">1</span>~<span className="key sm">6</span> 스킬 (찍는 스킬은 번호 → 클릭)
                     </>
                   ) : (
                     <>
@@ -3805,7 +3871,7 @@ export default function PartyPage() {
                       <h4>봉인 해제</h4>발판을 전부 동시에 밟기
                     </div>
                     <div className="mech" style={cssVar('#3dbf6e')}>
-                      <h4>부활</h4>쓰러진 동료 옆에 2초
+                      <h4>부활</h4>쓰러진 동료 옆에 1.5초
                     </div>
                   </div>
                 )}

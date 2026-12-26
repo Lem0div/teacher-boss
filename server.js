@@ -3,7 +3,6 @@ const { createServer } = require('http');
 const next = require('next');
 const { Server } = require('socket.io');
 const G = require('./game');
-const M = require('./shared/movement');
 const LB = require('./leaderboard');
 
 const dev = process.env.NODE_ENV !== 'production';
@@ -20,6 +19,7 @@ app.prepare().then(() => {
   const io = new Server(httpServer);
 
   const lobby = new Map();
+  const HOME_CD = { q: 1500, e: 2500, r: 6000 }; // lib/homeFx.ts 와 같은 값
   const parties = new Map();
   const pvp = G.createPvp(Date.now()); // 홈 교실에서 걸어 들어가는 PVP서버
   parties.set(pvp.id, pvp);
@@ -77,11 +77,7 @@ app.prepare().then(() => {
         color: j.color,
         x: 100 + Math.random() * 500, // 오른쪽 벽의 PVP 문에서 떨어진 곳
         y: 180 + Math.random() * 340,
-        moveT: 0,
-        dashLeft: 0,
-        dashDx: 0,
-        dashDy: 0,
-        input: G.sanitizeInput(null),
+        cds: {},
       });
       socket.join('lobby');
       socket.emit('parties', partiesList());
@@ -96,9 +92,20 @@ app.prepare().then(() => {
       p.color = j.color;
     });
 
-    socket.on('lobbyInput', (input) => {
+    // 홈 교실(800x600)은 구경하는 곳이라 각자 화면의 위치를 그대로 쓴다
+    socket.on('lobbyAt', (x, y) => {
       const p = lobby.get(socket.id);
-      if (p) p.input = G.sanitizeInput(input);
+      if (!p || !Number.isFinite(x) || !Number.isFinite(y)) return;
+      p.x = Math.max(10, Math.min(790, x));
+      p.y = Math.max(175, Math.min(590, y));
+    });
+    // 홈에서 쓰는 스킬: 피해 없이 이펙트만 같이 보여준다
+    socket.on('lobbySkill', (key, ang) => {
+      const p = lobby.get(socket.id);
+      const now = Date.now();
+      if (!p || !Object.hasOwn(HOME_CD, key) || !Number.isFinite(ang) || now < (p.cds[key] || 0)) return;
+      p.cds[key] = now + HOME_CD[key] * 0.8; // 전송이 들쭉날쭉해도 막히지 않게 조금 여유
+      socket.to('lobby').emit('lobbyFx', p.id, key, ang, p.x, p.y, p.job);
     });
 
     // ---------- 파티 ----------
@@ -143,7 +150,7 @@ app.prepare().then(() => {
     socket.on('pvpBoss', (on) => pvpOf() && G.PVP.claim(pvp, socket.id, !!on));
     socket.on('pvpSet', (o) => pvpOf() && G.PVP.choose(pvp, socket.id, o || {}));
     socket.on('bossAim', (x, y) => pvpOf() && G.PVP.aim(pvp, socket.id, x, y));
-    socket.on('bossSkill', (i) => pvpOf() && G.PVP.press(pvp, socket.id, i));
+    socket.on('bossSkill', (i, x, y) => pvpOf() && G.PVP.press(pvp, socket.id, i, x, y));
 
     // Spelling Bee: 키보드로 친 글자 하나
     socket.on('type', (ch) => G.typeKey(partyOf(socket), socket.id, ch));
@@ -181,12 +188,6 @@ app.prepare().then(() => {
     tickCount++;
     const now = Date.now();
 
-    for (const p of lobby.values()) {
-      M.step(p, p.input, DT, 0.8);
-      // 로비 교실은 800x600
-      p.x = Math.min(p.x, 790);
-      p.y = Math.min(p.y, 590);
-    }
     io.to('lobby').emit(
       'lobbyState',
       [...lobby.values()].map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, color: p.color, job: p.job }))

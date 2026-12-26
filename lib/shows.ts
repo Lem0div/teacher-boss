@@ -30,9 +30,9 @@ const MW = Movement.W;
 const MH = Movement.H;
 const RED = '#e8475f';
 const GREEN = '#3dbf6e';
-const CELL = 120;
+const CELL = 160;
 const COLS = 10;
-const LAND_Y = 180;
+const LAND_Y = 240;
 
 const circle = (ctx: Ctx, x: number, y: number, r: number) => {
   ctx.beginPath();
@@ -75,7 +75,7 @@ export function drawShow(ctx: Ctx, s: Show, t: number, ahead: number) {
       ctx.save();
       ctx.translate(x, y + (hit ? 0 : Math.sin(t * 3 + x) * 3));
       ctx.rotate(Math.sin(x) * 0.12);
-      ctx.scale(1.45, 1.45);
+      ctx.scale(1.9, 1.9);
       ctx.globalAlpha = hit ? 0.25 : 1;
       ctx.beginPath();
       ctx.roundRect(-21, -18, 46, 46, 6);
@@ -115,15 +115,15 @@ export function drawShow(ctx: Ctx, s: Show, t: number, ahead: number) {
       const [x, y] = s.pawn;
       ctx.fillStyle = 'rgba(43,34,51,0.2)';
       ctx.beginPath();
-      ctx.ellipse(x, y + 32, 34, 10, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, y + 42, 45, 13, 0, 0, Math.PI * 2);
       ctx.fill();
-      drawDrop(ctx, 'globe', x, y, 32, t * 4);
-      txt(ctx, '지우개!', x, y - 42, 20, RED, 'center', '#fff', 'title', 4);
+      drawDrop(ctx, 'globe', x, y, 43, t * 4);
+      txt(ctx, '지우개!', x, y - 56, 30, RED, 'center', '#fff', 'title', 4);
     }
   }
 
   if (s.k === 'gravity') {
-    const f = (s.floor ?? 705) + 10;
+    const f = (s.floor ?? 940) + 10;
     ctx.fillStyle = '#e4f6ea';
     ctx.fillRect(0, 0, MW, f);
     // 실험실 타일 벽
@@ -142,8 +142,8 @@ export function drawShow(ctx: Ctx, s: Show, t: number, ahead: number) {
     // 아래로 끌리는 화살표
     ctx.globalAlpha = 0.35;
     for (let i = 0; i < 6; i++) {
-      const y = 300 + ((t * 150 + i * 71) % 330);
-      txt(ctx, '↓', 100 + i * 200, y, 50, '#3dbf6e', 'center');
+      const y = 400 + ((t * 150 + i * 71) % 440);
+      txt(ctx, '↓', 133 + i * 267, y, 66, '#3dbf6e', 'center');
     }
     ctx.globalAlpha = 1;
     // 바닥

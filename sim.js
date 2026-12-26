@@ -228,7 +228,7 @@ function goalOf(party, p, bot) {
   // 다쳤으면 회복 물약 먹으러 가기
   if (p.hp <= p.maxHp - 3) {
     const q = party.potions.slice().sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
-    if (q && Math.hypot(q.x - p.x, q.y - p.y) < 300 + 500 * bot.lv.coop) return { x: q.x, y: q.y, w: 1.5, tight: 12 };
+    if (q && Math.hypot(q.x - p.x, q.y - p.y) < 400 + 650 * bot.lv.coop) return { x: q.x, y: q.y, w: 1.5, tight: 12 };
   }
   return null;
 }
@@ -251,8 +251,9 @@ function prefer(party, p, d, goal) {
   if (b) {
     const db = Math.hypot(q.x - b.x, q.y - b.y);
     s += db < 260 ? (260 - db) * 1.2 : 0; // 보스와 거리 두기
+    s += db > 480 ? (db - 480) * 0.5 : 0; // 넓은 맵에서 너무 멀면 다가감
     const num = party.minions.find((m) => m.kind === 3);
-    if (num && p.job.basic.range) return s + Math.abs(q.y - 620) + Math.abs(q.x - 600) * 0.3;
+    if (num && p.job.basic.range) return s + Math.abs(q.y - 800) + Math.abs(q.x - C.W / 2) * 0.3;
     const far = p.job.basic.range ? db - p.job.basic.range - C.BOSS_R + 20 : 0; // 중거리 직업은 사거리 안으로
     if (far > 0) s += far * 1.5;
     s += Math.abs(q.x - b.x) * 0.04;

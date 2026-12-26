@@ -3,7 +3,10 @@
 // 보스 쪽 시간은 party.bt(초)로 따로 센다. 시간 정지 중에는 bt가 멈춰서 보스·탄·광역기가 전부 멈춘다.
 const M = require('./shared/movement');
 const SHOW = require('./shows');
-const JOBS = require('./jobs');
+// 넓은 맵에 맞게 플레이어 총알의 속도와 사거리를 여기서 한 번에 키운다 (jobs.js 숫자 x SHOT_FAST)
+const SHOT_FAST = 1.3;
+const faster = (k) => ({ ...k, ...(k.speed ? { speed: Math.round(k.speed * SHOT_FAST) } : {}), ...(k.range ? { range: Math.round(k.range * SHOT_FAST) } : {}) });
+const JOBS = require('./jobs').map((j) => ({ ...j, basic: faster(j.basic), q: faster(j.q), e: faster(j.e) }));
 const RAW_TEACHERS = require('./teachers');
 // teachers.js 의 숫자는 예전 맵(800x600) 기준이라, 넓은 맵에 맞게 여기서 한 번에 키운다
 const BIG = {
@@ -41,7 +44,7 @@ const C = {
   ULT_GAIN: 0.22, // 보스에게 준 데미지 x 0.22 만큼 충전
   ULT_INV_MS: 600, // 궁극기 쓰는 순간 잠깐 무적
   WAVE_SPEED: 750, // 시간정지 파동
-  WAVE_MAX: 1600,
+  WAVE_MAX: 2000,
   HOMING_SPEED: 520, // 요약 정리 유도탄
 
   // 보스
@@ -49,10 +52,10 @@ const C = {
   BULLET_BIG: 1.6, // 보스 탄 크기 배율
   BULLET_FAST: 1.2, // 맵이 넓어진 만큼 탄 속도도
   BOSS_HP_UNIT: 12,
-  BOSS_HP_PER_EXTRA: 0.65, // 인원 1명 늘 때마다 체력 +65%
+  BOSS_HP_PER_EXTRA: 0.55, // 인원 1명 늘 때마다 체력 +55%
   BOSS_RATE_PER_EXTRA: 0.08, // 인원 1명 늘 때마다 행동 빈도 +8%
   BOSS_RATE_MAX: 1.75,
-  BOSS_SPEED: 230, // 기본 이동 속도 (선생님 speed 가 곱해짐)
+  BOSS_SPEED: 265, // 기본 이동 속도 (선생님 speed 가 곱해짐)
   CONTACT_DMG: 1, // 보스 몸에 닿으면
   TRANS_S: 2.2, // 페이즈 전환 연출 (무적)
   STUN_S: 3.5, // 봉인을 풀면 보스 그로기
@@ -64,8 +67,8 @@ const C = {
   WALL_RISE: 0.6, // 벽이 다 올라오는 시간
 
   // 협동 (2명 이상)
-  REVIVE_MS: 2000, // 옆에 서 있으면 이 시간 만에 부활
-  REVIVE_R: 75,
+  REVIVE_MS: 1500, // 옆에 서 있으면 이 시간 만에 부활
+  REVIVE_R: 100,
   REVIVE_HP: 0.4,
   PAD_R: 52, // 봉인 발판
   GATHER_R: 80, // 다 같이 모이는 원
@@ -149,7 +152,7 @@ const clientConfig = () => ({
 });
 
 const bossMaxHp = (teacher, n, diff) =>
-  Math.round(teacher.hp * C.BOSS_HP_UNIT * diff.hp * (1 + C.BOSS_HP_PER_EXTRA * (Math.max(1, n) - 1)));
+  Math.round(teacher.hp * C.BOSS_HP_UNIT * diff.hp * (1 + (diff.extra ?? C.BOSS_HP_PER_EXTRA) * (Math.max(1, n) - 1)));
 const fireRate = (n) => Math.min(C.BOSS_RATE_MAX, 1 + C.BOSS_RATE_PER_EXTRA * (Math.max(1, n) - 1));
 const thresholds = (party) => (party.diff.phases >= 3 ? [2 / 3, 1 / 3] : [0.5]);
 
@@ -568,7 +571,7 @@ function useSkill(party, p, spec, angle, now) {
       const dx = Math.cos(angle);
       const dy = Math.sin(angle);
       const b = party.boss;
-      ev('lz', Number(angle.toFixed(3)), 1600);
+      ev('lz', Number(angle.toFixed(3)), 2200);
       for (const m of party.minions) {
         const mx = m.x - p.x;
         const my = m.y - p.y;
@@ -768,7 +771,7 @@ function createSeal(party) {
   const pads = [];
   if (b.phase % 2 === 1) {
     // 한곳에 모이기: 한 원 안에 최대 3명이 같이 있어야 무적이 풀림
-    pads.push({ x: Math.round(rand(200, C.W - 200)), y: Math.round(rand(480, 690)), on: false });
+    pads.push({ x: Math.round(rand(200, C.W - 200)), y: Math.round(rand(640, 920)), on: false });
     party.seal = { pads, prog: 0, until: party.bt + C.SEAL_LIMIT, gather: true, cnt: 0 };
     b.shield = true;
     party.events.push(['seal', n, 'gather']);
@@ -778,7 +781,7 @@ function createSeal(party) {
   for (let i = 0; i < n; i++) {
     pads.push({
       x: Math.round((C.W * (i + 1)) / (n + 1) + rand(-30, 30)),
-      y: Math.round((n > 1 && i % 2 ? 480 : 690) + rand(-30, 30)),
+      y: Math.round((n > 1 && i % 2 ? 640 : 920) + rand(-30, 30)),
       on: false,
     });
   }
@@ -934,7 +937,7 @@ function streamFire(party, s) {
       s.ang += s.rotSpeed * s.interval;
       break;
     case 'wall': {
-      const slots = 20;
+      const slots = 27;
       const gs = Math.floor(Math.random() * (slots - s.gap));
       for (let i = 0; i < slots; i++) {
         if (i >= gs && i < gs + s.gap) continue;
@@ -954,28 +957,32 @@ const SIG = new Set(['tiles', 'wave', 'graph']);
 function castGraph(party, a) {
   const W = party.diff.warn;
   const t1 = party.bt + a.warn * W;
-  const rot = a.rot * party.diff.bullet * (Math.random() < 0.5 ? 1 : -1);
+  const rot = a.rot * 0.8 * party.diff.bullet * (Math.random() < 0.5 ? 1 : -1);
   // 시작할 때 아무도 선 위에 있지 않은 기울기로
   const alive = alivePlayers(party);
+  // 원점: 보통은 맵 가운데, PVP에서는 보스 (보스를 따라다닌다)
+  const fol = !!party.bossP;
+  const ox = fol ? party.boss.x : C.W / 2;
+  const oy = fol ? party.boss.y : C.H / 2;
   let a0 = 0.5;
   let best = -1;
   for (let i = 0; i < 16; i++) {
     const ang = rand(0, Math.PI);
-    const near = Math.min(999, ...alive.map((p) => graphDist({ a0: ang, rot: 0, t1: 0, two: a.two }, 0, p.x, p.y)));
+    const near = Math.min(999, ...alive.map((p) => graphDist({ a0: ang, rot: 0, t1: 0, two: a.two, x: ox, y: oy }, 0, p.x, p.y)));
     if (near > best) {
       best = near;
       a0 = ang;
     }
   }
-  addHz(party, { k: 'graph', a0, rot, two: !!a.two, w: a.width, t1, tot: a.warn * W, t2: t1 + (a.turns * Math.PI) / Math.abs(rot), dmg: a.dmg || 2 });
+  addHz(party, { k: 'graph', x: ox, y: oy, fol, a0, rot, two: !!a.two, w: a.width, t1, tot: a.warn * W, t2: t1 + (a.turns * Math.PI) / Math.abs(rot), dmg: a.dmg || 2 });
 }
 // at 시각의 직선 각도 (수학 좌표 기준)
 const graphAng = (h, at) => h.a0 + h.rot * Math.max(0, at - h.t1);
 // 직선까지의 거리 (원점은 화면 가운데, y 는 위쪽이 +). two 면 수직인 직선 하나 더
 function graphDist(h, at, x, y) {
   const ang = graphAng(h, at);
-  const X = x - C.W / 2;
-  const Y = C.H / 2 - y;
+  const X = x - h.x;
+  const Y = h.y - y;
   const d = Math.abs(X * Math.sin(ang) - Y * Math.cos(ang));
   return h.two ? Math.min(d, Math.abs(X * Math.cos(ang) + Y * Math.sin(ang))) : d;
 }
@@ -983,11 +990,12 @@ function graphDist(h, at, x, y) {
 // 제한 시간 안에 부숴야 하는 것. 못 부수면 전원 피해, 부수면 선생님이 잠깐 기절
 function castBomb(party, a) {
   const alive = alivePlayers(party);
-  let pos = { x: C.W / 2, y: 450 };
+  let pos = { x: C.W / 2, y: C.H / 2 };
   for (let i = 0; i < 40; i++) {
     pos = { x: rand(120, C.W - 120), y: rand(260, C.H - 230) };
     if (alive.every((p) => Math.hypot(p.x - pos.x, p.y - pos.y) > 190) && Math.hypot(party.boss.x - pos.x, party.boss.y - pos.y) > 210) break;
   }
+  if (party.bossP) pos = { x: clamp(party.bossP.aim.x, 70, C.W - 70), y: clamp(party.bossP.aim.y, 110, C.H - 70) };
   const n = Math.max(1, inGame(party).length);
   const hp = Math.round(a.hp * party.diff.hp * (1 + 0.75 * (n - 1)));
   const life = a.life;
@@ -1041,8 +1049,8 @@ const COMPASS = ['북서', '북', '북동', '서', '', '동', '남서', '남', '
 function castTiles(party, a) {
   const b = party.boss;
   const W = party.diff.warn;
-  const warn = a.warn * W;
-  const next = (a.next || a.warn) * W;
+  const warn = a.warn * W * 1.15; // 맵이 넓어서 뛰어갈 시간을 조금 더
+  const next = (a.next || a.warn) * W * 1.15;
   const alive = alivePlayers(party);
   // 다음 칸까지 갈 수 있는 거리만 고른다
   let from = alive.map((p) => ({ x: p.x, y: p.y }));
@@ -1165,10 +1173,10 @@ function spawnWalls(party, n, avoid) {
   const put = [];
   for (let i = 0; i < 400 && put.length < n; i++) {
     const x = rand(120, C.W - 120);
-    const y = rand(310, C.H - 200);
+    const y = rand(410, C.H - 260);
     const near = i > 250 ? 0.7 : 1; // 자리가 없으면 조금 좁게
-    if (put.some((q) => Math.hypot(q.x - x, q.y - y) < 260 * near)) continue;
-    if (avoid.some((q) => Math.hypot(q.x - x, q.y - y) < 200 * near)) continue;
+    if (put.some((q) => Math.hypot(q.x - x, q.y - y) < 330 * near)) continue;
+    if (avoid.some((q) => Math.hypot(q.x - x, q.y - y) < 230 * near)) continue;
     put.push({ id: ++party.hid, x: Math.round(x), y: Math.round(y), w: C.WALL_W, h: C.WALL_H, on: party.bt + C.WALL_RISE });
   }
   party.walls = put;
@@ -1243,14 +1251,21 @@ function hideMove(party, act) {
   const b = party.boss;
   const spots = [
     { x: C.W / 2, y: 140 },
-    { x: 110, y: 480 },
-    { x: C.W - 110, y: 480 },
-    { x: 270, y: 140 },
-    { x: C.W - 270, y: 140 },
+    { x: 110, y: 640 },
+    { x: C.W - 110, y: 640 },
+    { x: 360, y: 140 },
+    { x: C.W - 360, y: 140 },
   ].filter((q) => Math.hypot(q.x - b.x, q.y - b.y) > 220 || act.first);
   const to = act.first ? { x: act.x0, y: 140 } : spots[Math.floor(Math.random() * spots.length)];
   act.first = false;
   Object.assign(act, { stage: 'move', sx: b.x, sy: b.y, lx: to.x, ly: to.y, t0: party.bt, t: party.bt + 0.6 });
+}
+
+// PVP: 찍은 곳 둘레의 자리
+function nearSpot(t, i, n) {
+  const ang = (i / Math.max(1, n)) * Math.PI * 2 + rand(-0.4, 0.4);
+  const d = rand(150, 210);
+  return { x: clamp(t.x + Math.cos(ang) * d, 40, C.W - 40), y: clamp(t.y + Math.sin(ang) * d, 40, C.H - 40) };
 }
 
 function doAction(party, a) {
@@ -1263,7 +1278,7 @@ function doAction(party, a) {
   switch (a.type) {
     case 'slam': {
       const pts = alive.map((p) => ({ x: p.x, y: p.y }));
-      for (let i = 0; i < (a.extra || 0); i++) pts.push({ x: rand(60, C.W - 60), y: rand(120, C.H - 50) });
+      for (let i = 0; i < (a.extra || 0); i++) pts.push(party.bossP ? nearSpot(alive[0], i, a.extra) : { x: rand(60, C.W - 60), y: rand(120, C.H - 50) });
       pts.forEach((pt, i) =>
         addHz(party, { k: 'circle', x: pt.x, y: pt.y, r: a.r, t1: bt + a.warn * W + i * 0.07, tot: a.warn * W, dmg: a.dmg || 2, obj: a.obj || '' })
       );
@@ -1275,19 +1290,22 @@ function doAction(party, a) {
         const t1 = bt + a.warn * W + i * (a.mode === 'grid' ? 0.1 : 0.16);
         let h;
         if (a.mode === 'grid') {
-          const t = alive.length ? alive[Math.floor(i / 2) % alive.length] : null;
+          let t = alive.length ? alive[Math.floor(i / 2) % alive.length] : null;
+          // PVP: 찍은 곳을 가운데로 촘촘한 격자
+          const mid = party.bossP && t;
+          if (mid) t = { x: t.x + [0, 190, -190][Math.floor(i / 2) % 3], y: t.y + [0, 190, -190][Math.floor(i / 2) % 3] };
           if (i % 2 === 0) {
-            const y = t && i < alive.length * 2 ? t.y + rand(-12, 12) : rand(140, C.H - 40);
+            const y = t && (mid || i < alive.length * 2) ? t.y + rand(-12, 12) : rand(140, C.H - 40);
             h = { x: 0, y, x2: C.W, y2: y };
           } else {
-            const x = t && i < alive.length * 2 ? t.x + rand(-12, 12) : rand(40, C.W - 40);
+            const x = t && (mid || i < alive.length * 2) ? t.x + rand(-12, 12) : rand(40, C.W - 40);
             h = { x, y: 0, x2: x, y2: C.H };
           }
         } else {
           const t = alive.length ? alive[i % alive.length] : null;
           const ang = aimAt(b, t) + (i >= alive.length ? rand(-0.6, 0.6) : 0);
           const e = rayEnd(b.x, b.y, ang, -40);
-          h = { x: b.x, y: b.y, x2: e.x, y2: e.y };
+          h = { fol: true, ang, x: b.x, y: b.y, x2: e.x, y2: e.y };
         }
         addHz(party, { k: 'line', ...h, w: a.width, t1, tot: a.warn * W, t2: t1 + a.active, dmg: a.dmg || 2, hit: new Set() });
       }
@@ -1298,6 +1316,7 @@ function doAction(party, a) {
       for (let i = 0; i < a.count; i++)
         addHz(party, {
           k: 'ring',
+          fol: true,
           x: b.x,
           y: b.y,
           // 고리에 빈틈이 있어서 그쪽으로 빠져나가거나, 대시 무적으로 통과
@@ -1318,14 +1337,14 @@ function doAction(party, a) {
       const dir = Math.random() < 0.5 ? 1 : -1;
       const a0 = aimAt(b, pickAlive(party)) + Math.PI / arms / 2;
       const t1 = bt + a.warn * W;
-      addHz(party, { k: 'sweep', x: b.x, y: b.y, arms, a0, rot: a.rot * dir, len: 1600, w: a.width, t1, tot: a.warn * W, t2: t1 + a.dur, dmg: a.dmg || 2 });
+      addHz(party, { k: 'sweep', fol: true, x: b.x, y: b.y, arms, a0, rot: a.rot * dir, len: 2200, w: a.width, t1, tot: a.warn * W, t2: t1 + a.dur, dmg: a.dmg || 2 });
       b.hold = t1 + a.dur;
       break;
     }
     case 'pool': {
       // 한동안 남아있는 잉크 웅덩이 (밟고 있으면 계속 아픔)
       const pts = alive.map((p) => ({ x: p.x, y: p.y }));
-      while (pts.length < a.count) pts.push({ x: rand(80, C.W - 80), y: rand(160, C.H - 60) });
+      while (pts.length < a.count) pts.push(party.bossP ? nearSpot(alive[0], pts.length, a.count - 1) : { x: rand(80, C.W - 80), y: rand(160, C.H - 60) });
       pts.slice(0, Math.max(a.count, alive.length)).forEach((pt) => {
         const t1 = bt + a.warn * W;
         addHz(party, { k: 'pool', x: pt.x, y: pt.y, r: a.r, t1, tot: a.warn * W, t2: t1 + a.life, dmg: a.dmg || 1 });
@@ -1349,7 +1368,7 @@ function doAction(party, a) {
       let dir = Math.random() < 0.5 ? 1 : -1;
       const sp = a.speed * party.diff.bullet;
       const cross = (C.W + a.w * 2) / sp;
-      let y = clamp((pickAlive(party) || { y: 400 }).y, 190, C.H - 110);
+      let y = clamp((pickAlive(party) || { y: C.H / 2 }).y, 190, C.H - 110);
       for (let i = 0; i < a.count; i++) {
         // 섬은 이전 섬에서 너무 멀지 않게
         const lo = Math.max(180, y - a.shift);
@@ -1374,9 +1393,9 @@ function doAction(party, a) {
       chargeAim(party, b.act);
       break;
     case 'hide': {
-      const x0 = rand(370, C.W - 370);
+      const x0 = rand(490, C.W - 490);
       b.act = { type: 'hide', a, left: a.steps, x0, first: true };
-      spawnWalls(party, Math.max(3, a.steps + 1), [{ x: x0, y: 140 }, { x: 110, y: 480 }, { x: C.W - 110, y: 480 }]);
+      spawnWalls(party, Math.max(3, a.steps + 1), [{ x: x0, y: 140 }, { x: 110, y: 640 }, { x: C.W - 110, y: 640 }]);
       hideMove(party, b.act);
       break;
     }
@@ -1414,6 +1433,9 @@ function chargeLine(party, act) {
   const b = party.boss;
   const t = (act.target && act.target.state === 'alive' && act.target) || pickAlive(party) || { x: C.W / 2, y: C.H - 100 };
   let e = rayEnd(b.x, b.y, aimAt(b, t), C.BOSS_R + 6);
+  // PVP: 찍은 곳에서 멈춘다
+  const far = Math.hypot(t.x - b.x, t.y - b.y);
+  if (party.bossP && far > 60 && far < Math.hypot(e.x - b.x, e.y - b.y)) e = { x: t.x, y: t.y };
   const w = wallBetween(party.walls, b.x, b.y, e.x, e.y, C.BOSS_R * 0.75);
   act.wall = w ? w.q : null;
   if (w) e = w;
@@ -1521,7 +1543,8 @@ function actStep(party, dt) {
     if (act.stage === 'up') {
       b.air = clamp(1 - (act.t - bt) / 0.4, 0, 1);
       if (bt >= act.t) {
-        const t = pickAlive(party) || { x: C.W / 2, y: C.H / 2 };
+        const t = act.spot || pickAlive(party) || { x: C.W / 2, y: C.H / 2 };
+        act.spot = null;
         act.lx = clamp(t.x, C.BOSS_R, C.W - C.BOSS_R);
         act.ly = clamp(t.y, C.BOSS_R, C.H - C.BOSS_R);
         act.sx = b.x;
@@ -1563,16 +1586,16 @@ function actStep(party, dt) {
 function pickTarget(party) {
   const b = party.boss;
   const alive = alivePlayers(party);
-  const yMax = 400 + 100 * b.phase;
+  const yMax = 540 + 130 * b.phase;
   let best = null;
   let bestS = -Infinity;
   for (let i = 0; i < 12; i++) {
     const x = rand(80, C.W - 80);
     const y = rand(110, yMax);
-    let near = 600;
+    let near = 800;
     for (const p of alive) near = Math.min(near, Math.hypot(p.x - x, p.y - y));
-    const far = Math.min(390, Math.hypot(x - b.x, y - b.y));
-    const s = Math.min(near, 330) + far * 0.5;
+    const far = Math.min(520, Math.hypot(x - b.x, y - b.y));
+    const s = Math.min(near, 420) + far * 0.5;
     if (s > bestS) {
       bestS = s;
       best = { x, y };
@@ -1649,7 +1672,7 @@ function startMech(party) {
 
 // ---------- 부하 (쫓아오는 녀석 / 튕겨 다니는 녀석) ----------
 function spawnMinions(party, a) {
-  const b = party.boss;
+  const b = party.bossP ? party.bossP.aim : party.boss; // PVP: 찍은 곳에 소환
   const hpMul = 1 + C.MINION_HP_PER_EXTRA * (Math.max(1, party.players.size) - 1);
   for (let i = 0; i < a.count && party.minions.length < C.MINION_MAX; i++) {
     const ang = (i / a.count) * Math.PI * 2 + rand(-0.3, 0.3);
@@ -1806,10 +1829,23 @@ function updateHazards(party, now) {
   const each = (h, fn) => {
     for (const p of alive()) {
       const at = bt - p.lag;
-      if (at >= h.t1 && (h.t2 == null || at < h.t2)) fn(p, at);
+      if (at < h.t1 || (h.t2 != null && at >= h.t2)) continue;
+      // 보스를 따라다니는 공격은 그 사람 화면에서 보스가 있던 자리를 기준으로 (q: 그만큼 옮긴 위치)
+      const o = h.fol ? bossAgo(party, p.lag) : h;
+      fn(p, at, { x: p.x + h.x - o.x, y: p.y + h.y - o.y });
     }
   };
   for (const h of party.hazards) {
+    // 지속되는 공격은 보스가 움직이면 같이 움직인다
+    if (h.fol) {
+      h.x = party.boss.x;
+      h.y = party.boss.y;
+      if (h.k === 'line') {
+        const e = rayEnd(h.x, h.y, h.ang, -40);
+        h.x2 = e.x;
+        h.y2 = e.y;
+      }
+    }
     // 대상 따라다니기
     if (h.target && bt < h.t1) {
       const t = party.players.get(h.target);
@@ -1833,9 +1869,9 @@ function updateHazards(party, now) {
             h.fired = true;
             party.events.push(['lzr', Math.round(h.x), Math.round(h.y), Math.round(h.x2), Math.round(h.y2)]);
           }
-          each(h, (p) => {
+          each(h, (p, at, q) => {
             if (h.hit.has(p.id)) return;
-            if (segDist(p.x, p.y, h.x, h.y, h.x2, h.y2) < h.w / 2 + C.HIT_R && hurt(party, p, h.dmg, now, 'line')) h.hit.add(p.id);
+            if (segDist(q.x, q.y, h.x, h.y, h.x2, h.y2) < h.w / 2 + C.HIT_R && hurt(party, p, h.dmg, now, 'line')) h.hit.add(p.id);
           });
           if (bt >= h.t2 + extra) continue;
         }
@@ -1844,21 +1880,21 @@ function updateHazards(party, now) {
         break;
       case 'ring':
         if (bt >= h.t1) {
-          each(h, (p, at) => {
-            if (h.hit.has(p.id) || inGap(h, p.x, p.y)) return;
+          each(h, (p, at, q) => {
+            if (h.hit.has(p.id) || inGap(h, q.x, q.y)) return;
             const r = (at - h.t1) * h.speed;
-            if (Math.abs(Math.hypot(p.x - h.x, p.y - h.y) - r) < h.thick / 2 + C.HIT_R && hurt(party, p, h.dmg, now, 'ring')) h.hit.add(p.id);
+            if (Math.abs(Math.hypot(q.x - h.x, q.y - h.y) - r) < h.thick / 2 + C.HIT_R && hurt(party, p, h.dmg, now, 'ring')) h.hit.add(p.id);
           });
-          if ((bt - h.t1 - extra) * h.speed > 1600) continue;
+          if ((bt - h.t1 - extra) * h.speed > 2100) continue;
         }
         break;
       case 'sweep':
         if (bt >= h.t1) {
-          each(h, (p, at) => {
+          each(h, (p, at, q) => {
             const base = h.a0 + h.rot * (at - h.t1);
             for (let k = 0; k < h.arms; k++) {
               const ang = base + (k / h.arms) * Math.PI * 2;
-              if (segDist(p.x, p.y, h.x, h.y, h.x + Math.cos(ang) * h.len, h.y + Math.sin(ang) * h.len) < h.w / 2 + C.HIT_R) {
+              if (segDist(q.x, q.y, h.x, h.y, h.x + Math.cos(ang) * h.len, h.y + Math.sin(ang) * h.len) < h.w / 2 + C.HIT_R) {
                 hurt(party, p, h.dmg, now, 'sweep');
                 break;
               }
@@ -1898,8 +1934,8 @@ function updateHazards(party, now) {
         }
         break;
       case 'graph':
-        each(h, (p, at) => {
-          if (graphDist(h, at, p.x, p.y) < h.w / 2 + C.HIT_R) hurt(party, p, h.dmg, now, 'graph');
+        each(h, (p, at, q) => {
+          if (graphDist(h, at, q.x, q.y) < h.w / 2 + C.HIT_R) hurt(party, p, h.dmg, now, 'graph');
         });
         if (bt >= h.t2 + extra) continue;
         break;
@@ -2413,6 +2449,7 @@ function result(party, now) {
 
 function hazardView(h, bt) {
   const o = { i: h.id, k: h.k, rem: r2(h.t1 - bt), tot: r2(h.tot) };
+  if (h.fol) o.f = 1; // 화면에서 보스 그림에 붙여 그린다
   switch (h.k) {
     case 'circle':
     case 'land':
@@ -2451,6 +2488,8 @@ function hazardView(h, bt) {
       o.y = Math.round(h.y);
       break;
     case 'graph': {
+      o.x = Math.round(h.x);
+      o.y = Math.round(h.y);
       o.a = Math.round(graphAng(h, bt) * 1000) / 1000;
       o.rot = r2(h.rot);
       o.n = h.two ? 2 : 1;
