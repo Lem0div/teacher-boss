@@ -133,6 +133,7 @@ function* steps(prog, env, max = STEPS) {
     for (const s of list) {
       const v = evaluate(s.e, env);
       if (s.do === 'repeat') {
+        if (v < 2 && left-- > 0) yield ['repeat', v]; // 거의 안 도는 반복은 화면에 이유를 알려준다
         for (let k = 0; k < Math.min(max, Math.floor(v)) && left > 0 && spins-- > 0; k++) yield* run(s.body);
         continue;
       }

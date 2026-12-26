@@ -14,6 +14,7 @@ module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerab
     p.lastLine = []; // 마지막에 실행한 줄 (빈 줄에서 엔터를 치면 다시 실행)
     p.env = { x: 1 };
     p.prog = null; // 실행 중인 코드
+    p.next = null; // 차례를 기다리는 줄
     p.stepAt = 0;
     p.runAt = 0;
     p.pressAt = 0;
@@ -36,6 +37,7 @@ module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerab
 
   // 명령어 하나 실행
   function exec(party, p, id, value, now) {
+    if (id === 'repeat') return say(party, p, value < 1 ? `repeat(${value})은 0번 반복이에요. x 를 키워봐요!` : 'repeat(1)이라 한 번만 나가요. x 를 키워봐요!', true);
     if (id === 'let' || id === 'print') return party.events.push(['cx', p.id, id, value]);
     const v = Math.floor(party.pvp ? Math.min(PVP.value, value) : value);
     if (v < 1) return say(party, p, `${id}(${v})? 1보다 커야 해요`, true);
@@ -54,14 +56,24 @@ module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerab
     party.events.push(['cx', p.id, id, v]);
   }
 
-  function run(party, p, now) {
-    if (p.prog || now < p.runAt) return false;
-    const line = p.line.length ? p.line : p.lastLine;
+  // 빈 줄의 엔터(다시 실행)는 지금 것이 끝나면 이어서, 새로 친 코드는 하던 것을 멈추고 바로
+  function enter(party, p, now) {
+    const typed = p.line.length > 0;
+    const line = typed ? p.line : p.lastLine;
     if (!line.length) {
       say(party, p, '코드를 먼저 쳐요!', true);
       return false;
     }
     p.line = [];
+    if (typed) p.prog = null;
+    p.next = line; // update 가 차례가 되면 실행한다
+    if (!p.prog && now >= p.runAt) run(party, p, now);
+    return true;
+  }
+
+  function run(party, p, now) {
+    const line = p.next;
+    p.next = null;
     let prog;
     try {
       prog = parse(line);
@@ -87,7 +99,7 @@ module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerab
         say(party, p, 'Q(숫자)나 T(명령어)로 바꿔줘!', true);
         return false;
       }
-      return run(party, p, now);
+      return enter(party, p, now);
     }
     const r = type(p.line, key);
     if (r.line) p.line = r.line;
@@ -101,6 +113,7 @@ module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerab
       if (p.state !== 'alive' || !party.boss) {
         p.prog = null;
         p.bombs = [];
+        p.next = null;
         continue;
       }
       for (let i = 0; p.prog && now >= p.stepAt && i < 3; i++) {
@@ -111,6 +124,7 @@ module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerab
           p.stepAt += STEP_MS;
         }
       }
+      if (p.next && !p.prog && now >= p.runAt) run(party, p, now);
       const due = p.bombs.filter((q) => now >= q.at);
       if (due.length) p.bombs = p.bombs.filter((q) => now < q.at);
       for (const q of due) if (party.boss) bomb(party, p, q.dmg, now);
