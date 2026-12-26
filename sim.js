@@ -144,6 +144,8 @@ function hazardDanger(party, p, d, look, frozen) {
 
 // 지금 어디로 가고 싶은지 (협동 기믹)
 function goalOf(party, p, bot) {
+  const proof = party.boss && party.boss.proof;
+  if (proof) return { x: proof.x, y: proof.y, w: 1.2, tight: 10 };
   const lv = bot.lv;
   const alive = G.alivePlayers(party);
   if (Math.random() > lv.coop) return null; // 이번 판단에서는 기믹을 깜빡함
@@ -406,7 +408,7 @@ function botAct(party, p, bot, now) {
 function runGame(jobIds, teacherId, diffId, level) {
   let now = 1e9;
   const party = G.createParty('sim', teacherId, diffId, now);
-  jobIds.forEach((j, i) => G.addPlayer(party, 'b' + i, G.jobOf(j).hidden || 'bot' + i, j, process.env.PERK || ['move', 'dash', 'hp'][Math.floor(Math.random() * 3)]));
+  jobIds.forEach((j, i) => G.addPlayer(party, 'b' + i, G.jobOf(j).hidden || 'bot' + i, j, process.env.PERK || ['dmg', 'move', 'dash', 'hp'][Math.floor(Math.random() * 4)]));
   const res = G.start(party, now);
   if (res.error) return { error: res.error };
   const bots = jobIds.map(() => makeBot(level));
@@ -481,7 +483,7 @@ if (require.main === module) {
   }
   const n = Number(arg('n', 40));
   const teacherArg = arg('teacher', '');
-  const teacherIds = teacherArg ? teacherArg.split(',') : G.TEACHERS.filter((t) => !t.hidden && !t.dummy).map((t) => t.id);
+  const teacherIds = teacherArg ? teacherArg.split(',') : G.TEACHERS.filter((t) => !t.hidden && !t.dummy && !t.survive).map((t) => t.id);
   for (const t of teacherIds) {
     if (!G.teacherOf(t)) {
       console.error('없는 선생님: ' + t);

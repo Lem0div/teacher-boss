@@ -75,7 +75,7 @@ module.exports = (G) => {
   }
   function choose(party, id, { look, picks } = {}) {
     if (party.status !== 'waiting' || party.bossId !== id) return;
-    if (G.teacherOf(look) && !G.teacherOf(look).hidden && !G.teacherOf(look).dummy) party.look = look;
+    if (G.teacherOf(look) && !G.teacherOf(look).hidden && !G.teacherOf(look).dummy && !G.teacherOf(look).survive) party.look = look;
     if (Array.isArray(picks)) {
       // 칸마다 별 등급이 맞는 스킬만, 같은 스킬은 한 번만
       const seen = new Set();

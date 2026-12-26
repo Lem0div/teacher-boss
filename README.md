@@ -26,6 +26,7 @@ Start Command: npm start
 - 나머지 그림: lib/art.ts
 - 직업 밸런스, 히든 직업 이름: jobs.js (네크로맨서 해골은 necro.js)
 - 히든 선생님(악몽 kk산타): teachers.js 의 hidden: true
+- 버티기 선생님(학생주임): teachers.js 의 survive: 페이즈마다 버틸 초
 - PVP서버(보스 스킬 목록, 체력): pvp.js
 - 맵 크기: shared/movement.js (W, H)
 - 홈 교실 스킬 이펙트: lib/homeFx.ts

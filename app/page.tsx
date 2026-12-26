@@ -46,7 +46,7 @@ function Pips({ n, max, color }: { n: number; max: number; color: string }) {
 }
 
 // ---------- 직업 상세 ----------
-const PERK_TIP: Record<Perk, string> = { move: '만랩이면 2.2배', dash: '속도만큼 빨리 참, 만랩은 무제한', hp: '만랩이면 9배' };
+const PERK_TIP: Record<Perk, string> = { dmg: '만랩이면 10배', move: '만랩이면 2.2배', dash: '속도만큼 빨리 참, 만랩은 무제한', hp: '만랩이면 9배' };
 function JobDetail({ j, perk, onPerk }: { j: Job; perk: Perk; onPerk: (p: Perk) => void }) {
   const spd = Math.max(1, Math.min(5, Math.round((j.move - 0.8) / 0.07)));
   return (
@@ -450,7 +450,7 @@ export default function LobbyPage() {
   const [selected, setSelected] = useState('');
   const [diff, setDiff] = useState('quiz');
   const [job, setJob] = useState('');
-  const [perk, setPerk] = useState<Perk>('move'); // kk킬러가 룰렛으로 키울 능력
+  const [perk, setPerk] = useState<Perk>('dmg'); // kk킬러가 룰렛으로 키울 능력
   const pickPerk = (k: Perk) => {
     setPerk(k);
     localStorage.setItem('kkPerk', k);
@@ -978,10 +978,10 @@ export default function LobbyPage() {
               <h3 className="h-title">
                 <span className="num">2</span>선생님 · 시험 고르기
               </h3>
-              <div className={`teacher-grid ${teachers.some((t) => t.hidden && canPick(t, jobs, name)) ? 'seven' : 'six'}`}>
+              <div className="teacher-grid">
                 {teachers.filter((t) => canPick(t, jobs, name)).map((t) => (
                   <div key={t.id} className={`teacher-card${selected === t.id ? ' on' : ''}`} style={cssVar(t.color)} onClick={() => pickTeacher(t.id)}>
-                    <BossSprite id={t.id} color={t.color} scale={teachers.some((q) => q.hidden && canPick(q, jobs, name)) ? 0.46 : 0.54} mood={selected === t.id ? 1 : 0} />
+                    <BossSprite id={t.id} color={t.color} scale={0.54} mood={selected === t.id ? 1 : 0} />
                     <span className="nm">{t.name}</span>
                   </div>
                 ))}
@@ -1016,7 +1016,7 @@ export default function LobbyPage() {
                   </button>
                 ))}
               </div>
-              <div className="diff-desc">{myTeacher?.minPhases ? myDiff?.desc.replace(/^\d페이즈/, `${myTeacher.minPhases}페이즈`) : myTeacher?.dummy ? '난이도와 상관없이 가만히 서 있어요' : myDiff?.desc}</div>
+              <div className="diff-desc">{myTeacher?.survive ? `3페이즈 · ${myTeacher.survive}초씩 세 번, 모두 ${myTeacher.survive * 3}초 버티기` : myTeacher?.minPhases ? myDiff?.desc.replace(/^\d페이즈/, `${myTeacher.minPhases}페이즈`) : myTeacher?.dummy ? '난이도와 상관없이 가만히 서 있어요' : myDiff?.desc}</div>
               </>
             )}
             {tab === 'party' && (

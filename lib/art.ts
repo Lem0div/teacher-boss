@@ -382,7 +382,7 @@ export function playerArt(job: string, color: string, frame: number, up = false)
 // ---------- 선생님 (96 x 104 상자, 중심 (48, 52)) ----------
 // 지금은 임시 동그라미. teacher-images/ 폴더에 그림을 넣으면 자동으로 그걸 쓴다 (teacher-images/README.md 참고).
 export const BOSS_BOX = { w: 96, h: 104, cx: 48, cy: 52 };
-const SUBJECT: Record<string, string> = { korean: '국어', math: '수학', social: '사회', science: '과학', english: '영어', nightmare: '산타', scare: '허수아비' };
+const SUBJECT: Record<string, string> = { korean: '국어', math: '수학', social: '사회', science: '과학', english: '영어', nightmare: '산타', scare: '허수아비', prefect: '학주' };
 const MOOD_FILE = ['', '2', '3', '기절'];
 
 const teacherImgs = new Map<string, HTMLImageElement>(); // 확장자를 뺀 파일 이름 → 그림
@@ -476,6 +476,122 @@ function drawNightmare(ctx: Ctx, cx: number, cy: number, mood: number) {
   circle(ctx, 41, -9, 6.5, '#f4f1f8', 2.4);
   ctx.restore();
 }
+// 학생주임: 각진 스포츠머리, 선글라스, 호루라기, 트레이닝복
+function drawPrefect(ctx: Ctx, cx: number, cy: number, mood: number) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  // 트레이닝복 어깨
+  ctx.beginPath();
+  ctx.moveTo(-43, 45);
+  ctx.quadraticCurveTo(-42, 20, -18, 19);
+  ctx.lineTo(18, 19);
+  ctx.quadraticCurveTo(42, 20, 43, 45);
+  ctx.closePath();
+  path(ctx, '#2f7f86', 3);
+  for (const k of [-1, 1])
+    for (const d of [0, 6]) {
+      ctx.beginPath();
+      ctx.moveTo(k * (26 + d), 23 + d * 0.4);
+      ctx.lineTo(k * (30 + d), 45);
+      path(ctx, null, 2.4, '#ffffff');
+    }
+  ctx.beginPath();
+  ctx.moveTo(-11, 18);
+  ctx.lineTo(0, 34);
+  ctx.lineTo(11, 18);
+  path(ctx, '#ffffff', 2.4);
+  // 귀와 얼굴
+  for (const k of [-1, 1]) circle(ctx, k * 29, -6, 6, '#e8b48c', 2.6);
+  rrect(ctx, -28, -34, 56, 57, 17, mood === 2 ? '#f0907a' : '#f2c49b', 3);
+  // 각진 머리
+  ctx.beginPath();
+  ctx.moveTo(-30, -16);
+  ctx.lineTo(-31, -42);
+  for (let i = 0; i <= 8; i++) ctx.lineTo(-31 + i * 7.75, i % 2 ? -49 : -44);
+  ctx.lineTo(30, -16);
+  ctx.lineTo(24, -26);
+  ctx.lineTo(-24, -26);
+  ctx.closePath();
+  path(ctx, '#3a3340', 2.8);
+  // 선글라스 (기절하면 흘러내림)
+  const gy = mood === 3 ? 3 : -10;
+  if (mood === 3) for (const k of [-1, 1]) circle(ctx, k * 11, -11, 2.4, INK, 0, null);
+  for (const k of [-1, 1]) rrect(ctx, k * 13 - 11, gy - 6, 22, 13, 5, '#1d1a26', 2.4);
+  ctx.beginPath();
+  ctx.moveTo(-18, gy + 3);
+  ctx.lineTo(-12, gy - 3);
+  ctx.moveTo(8, gy + 3);
+  ctx.lineTo(14, gy - 3);
+  path(ctx, null, 2, '#8fd4ff');
+  // 화난 눈썹
+  for (const k of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(k * 23, -22);
+    ctx.lineTo(k * 6, -17 + (mood === 2 ? 2 : 0));
+    path(ctx, null, 4);
+  }
+  // 입: 호루라기를 물고 있다
+  ctx.beginPath();
+  ctx.moveTo(-12, 13);
+  ctx.quadraticCurveTo(0, 7, 12, 13);
+  path(ctx, null, 2.8);
+  rrect(ctx, 4, 9, 15, 7, 2, '#ffd84d', 2);
+  circle(ctx, 19, 14, 5.5, '#ffd84d', 2);
+  circle(ctx, 19, 14, 1.8, INK, 0, null);
+  ctx.restore();
+}
+// 학생주임의 흑역사 증거. 0 졸업사진, 1 학생 때 성적표, 2 교장 선생님의 전화
+export const PROOF = [
+  { name: '쌤 중학교 졸업사진', hit: '바가지 머리 공개!' },
+  { name: '쌤 학생 때 성적표', hit: '수학 32점!!' },
+  { name: '교장 선생님의 전화', hit: '교장실로 오세요!' },
+];
+export function drawProof(ctx: Ctx, k: number, x: number, y: number, t: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + t * 0.7;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * 30, Math.sin(a) * 30);
+    ctx.lineTo(Math.cos(a + 0.12) * 62, Math.sin(a + 0.12) * 62);
+    ctx.lineTo(Math.cos(a + 0.3) * 62, Math.sin(a + 0.3) * 62);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255,200,40,0.55)';
+    ctx.fill();
+  }
+  ctx.translate(0, Math.sin(t * 4) * 4);
+  ctx.rotate(Math.sin(t * 2.4) * 0.1);
+  ctx.scale(1.25, 1.25);
+  if (k === 0) {
+    rrect(ctx, -20, -25, 40, 50, 3, '#ffffff', 2.8);
+    rrect(ctx, -15, -20, 30, 33, 1, '#bfe3ff', 1.8);
+    circle(ctx, 0, -2, 9.5, '#f2c49b', 1.8);
+    ctx.beginPath();
+    ctx.arc(0, -3, 11, Math.PI, 0);
+    ctx.lineTo(11, -1);
+    ctx.lineTo(-11, -1);
+    ctx.closePath();
+    path(ctx, '#3a3340', 1.8);
+    for (const e of [-1, 1]) circle(ctx, e * 3.5, 1.5, 1.3, INK, 0, null);
+    txt(ctx, '졸업', 0, 22, 8, INK, 'center', '', 'title');
+  } else if (k === 1) {
+    rrect(ctx, -20, -25, 40, 50, 3, '#fffdf0', 2.8);
+    txt(ctx, '성적표', 0, -13, 9, INK, 'center', '', 'title');
+    for (const i of [0, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(-14, -7 + i * 5);
+      ctx.lineTo(14, -7 + i * 5);
+      path(ctx, null, 1.4, '#b9ad9a');
+    }
+    txt(ctx, '32', 0, 18, 20, '#e8475f', 'center', '#ffffff', 'title', 3);
+  } else {
+    rrect(ctx, -15, -26, 30, 52, 6, '#3a3340', 2.8);
+    rrect(ctx, -11, -20, 22, 38, 2, '#dff6e4', 1.6);
+    txt(ctx, '교장', 0, -6, 10, INK, 'center', '', 'title');
+    circle(ctx, 0, 8, 6 + Math.abs(Math.sin(t * 9)) * 1.5, '#3dbf6e', 1.8);
+  }
+  ctx.restore();
+}
 // 허수아비: 자루 얼굴에 밀짚모자, 기운 옷
 function drawScarecrow(ctx: Ctx, cx: number, cy: number) {
   ctx.save();
@@ -557,6 +673,7 @@ function drawBoss(ctx: Ctx, id: string, color: string, mood: number) {
     return;
   }
   if (id === 'nightmare') return drawNightmare(ctx, cx, cy, mood);
+  if (id === 'prefect') return drawPrefect(ctx, cx, cy, mood);
   if (id === 'scare') return drawScarecrow(ctx, cx, cy);
   // 임시 동그라미: 과목 색 + 과목 이름
   circle(ctx, cx, cy, R, mood === 3 ? '#b9b6c4' : color, 3.5);

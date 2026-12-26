@@ -1,4 +1,4 @@
-export type Perk = 'move' | 'dash' | 'hp';
+export type Perk = 'dmg' | 'move' | 'dash' | 'hp';
 declare const Roll: {
   MAX: number;
   PERKS: Perk[];
@@ -7,6 +7,7 @@ declare const Roll: {
   prog(m: number): number; // 만랩까지 0~1
   shot<T extends { cd: number }>(basic: T, rate: number): T;
   skillRate(rate: number): number;
+  dmg(perk: Perk, m: number): number;
   move(perk: Perk, m: number): number;
   hp(perk: Perk, m: number, base: number): number;
   dash(perk: Perk, m: number, rate: number): { max: number; cd: number; free: boolean };

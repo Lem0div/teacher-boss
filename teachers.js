@@ -27,10 +27,40 @@
 // 탄 색 color: 0 빨강, 1 노랑, 2 하늘, 3 보라, 4 초록, 5 주황, 6 하양, 7 분홍
 // dmg: 1발 피해 (기본 1)
 // hidden: true 면 히든 이름(jobs.js 의 hidden)인 사람만 파티를 만들 때 고를 수 있음. 들어오는 건 누구나
-// hard: 난이도에 곱하는 값 (dmg 받는 피해, cd 공격 간격, warn 경고 시간, bullet 탄 속도, phases 페이즈 수)
+// hard: 난이도에 곱하는 값 (dmg 받는 피해, cd 공격 간격, warn 경고 시간, bullet 탄 속도, dens 탄 개수, phases 페이즈 수)
 // guard: 1초에 깎을 수 있는 최대 체력 비율 (히든 캐릭터한테도 한 방에 안 죽게)
 // dummy: 움직이지도 공격하지도 않는 연습용. 맵 오른쪽 아래 부수기 버튼을 밟으면 바로 끝
-//   hp 난이도·인원과 상관없는 체력, secs 아무리 세도 잡는 데 걸리는 최소 시간(초), weak 히든 직업이 아니면 체력에 들어가는 비율
+//   hp 난이도·인원과 상관없는 체력 (화면에 뜬 데미지만큼 그대로 깎인다)
+// survive: 무적 보스. 페이즈마다 이만큼(초) 버티면 결정적 증거가 떨어지고, 주우면 한 페이즈가 날아간다
+// 페이즈의 also: actions 와 따로 동시에 돌아가는 두 번째 공격 줄
+const BULLETS = [
+  { type: 'rain', n: 16, speed: 185, r: 6, shape: 1, color: 0, cd: 1.5 },
+  { type: 'fan', n: 9, speed: 200, spread: 0.24, r: 6, shape: 2, color: 7, cd: 1.1 },
+  { type: 'spiral', count: 34, arms: 3, speed: 160, r: 5, shape: 2, color: 3, interval: 0.09, step: 0.35, cd: 2.2 },
+  { type: 'cross', arms: 4, dur: 2.4, interval: 0.13, speed: 170, rotSpeed: 1.1, r: 5, shape: 4, color: 2, cd: 2.2 },
+  { type: 'homing', name: '자석 구슬', count: 3, speed: 105, turn: 1.6, life: 2.4, r: 8, shape: 3, color: 3, cd: 1.6 },
+  { type: 'side', name: '지구본 데굴데굴', n: 5, speed: 165, r: 17, shape: 5, color: 2, cd: 1.9 },
+  { type: 'side', n: 10, speed: 190, r: 6, shape: 1, color: 5, cd: 1.5 },
+];
+const SKILLS = [
+  { type: 'slam', name: '국어사전 쿵!', obj: 'book', r: 58, warn: 1.2, dmg: 1, extra: 4, cd: 1.3 },
+  { type: 'tiles', name: '맞춤법 원고지', style: 'korean', safe: 2, warn: 2.8, dmg: 2, cd: 1 },
+  { type: 'hide', name: '눈 마주치면 발표!', steps: 1, warn: 2.6, next: 2.3, dmg: 1, cd: 1 },
+  { type: 'bomb', name: '밀린 숙제', look: '숙제', hp: 80, life: 10, dmg: 2, cd: 1 },
+  { type: 'graph', name: 'y = ax 그래프', turns: 1.4, rot: 0.6, warn: 2, width: 20, dmg: 1, cd: 1 },
+  { type: 'line', name: '자로 쭉!', mode: 'aim', count: 3, warn: 1, width: 24, dmg: 1, active: 0.35, cd: 1.3 },
+  { type: 'shockwave', name: '동그라미 그리기', speed: 175, thick: 18, dmg: 1, gaps: 3, warn: 0.9, count: 2, gap: 0.9, cd: 1.6 },
+  { type: 'tiles', name: '세계지도', style: 'map', steps: 1, warn: 3.2, dmg: 2, cd: 1 },
+  { type: 'charge', name: '세계 일주 돌진', walls: 3, track: 1.1, count: 2, warn: 0.65, speed: 740, dmg: 2, cd: 1 },
+  { type: 'tiles', name: '산·염기 반응', style: 'science', steps: 3, warn: 1.9, next: 1.4, dmg: 1, cd: 1 },
+  { type: 'jump', name: '중력 실험', count: 2, r: 85, warn: 1.15, dmg: 2, n: 0, speed: 170, cd: 1.4 },
+  { type: 'pool', name: '부글부글 용액', count: 3, r: 50, warn: 1.1, life: 4, dmg: 1, cd: 1.2 },
+  { type: 'mugung', name: 'Red Light, Green Light', steps: 1, stop: 1, n: 0, speed: 125, dmg: 2, cd: 1 },
+  { type: 'tiles', name: '객관식 시험', style: 'english', steps: 1, warn: 3.2, dmg: 2, cd: 1 },
+  { type: 'summon', name: '알파벳 친구들', kind: 'bounce', look: 'abc', count: 4, hp: 30, speed: 125, life: 7, r: 11, dmg: 1, cd: 1.6 },
+  { type: 'summon', name: '받아쓰기 공책', kind: 'chase', look: 'note', count: 3, hp: 30, speed: 90, life: 8, r: 12, dmg: 1, cd: 1.6 },
+];
+
 module.exports = [
   // 국어: 글자와 빨간 펜. 위에서 글자가 쏟아지고, 원고지에서 맞춤법이 맞는 칸을 찾는다
   {
@@ -251,6 +281,24 @@ module.exports = [
       },
     ],
   },
+  // 학생주임: 때려도 안 깎인다. 60초씩 세 번, 모두 180초를 버티고 흑역사 증거를 주워야 이긴다
+  {
+    id: 'prefect',
+    name: '학생주임 선생님',
+    subject: '학주',
+    color: '#2f7f86',
+    hp: 240,
+    speed: 1.2,
+    survive: 60,
+    hard: { dmg: 1, cd: 0.35, warn: 1, bullet: 1, dens: 1.5, phases: 3 },
+    alsoCd: 0.6, // 두 번째 공격 줄의 간격 배율
+    desc: '[무적] 때려도 안 깎인다! 다섯 과목 기술을 전부, 엄청 빨리 쓴다. 60초를 버틸 때마다 떨어지는 [흑역사 증거]를 주우면 멘탈에 치명상! 세 번이면 승리.',
+    phases: [
+      { name: '두발 단속', actions: BULLETS, also: BULLETS },
+      { name: '전 과목 보충수업', actions: SKILLS },
+      { name: '방과 후 대청소', actions: SKILLS, also: BULLETS },
+    ],
+  },
   // 히든: 악몽 kk산타. 쉴 틈 없이 몰아치는 썰매와 선물 폭탄
   {
     id: 'nightmare',
@@ -301,7 +349,7 @@ module.exports = [
       },
     ],
   },
-  // 허수아비: 누구나 고를 수 있는 때리기 연습용. kk킬러와 네크로맨서만 3분쯤 걸려 잡는다
+  // 허수아비: 누구나 고를 수 있는 때리기 연습용. 데미지 숫자 그대로 깎이고, kk킬러가 2~3분쯤 걸려 잡는다
   {
     id: 'scare',
     name: '허수아비',
@@ -309,7 +357,7 @@ module.exports = [
     color: '#c98d4f',
     hp: 100,
     speed: 1,
-    dummy: { hp: 29000, secs: 180, weak: 1 / 30 },
+    dummy: { hp: 230000 },
     desc: '때리기 연습용 허수아비! 공격도 안 하고 움직이지도 않지만 엄청나게 단단하다. 끝내려면 맵 오른쪽 맨 아래의 부수기 버튼을 밟아요.',
     phases: [{ name: '연습용', actions: [] }],
   },

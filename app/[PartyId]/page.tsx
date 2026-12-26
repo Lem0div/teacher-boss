@@ -9,7 +9,7 @@ import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
 import Movement from '@/shared/movement';
 import Roll, { type Perk } from '@/shared/roll';
-import { BULLET_COLORS, dashPips, bone, kkMark, skeletonArt, ball, slotIcon, wheel, wheelRot, ROLL_VIEW, bigNum,
+import { BULLET_COLORS, dashPips, bone, kkMark, skeletonArt, ball, slotIcon, PROOF, drawProof, wheel, wheelRot, ROLL_VIEW, bigNum,
   BASIC_ICON,
   BOSS_BOX,
   INK,
@@ -107,6 +107,8 @@ type Boss = {
   maxHp: number;
   phase: number;
   phases: number;
+  left?: number; // 버티기: 이번 페이즈에 남은 시간(초)
+  proof?: [number, number, number]; // 떨어진 흑역사 증거: x, y, 종류
   th: number[];
   shield: boolean;
   trans: number;
@@ -185,6 +187,7 @@ const mulText = (m: number) => (m >= Roll.MAX ? 'MAX' : 'x' + (m >= 1e5 ? bigNum
 const rollView = ([m, rate, perk]: [number, number, Perk], i: number) => {
   if (i) return `속도 ${mulText(rate)}`;
   if (perk === 'dash') return m >= Roll.MAX ? '대시 무제한' : `대시 ${Roll.dash(perk, m, rate).max}칸`;
+  if (perk === 'dmg') return `데미지 ${Math.round(Roll.dmg(perk, m) * 10) / 10}배`;
   return `${perk === 'move' ? '이동' : '체력'} ${Math.round((perk === 'move' ? Roll.move(perk, m) : Roll.hp(perk, m, 100) / 100) * 10) / 10}배`;
 };
 const SANTA_FILES = ['boss_english_sled_kkkk', 'boss_english_sled', 'boss_english_sled_kkkk_left', 'proj_card_B', 'proj_card_C', 'proj_card_D', 'proj_card_E', 'proj_card_0', 'proj_minus100'];
@@ -822,6 +825,22 @@ export default function PartyPage() {
           bigText('시간 초과!', '전원 피해', RED, 1.4);
           sfx('boom', 0.6);
           break;
+        case 'proof':
+          bigText('증거 발견!', `${PROOF[n(3)].name}! 달려가서 주워!`, '#ffb800', 2.2);
+          ring(n(1), n(2), 200, '#ffb800', 0.7, 0.2, 6);
+          sfx('good', 0.8);
+          break;
+        case 'proofok': {
+          const v = PROOF[n(3)];
+          setTimeout(() => bigText('멘탈 치명상!!', v.hit, '#ff4d6a', 2.2), n(3) >= 2 ? 0 : 900);
+          boom(n(1), n(2), 80, '팡!', '#ffd84d', 0.6);
+          boom(n(4), n(5), 150, '으악!!', '#ff4d6a', 1.1);
+          burst(n(1), n(2), 40, ['#ffd84d', '#ffffff', '#ff9f1c'], 380, 7, 0.8);
+          burst(n(4), n(5), 60, ['#ff4d6a', '#ffd84d', '#ffffff'], 520, 8, 1);
+          fx.shake = Math.max(fx.shake, 24);
+          sfx('boom', 0.7);
+          break;
+        }
         case 'bombok':
           boom(n(1), n(2), 80, '해결!', '#3dbf6e', 0.6);
           bigText('부쉈다!', '선생님이 기절했어요', '#3dbf6e', 1.3);
@@ -2129,6 +2148,7 @@ export default function PartyPage() {
       };
       if (amBoss()) return;
       if (s.boss) point(rboss.x, rboss.y, BOSS_HIT_R, RED, teacherRef.current?.dummy ? '허수아비' : '선생님');
+      if (s.boss?.proof) point(s.boss.proof[0], s.boss.proof[1], 40, '#ffb800', '증거!');
       if (s.btn) point(s.btn[0], s.btn[1], s.btn[2], '#e8475f', '부수기 버튼');
       for (const m of s.minions || []) if (m[3] === 2) point(m[0], m[1], m[2], '#ff9f1c', '부숴!');
       for (const [x, y, on] of s.seal?.pads || []) if (!on) point(x, y, 40, '#4c9bff', s.seal?.r ? '모여!' : '발판');
@@ -2166,6 +2186,7 @@ export default function PartyPage() {
       for (const [, x, y, ww, hh] of s.walls || []) ctx.fillRect(x - ww / 2, y - hh / 2, ww, hh);
       for (const [x, y, on] of s.seal?.pads || []) dot(x, y, 45, on ? '#3dbf6e' : '#8cc4ff');
       for (const m of s.minions || []) dot(m[0], m[1], m[3] === 2 ? 45 : 22, '#ff9f1c');
+      if (s.boss?.proof) dot(s.boss.proof[0], s.boss.proof[1], 60, '#ffb800');
       if (s.btn) dot(s.btn[0], s.btn[1], 60, '#ff2d3f');
       for (const [x, y] of s.potions || []) dot(x, y, 24, '#ff9db0');
       if (s.boss) dot(rboss.x, rboss.y, BOSS_HIT_R, RED);
@@ -2520,6 +2541,7 @@ export default function PartyPage() {
     const introPose = (id: string, k: number) => {
       const e = 1 - Math.pow(1 - k, 3);
       if (id === 'nightmare') return { dx: 0, dy: 0, rot: Math.sin(k * 60) * 0.12 * (1 - k), sc: 4 - 3 * e }; // 화면을 덮치듯 확 다가옴
+      if (id === 'prefect') return { dx: 620 * (1 - e), dy: Math.sin(k * 30) * 7 * (1 - k), rot: -0.35 * (1 - k), sc: 1 }; // 복도를 전력 질주
       if (id === 'scare') return { dx: 0, dy: 160 * (1 - e), rot: Math.sin(k * 14) * 0.25 * (1 - k), sc: Math.max(0.05, e) }; // 땅에서 쑥
       if (id === 'korean') return { dx: 0, dy: -620 * (1 - k * k), rot: 0, sc: 1 }; // 하늘에서 뚝
       if (id === 'math') return { dx: 0, dy: 0, rot: (1 - e) * Math.PI * 6, sc: 0.05 + 0.95 * e }; // 빙글빙글 돌며 커짐
@@ -2550,7 +2572,7 @@ export default function PartyPage() {
           if (tc.id === 'korean') drawDrop(ctx, 'book', px, py, 17, a);
           else if (tc.id === 'social') drawDrop(ctx, 'globe', px, py, 17, a * 2);
           else if (tc.id === 'scare') drawArt(ctx, iconArt('star'), px, py, 12, 12, { scale: 1.6, rot: a });
-          else drawMinion(ctx, tc.id === 'nightmare' ? 'gift' : tc.id === 'math' ? 'num' : tc.id === 'science' ? 'flask' : 'abc', px, py, 18, t, i, 1);
+          else drawMinion(ctx, tc.id === 'prefect' ? ['num', 'flask', 'abc', 'note'][i % 4] : tc.id === 'nightmare' ? 'gift' : tc.id === 'math' ? 'num' : tc.id === 'science' ? 'flask' : 'abc', px, py, 18, t, i, 1);
         }
         ctx.globalAlpha = 1;
       }
@@ -3233,6 +3255,11 @@ export default function PartyPage() {
           }
 
           drawPotions(ctx, s, t);
+          if (s.boss?.proof) {
+            const [x, y, k] = s.boss.proof;
+            drawProof(ctx, k, x, y, t);
+            txt(ctx, PROOF[k].name, x, y + 66, 17, INK, 'center', '#ffffff', 'title', 6);
+          }
           if (s.btn) {
             // 부수기 버튼: 노란 판 위의 커다란 빨간 단추
             const [x, y, r] = s.btn;
@@ -3412,7 +3439,7 @@ export default function PartyPage() {
                 const m = Number(rv[i]);
                 const pop = Math.max(0, 1 - (performance.now() - (rollAt.get(`${p.id}:${k}`) ?? -1e9)) / 250);
                 const c = m < 1 ? '#c3c8d4' : m < 2 ? '#ffffff' : m < 100 ? '#ffd84d' : m < Roll.MAX ? '#ff9f1c' : '#ff6b81';
-                txt(ctx, `${i ? '속도' : Roll.PERK_NAME[rv[2]]} ${mulText(m)}`, pos.x + (i ? 5 : -5), pos.y - 61 - pop * 6, 17 + pop * 6, c, i ? 'left' : 'right', INK, 'title', 4);
+                txt(ctx, `${i ? '속도' : Roll.PERK_NAME[rv[2]]} ${!i && rv[2] === 'dmg' && m < Roll.MAX ? 'x' + Math.round(Roll.dmg('dmg', m) * 10) / 10 : mulText(m)}`, pos.x + (i ? 5 : -5), pos.y - 61 - pop * 6, 17 + pop * 6, c, i ? 'left' : 'right', INK, 'title', 4);
                 const q = wheels.get(`${p.id}:${k}`);
                 const age = q ? performance.now() - q.at : 1e9;
                 if (q && age < 950) {
@@ -3731,7 +3758,7 @@ export default function PartyPage() {
                 ctx.stroke();
               }
               const pct = Math.max(0, Math.ceil((b.hp / b.maxHp) * 100));
-              txt(ctx, teacherRef.current?.dummy ? `체력 ${Math.ceil(b.hp).toLocaleString()}` : `${phName} · ${pct}%`, 590 - b.phases * 16, 30, 13, pc, 'right');
+              txt(ctx, teacherRef.current?.dummy ? `체력 ${Math.ceil(b.hp).toLocaleString()}` : b.left != null ? (b.proof ? '증거를 주워!' : `${phName} · ${b.left}초`) : `${phName} · ${pct}%`, 590 - b.phases * 16, 30, 13, pc, 'right');
               const gv = ghostOf('boss', b.hp, b.maxHp, dt);
               const barCol = b.shield ? '#9cc3ff' : frozen ? '#8fd3ff' : b.stun > 0 ? '#ffd84d' : RED;
               gauge(ctx, 248, 38, 346, 16, b.hp / b.maxHp, gv / b.maxHp, barCol);
@@ -4096,7 +4123,7 @@ export default function PartyPage() {
                 {isBoss && pvp && (
                   <>
                     <div className="pvp-looks">
-                      {teachersRef.current.filter((q) => !q.hidden && !q.dummy).map((q) => (
+                      {teachersRef.current.filter((q) => !q.hidden && !q.dummy && !q.survive).map((q) => (
                         <button key={q.id} className={`pvp-look${pvp.look === q.id ? ' on' : ''}`} style={cssVar(q.color)} onClick={() => setBoss({ look: q.id })}>
                           {q.subject}
                         </button>
@@ -4253,7 +4280,7 @@ export default function PartyPage() {
                             ? result.won
                               ? isBoss ? '졌다… 도전자들이 이겼어' : '이겼다! 보스를 잡았어'
                               : isBoss ? '이겼다! 도전자들을 막아냈어' : '졌다… 보스가 이겼어'
-                            : result.won ? '합격! 선생님을 잡았다' : '불합격… 전멸했다'}
+                            : result.won ? (teacherRef.current?.survive ? '합격! 3분을 버텼다' : '합격! 선생님을 잡았다') : '불합격… 전멸했다'}
                         </h2>
                         <div className="muted" style={{ fontSize: 13 }}>
                           {teacher?.name}{isPvp ? '' : ` · ${diff?.name}`} · {result.time.toFixed(1)}초

@@ -982,24 +982,22 @@ b {
 }
 
 .teacher-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 8px;
 }
-.teacher-grid.six {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 7px;
+/* 윗줄 정규 과목 5칸, 아랫줄 나머지 */
+.teacher-grid .teacher-card {
+  flex: 1 1 calc(20% - 7px);
+  min-width: 0;
+  max-width: calc(20% - 6.4px);
 }
-.teacher-grid.six .nm {
-  font-size: 12px;
-  white-space: nowrap;
+.teacher-grid .teacher-card:nth-child(n + 6) {
+  flex-basis: calc(33.33% - 6px);
+  max-width: none;
 }
-.teacher-grid.seven {
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 6px;
-}
-.teacher-grid.seven .nm {
-  font-size: 11px;
+.teacher-grid .nm {
+  font-size: 13px;
   white-space: nowrap;
 }
 .teacher-card {

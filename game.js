@@ -110,6 +110,7 @@ const publicTeacher = (t) => ({
   desc: t.desc,
   hidden: t.hidden,
   dummy: !!t.dummy || undefined,
+  survive: t.survive,
   minPhases: t.hard && t.hard.phases,
   phases: t.phases.map((p) => p.name),
 });
@@ -152,7 +153,7 @@ const canPick = (teacherId, name) => {
   return !!t && (!t.hidden || JOBS.some((j) => j.hidden === nameKey(name)));
 };
 // 선생님이 따로 더 어려우면 고른 난이도에 곱한다
-const hardDiff = (d, h) => (h ? { ...d, dmg: d.dmg * h.dmg, cd: d.cd * h.cd, warn: d.warn * h.warn, bullet: d.bullet * h.bullet, phases: h.phases, overlap: true } : d);
+const hardDiff = (d, h) => (h ? { ...d, dmg: d.dmg * h.dmg, cd: d.cd * h.cd, warn: d.warn * h.warn, bullet: d.bullet * h.bullet, phases: h.phases, dens: d.dens * (h.dens || 1), overlap: true } : d);
 // 허수아비를 끝내는 부수기 버튼 (맵 오른쪽 맨 아래)
 const BREAK_BTN = { x: C.W - 85, y: C.H - 85, r: 50 };
 const jobIndex = (job) => Math.max(0, JOBS.indexOf(job));
@@ -376,7 +377,7 @@ function start(party, now) {
   party.coop = party.diff.coop && n >= 2; // 협동 기믹은 2명 이상일 때만
   if (n < party.diff.minPlayers) return { error: `${party.diff.name}은(는) ${party.diff.minPlayers}명 이상부터 시작할 수 있어` };
   resetToWaiting(party);
-  const maxHp = party.pvp ? PVP.maxHp(n) : party.teacher.dummy ? party.teacher.dummy.hp : bossMaxHp(party.teacher, n, party.diff);
+  const maxHp = party.pvp ? PVP.maxHp(n) : party.teacher.dummy ? party.teacher.dummy.hp : party.teacher.survive ? party.teacher.survive * 3 : bossMaxHp(party.teacher, n, party.diff);
   party.status = 'playing';
   party.startedAt = now;
   party.boss = {
@@ -861,6 +862,8 @@ function gainUlt(p, v) {
   if (!p.job.ult.cd) p.ult = Math.min(p.job.ult.max, p.ult + v);
 }
 
+// kk킬러가 데미지를 골랐을 때 커지는 배수
+const dmgMul = (p) => (p && p.job.q.type === 'roll' ? Roll.dmg(p.perk, p.roll.perk) : 1);
 function dealDamage(party, owner, baseDmg, x, y, now) {
   const b = party.boss;
   if (!b || b.hp <= 0 || party.status !== 'playing') return;
@@ -868,24 +871,24 @@ function dealDamage(party, owner, baseDmg, x, y, now) {
     if (!party.show) party.events.push(['blk', Math.round(x), Math.round(y)]);
     return;
   }
-  let dmg = baseDmg;
+  let dmg = baseDmg * dmgMul(owner);
   if (owner && now < owner.buffUntil) dmg *= owner.job.ult.dmgMul;
   if (party.bt < b.stun) dmg *= C.STUN_DMG_MUL;
   dmg = Math.max(1, Math.round(dmg));
   if (party.teacher.dummy && !party.pvp) {
-    // 허수아비: 딜량은 그대로 세고, 체력은 히든 직업만 제대로 깎는다. 그래도 secs 보다 빨리는 못 잡는다
-    const u = party.teacher.dummy;
-    const cap = u.hp / u.secs;
-    b.room = Math.min(cap * 5, (b.room ?? 0) + (party.bt - (b.roomAt ?? 0)) * cap);
-    b.roomAt = party.bt;
-    const cut = Math.min(b.room, dmg * (owner && owner.job.hidden ? 1 : u.weak));
-    b.room -= cut;
-    b.hp = Math.max(0, b.hp - cut);
+    // 허수아비: 화면에 뜬 숫자만큼 그대로 깎인다
+    b.hp = Math.max(0, b.hp - dmg);
     if (owner) {
       owner.dealt += dmg;
       if (now >= owner.beamUntil && now >= owner.whirlUntil) gainUlt(owner, dmg * C.ULT_GAIN);
     }
     party.events.push(['bh', Math.round(x), Math.round(y), dmg, owner ? jobIndex(owner.job) : 0, owner ? owner.id : '']);
+    return;
+  }
+  if (surviving(party)) {
+    // 버티기: 보스는 안 깎이고 궁극기 게이지만 찬다
+    if (owner && now >= owner.beamUntil && now >= owner.whirlUntil) gainUlt(owner, dmg * C.ULT_GAIN);
+    party.events.push(['blk', Math.round(x), Math.round(y)]);
     return;
   }
   const guard = !party.pvp && party.teacher.guard;
@@ -920,6 +923,60 @@ function checkPhase(party) {
   }
 }
 
+// ---------- 버티기 (학생주임) ----------
+// 보스 체력 = 남은 시간(초). 페이즈마다 survive 초를 버티면 증거가 떨어지고, 주워야 다음으로 넘어간다
+const surviving = (party) => !party.pvp && !!party.teacher.survive;
+const PROOF_R = 72; // 그림의 빛살보다 조금 넓게
+function dropProof(party) {
+  const b = party.boss;
+  let q = null;
+  for (let i = 0; i < 40; i++) {
+    q = { x: Math.round(rand(160, C.W - 160)), y: Math.round(rand(260, C.H - 220)), k: b.phase };
+    if (Math.hypot(q.x - b.x, q.y - b.y) > 260 && alivePlayers(party).every((p) => Math.hypot(p.x - q.x, p.y - q.y) > 220) && !party.walls.some((w) => Math.abs(w.x - q.x) < w.w / 2 + 50 && Math.abs(w.y - q.y) < w.h / 2 + 50)) break;
+  }
+  b.proof = q;
+  party.events.push(['proof', q.x, q.y, q.k]);
+}
+function updateSurvive(party, dt) {
+  const b = party.boss;
+  const each = party.teacher.survive;
+  b.left = b.left ?? each;
+  if (b.proof) {
+    const q = b.proof;
+    if (!alivePlayers(party).some((p) => Math.hypot(p.x - q.x, p.y - q.y) < PROOF_R)) return;
+    party.events.push(['proofok', q.x, q.y, q.k, Math.round(b.x), Math.round(b.y)]);
+    b.proof = null;
+    b.left = each;
+    if (b.phase >= 2) b.hp = 0;
+    else enterPhase(party);
+  } else if (party.bt >= b.trans) {
+    const was = Math.ceil(b.left);
+    b.left = Math.max(0, b.left - dt);
+    if (Math.ceil(b.left) < was) party.score += Math.round(20 * party.diff.score * C.SCORE_MUL);
+    if (b.left <= 0) dropProof(party);
+  }
+  if (b.hp > 0) b.hp = Math.max(0.01, (2 - b.phase) * each + b.left);
+}
+// 두 번째 공격 줄: 탄막만 따로 계속 (움직이면 안 되는 동안에는 쉰다)
+function alsoFire(party, dt) {
+  const b = party.boss;
+  const also = party.teacher.phases[Math.min(b.phase, party.teacher.phases.length - 1)].also;
+  if (!also || party.bt < b.trans + 0.5 || party.bt < b.stun || hasHazard(party, ['mugung'])) return;
+  b.cd2 = (b.cd2 ?? 1) - dt;
+  if (b.cd2 > 0) return;
+  const a = thin(party, also[Math.floor(Math.random() * also.length)]);
+  doAction(party, a.name ? { ...a, name: '' } : a);
+  b.cd2 = a.cd * party.diff.cd * (party.teacher.alsoCd || 1.5);
+}
+// 난이도별 탄 개수 줄이기
+function thin(party, a) {
+  const k = party.diff.dens ?? 1;
+  if (k === 1) return a;
+  const t = { ...a };
+  for (const f of ['n', 'count', 'rings']) if (typeof t[f] === 'number' && !AOE.has(a.type) && a.type !== 'homing') t[f] = Math.max(f === 'rings' ? 1 : 3, Math.round(t[f] * k));
+  return t;
+}
+
 function enterPhase(party) {
   const b = party.boss;
   b.phase++;
@@ -933,7 +990,7 @@ function enterPhase(party) {
   b.air = 0;
   b.stun = 0;
   b.trans = party.bt + C.TRANS_S;
-  b.sealPending = party.coop && !party.pvp;
+  b.sealPending = party.coop && !party.pvp && !surviving(party);
   b.showPending = !party.pvp;
   SHOW.clear(party);
   b.bag = [];
@@ -1877,6 +1934,7 @@ function spawnMinions(party, a) {
 
 function hitMinion(party, m, dmg, owner, now) {
   if (m.dead) return;
+  dmg *= dmgMul(owner);
   m.hp -= dmg;
   if (m.kind === 3) {
     if (m.hp <= 0) SHOW.answer(party, m, owner, HELP, now);
@@ -2185,7 +2243,8 @@ function killCheck(party, p, now) {
   p.beamUntil = 0;
   p.whirlUntil = 0;
   // 2명 이상이면 그 자리에 눕고, 동료가 살려줘야만 목숨 1개를 쓰고 일어난다. 마지막 목숨이었거나 혼자면 바로 죽는다
-  if (p.lives > 1 && inGame(party).some((t) => t !== p)) {
+  // 버티기에서는 여럿이어도 눕지 않고 목숨 1개를 쓰고 바로 부활한다 (다 같이 누우면 남은 목숨까지 날아가서)
+  if (!surviving(party) && p.lives > 1 && inGame(party).some((t) => t !== p)) {
     p.state = 'down';
     p.revive = 0;
     party.events.push(['pdn', p.id, Math.round(p.x), Math.round(p.y)]);
@@ -2372,6 +2431,10 @@ function update(party, now, dt) {
 
     // 행동 고르기
     if (party.bossP) PVP.control(party, dt);
+    if (surviving(party)) {
+      updateSurvive(party, dt);
+      alsoFire(party, dt);
+    }
     const busy = dummy || party.pvp || !!party.show || bt < b.trans || bt < b.stun || !!b.act;
     if (!busy) {
       b.cd -= dt;
@@ -2380,13 +2443,13 @@ function update(party, now, dt) {
         if (a) {
           doAction(party, a);
           // 부수기·그래프 중에는 탄막을 뜸하게
-          const calm = b.shield || hasHazard(party, ['graph', 'tiles', 'mugung']) || party.minions.some((m) => m.kind === 2);
-          b.cd = ((calm ? Math.max(1.8, a.cd) * 1.7 : a.cd) * party.diff.cd) / fireRate(party.players.size);
+          const calm = !surviving(party) && (b.shield || hasHazard(party, ['graph', 'tiles', 'mugung']) || party.minions.some((m) => m.kind === 2));
+          b.cd = ((calm ? Math.max(1.8, a.cd) * 1.7 : a.cd) * party.diff.cd) / (surviving(party) ? 1 : fireRate(party.players.size));
           // (overlap 이 없는 난이도) 전용 패턴이나, 움직이면 안 되는 무궁화가 끝날 때까지는 다른 공격을 쉬어서 거기에 집중하게
           if (b.sigUntil > bt && (!party.diff.overlap || a.type === 'mugung')) b.cd = b.sigUntil - bt + 0.5;
         } else b.cd = 0.3;
       }
-      if (party.coop && bt >= b.mechAt && !b.shield && !b.act && !hasHazard(party, ['tiles', 'wave', 'share', 'spread', 'mugung', 'graph']) && !party.minions.some((m) => m.kind === 2)) {
+      if (party.coop && !surviving(party) && bt >= b.mechAt && !b.shield && !b.act && !hasHazard(party, ['tiles', 'wave', 'share', 'spread', 'mugung', 'graph']) && !party.minions.some((m) => m.kind === 2)) {
         startMech(party);
         b.mechAt = bt + rand(party.diff.mech[0], party.diff.mech[1]);
       }
@@ -2575,12 +2638,7 @@ function nextAction(party) {
     if (b.shield && AOE.has(a.type)) continue;
     if (a.type === 'bomb' && party.bt < b.bombAt) continue;
     b.last = i;
-    // 난이도별 탄 개수 줄이기
-    const k = party.diff.dens ?? 1;
-    if (k === 1) return a;
-    const t = { ...a };
-    for (const f of ['n', 'count', 'rings']) if (typeof t[f] === 'number' && !AOE.has(a.type) && a.type !== 'homing') t[f] = Math.max(f === 'rings' ? 1 : 3, Math.round(t[f] * k));
-    return t;
+    return thin(party, a);
   }
   return null;
 }
@@ -2608,6 +2666,7 @@ function endBattle(party, now) {
     party.boss.act = null;
     party.boss.air = 0;
     party.boss.shield = false;
+    party.boss.proof = null;
   }
   for (const p of party.players.values()) {
     p.shooting = false;
@@ -2790,6 +2849,8 @@ function snapshot(party, now) {
       maxHp: b.maxHp,
       phase: b.phase,
       phases: party.diff.phases,
+      left: surviving(party) ? Math.ceil(b.left ?? party.teacher.survive) : undefined,
+      proof: b.proof ? [b.proof.x, b.proof.y, b.proof.k] : undefined,
       th: thresholds(party),
       shield: b.shield,
       trans: r2(Math.max(0, b.trans - bt)),
