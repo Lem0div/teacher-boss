@@ -46,7 +46,7 @@ function Pips({ n, max, color }: { n: number; max: number; color: string }) {
 }
 
 // ---------- 직업 상세 ----------
-const PERK_TIP: Record<Perk, string> = { dmg: '만랩이면 10배', move: '만랩이면 2.2배', dash: '속도만큼 빨리 참, 만랩은 무제한', hp: '뽑은 배수 그대로, 만랩은 1,048,576배' };
+const PERK_TIP: Record<Perk, string> = { dmg: '만랩이면 1,024배', move: '만랩이면 2.2배', dash: '속도만큼 빨리 참, 만랩은 무제한', hp: '뽑은 배수 그대로, 만랩은 1,048,576배' };
 function JobDetail({ j, perk, onPerk }: { j: Job; perk: Perk; onPerk: (p: Perk) => void }) {
   const spd = Math.max(1, Math.min(5, Math.round((j.move - 0.8) / 0.07)));
   return (

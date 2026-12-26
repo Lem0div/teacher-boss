@@ -870,7 +870,7 @@ function gainUlt(p, v) {
 }
 
 // kk킬러가 데미지를 골랐을 때 커지는 배수
-const dmgMul = (p) => (p && p.job.q.type === 'roll' ? Roll.dmg(p.perk, p.roll.perk) : 1);
+const dmgMul = (p, pvp) => (p && p.job.q.type === 'roll' ? Roll.dmg(p.perk, p.roll.perk, pvp) : 1);
 function dealDamage(party, owner, baseDmg, x, y, now) {
   const b = party.boss;
   if (!b || b.hp <= 0 || party.status !== 'playing') return;
@@ -878,7 +878,7 @@ function dealDamage(party, owner, baseDmg, x, y, now) {
     if (!party.show) party.events.push(['blk', Math.round(x), Math.round(y)]);
     return;
   }
-  let dmg = baseDmg * dmgMul(owner);
+  let dmg = baseDmg * dmgMul(owner, !!party.pvp);
   if (owner && now < owner.buffUntil) dmg *= owner.job.ult.dmgMul;
   if (party.bt < b.stun) dmg *= C.STUN_DMG_MUL;
   dmg = Math.max(1, Math.round(dmg));
@@ -1943,7 +1943,7 @@ function spawnMinions(party, a) {
 
 function hitMinion(party, m, dmg, owner, now) {
   if (m.dead) return;
-  dmg *= dmgMul(owner);
+  dmg *= dmgMul(owner, !!party.pvp);
   m.hp -= dmg;
   if (m.kind === 3) {
     if (m.hp <= 0) SHOW.answer(party, m, owner, HELP, now);
