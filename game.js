@@ -480,6 +480,9 @@ function dash(party, id, now) {
   return true;
 }
 
+// less: 해골 less 마리마다 쿨타임 1초 감소, 최소 0.01초 (네크로맨서)
+const cdOf = (p, spec) => (spec.less ? Math.max(10, spec.cd - Math.floor(p.pets / spec.less) * 1000) : spec.cd);
+
 // key: 'q' | 'e' | 'r'
 function skill(party, id, key, angle, now) {
   const p = getP(party, id);
@@ -491,7 +494,7 @@ function skill(party, id, key, angle, now) {
     if (now < p[at]) return false;
     const spec = p.job[key];
     if (spec.type === 'roll' && p.roll[spec.stat] >= Roll.MAX) return false; // 이미 만랩
-    p[at] = now + spec.cd;
+    p[at] = now + cdOf(p, spec);
     useSkill(party, p, spec, angle, now);
     return true;
   }

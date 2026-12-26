@@ -13,7 +13,7 @@ export type Teacher = {
   minPhases?: number; // 난이도와 상관없이 정해진 페이즈 수
 };
 export type ShotSpec = { speed?: number; r?: number; count?: number; spread?: number; range?: number };
-export type Skill = ShotSpec & { name: string; cd: number; type?: string; dmg?: number; radius?: number; stat?: string };
+export type Skill = ShotSpec & { name: string; cd: number; type?: string; dmg?: number; radius?: number; stat?: string; less?: number };
 export type Job = {
   id: string;
   name: string;

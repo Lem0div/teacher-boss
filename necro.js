@@ -23,8 +23,9 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable }) => {
       const d = big ? 70 : 30 + Math.random() * 45;
       const x = Math.max(20, Math.min(C.W - 20, p.x + Math.cos(a) * d));
       const y = Math.max(20, Math.min(C.H - 20, p.y + Math.sin(a) * d));
-      party.events.push(['al', Math.round(x), Math.round(y), big ? 1 : 0]);
       const list = mine(party, p.id, !!big);
+      // 꽉 차서 합쳐질 때는 한 번에 하나만 (쿨타임이 0.01초면 이펙트가 너무 많아진다)
+      if (!i || list.length < CFG.MAX) party.events.push(['al', Math.round(x), Math.round(y), big && list.length < CFG.MAX_BIG ? 1 : 0]);
       if (list.length >= (big ? CFG.MAX_BIG : CFG.MAX)) {
         list.reduce((m, o) => (o.n < m.n ? o : m)).n++;
         continue;

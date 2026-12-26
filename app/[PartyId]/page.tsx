@@ -178,12 +178,14 @@ type Laser = { x: number; y: number; ang: number; len: number; color: string; li
 // 서버를 기다리지 않고 내 화면에서 바로 날아가는 내 총알 (피해 계산은 서버가 함)
 type MyShot = { x: number; y: number; vx: number; vy: number; r: number; kind: number; ji: number; left?: number; ball?: boolean; hit?: Set<number> };
 // 쌓인 배수: x0.5, x6, x1,296, x9.9만
-const mulText = (m: number) => 'x' + Math.round(m * 10) / 10;
-// kk킬러 배수 글자: [이름, 값]. i 0 고른 능력, 1 속도
-const rollView = ([m, rate, perk]: [number, number, Perk], i: number): [string, string] => {
-  if (i) return ['속도', rate >= Roll.MAX ? 'MAX' : mulText(rate)];
-  if (perk === 'dash') return ['대시', m >= Roll.MAX ? '무제한' : `${Roll.dash(perk, m, rate).max}칸`];
-  return [Roll.PERK_NAME[perk], m >= Roll.MAX ? 'MAX' : mulText(perk === 'move' ? Roll.move(perk, m) : m)];
+// 네크로맨서: 해골 less 마리마다 1초 감소 (game.js 의 cdOf 와 같은 계산)
+const cdOf = (p: { pets?: number }, k?: { cd: number; less?: number }) => (k?.less ? Math.max(10, k.cd - Math.floor((p.pets || 0) / k.less) * 1000) : k?.cd || 0);
+const mulText = (m: number) => (m >= Roll.MAX ? 'MAX' : 'x' + (m >= 1e5 ? bigNum(m) : m < 10 ? Math.round(m * 10) / 10 : Math.round(m).toLocaleString()));
+// kk킬러 스킬 칸 글자. i 0 고른 능력의 실제 효과, 1 속도 배수
+const rollView = ([m, rate, perk]: [number, number, Perk], i: number) => {
+  if (i) return `속도 ${mulText(rate)}`;
+  if (perk === 'dash') return m >= Roll.MAX ? '대시 무제한' : `대시 ${Roll.dash(perk, m, rate).max}칸`;
+  return `${perk === 'move' ? '이동' : '체력'} ${Math.round((perk === 'move' ? Roll.move(perk, m) : Roll.hp(perk, m, 100) / 100) * 10) / 10}배`;
 };
 const SANTA_FILES = ['boss_english_sled_kkkk', 'boss_english_sled', 'boss_english_sled_kkkk_left', 'proj_card_B', 'proj_card_C', 'proj_card_D', 'proj_card_E', 'proj_card_0', 'proj_minus100'];
 type Banner = { title: string; sub: string; job: string; color: string; life: number };
@@ -1026,6 +1028,7 @@ export default function PartyPage() {
     };
 
     // 대시 3칸이 다 찰 때까지 남은 시간. 서버 값과 내 화면 값 중 큰 쪽 (서버가 대시를 거부하면 뒤로 끌려감)
+    let heldFxAt = 0;
     let dashCdWas = Movement.DASH_CD;
     const myDash = () => {
       const q = meNow()?.roll;
@@ -1151,8 +1154,9 @@ export default function PartyPage() {
       if (sk) {
         if (introOn()) return;
         if (!me || me.state !== 'alive' || !s || s.status !== 'playing') return;
-        if (e.repeat && !(sk === 'r' && me.roll && me.roll[1] >= Roll.MAX)) return; // 무제한 궁극기는 누르고 있어도 나간다
         const job = jobOf(me.job);
+        // 무제한 궁극기와 쿨타임이 거의 없어진 해골 소환은 누르고 있어도 나간다
+        if (e.repeat && !(sk === 'r' ? me.roll && me.roll[1] >= Roll.MAX : cdOf(me, job?.[sk as 'q' | 'e']) < 500)) return;
         if (me.roll && sk !== 'r' && me.roll[sk === 'q' ? 0 : 1] >= Roll.MAX) return; // 이미 만랩
         if (sk === 'q' && (me.cdQ > 0 || Date.now() < skillReadyAt.q)) return;
         if (sk === 'e' && (me.cdE > 0 || Date.now() < skillReadyAt.e)) return;
@@ -1165,7 +1169,7 @@ export default function PartyPage() {
         if (sk !== 'r') {
           const spec = sk === 'q' ? job?.q : job?.e;
           const type = spec?.type;
-          skillReadyAt[sk as 'q' | 'e'] = Date.now() + (me.roll ? 300 : spec?.cd || 0); // kk킬러는 쿨타임이 빨라지기도 해서 서버 값을 따른다
+          skillReadyAt[sk as 'q' | 'e'] = Date.now() + (me.roll ? 300 : cdOf(me, spec)); // kk킬러는 쿨타임이 빨라지기도 해서 서버 값을 따른다
           // 서버를 기다리지 않고 바로 보여주기
           if (job && spec) {
             if (type === 'spread') fireLocal(job, spec, ang, 4);
@@ -1174,6 +1178,8 @@ export default function PartyPage() {
             else if (type === 'laser') fx.lasers.push({ x: local.x, y: local.y, ang, len: 2200, color: job.color, life: 0.32, w: 22 });
             else if (type === 'barrier') ring(local.x, local.y, spec.radius || 100, '#b388ff', 0.45, 0.25, 5);
           }
+          if (e.repeat && performance.now() - heldFxAt < 150) return; // 누르고 있을 때는 소리와 이펙트를 뜸하게
+          heldFxAt = performance.now();
           sfx(SKILL_SFX[type || ''] || 'skill');
           fx.shake = Math.max(fx.shake, 2);
           burst(local.x + Math.cos(ang) * 14, local.y + Math.sin(ang) * 14, 10, [job?.color || '#4cc9f0', '#ffffff'], 180, 4, 0.35);
@@ -3405,8 +3411,8 @@ export default function PartyPage() {
               (['perk', 'rate'] as const).forEach((k, i) => {
                 const m = Number(rv[i]);
                 const pop = Math.max(0, 1 - (performance.now() - (rollAt.get(`${p.id}:${k}`) ?? -1e9)) / 250);
-                const c = m < 1 ? '#c3c8d4' : m < 2 ? '#ffffff' : m < 5 ? '#ffd84d' : m < Roll.MAX ? '#ff9f1c' : '#ff6b81';
-                txt(ctx, rollView(rv, i).join(' '), pos.x + (i ? 5 : -5), pos.y - 61 - pop * 6, 17 + pop * 6, c, i ? 'left' : 'right', INK, 'title', 4);
+                const c = m < 1 ? '#c3c8d4' : m < 2 ? '#ffffff' : m < 100 ? '#ffd84d' : m < Roll.MAX ? '#ff9f1c' : '#ff6b81';
+                txt(ctx, `${i ? '속도' : Roll.PERK_NAME[rv[2]]} ${mulText(m)}`, pos.x + (i ? 5 : -5), pos.y - 61 - pop * 6, 17 + pop * 6, c, i ? 'left' : 'right', INK, 'title', 4);
                 const q = wheels.get(`${p.id}:${k}`);
                 const age = q ? performance.now() - q.at : 1e9;
                 if (q && age < 950) {
@@ -3869,12 +3875,12 @@ export default function PartyPage() {
               const total = S * 4 + R + gap * 4;
               let x = W / 2 - total / 2;
               const yS = H - 84;
-              const rollText = (i: number) => (myS.roll ? rollView(shownRoll(myS.id, myS.roll), i).join(' ') : '');
+              const rollText = (i: number) => (myS.roll ? rollView(shownRoll(myS.id, myS.roll), i) : '');
               drawSlot(ctx, x, yS + (R - S), S, '자동', BASIC_ICON[myJob.id] || 'star', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
               x += S + gap;
-              drawSlot(ctx, x, yS + (R - S), S, 'Q', slotIcon(myJob.id, myJob.q), rollText(0) || (myS.pets ? `해골 ${myS.pets}` : myJob.q.name), Math.max(myS.cdQ, skillReadyAt.q - nowMs), myJob.q.cd, myJob.color);
+              drawSlot(ctx, x, yS + (R - S), S, 'Q', slotIcon(myJob.id, myJob.q), rollText(0) || (myS.pets ? `해골 ${myS.pets}` : myJob.q.name), Math.max(myS.cdQ, skillReadyAt.q - nowMs), cdOf(myS, myJob.q), myJob.color);
               x += S + gap;
-              drawSlot(ctx, x, yS + (R - S), S, 'E', slotIcon(myJob.id, myJob.e), rollText(1) || myJob.e.name, Math.max(myS.cdE, skillReadyAt.e - nowMs), myJob.e.cd, myJob.color);
+              drawSlot(ctx, x, yS + (R - S), S, 'E', slotIcon(myJob.id, myJob.e), rollText(1) || myJob.e.name, Math.max(myS.cdE, skillReadyAt.e - nowMs), cdOf(myS, myJob.e), myJob.color);
               x += S + gap;
               const uf = myS.roll && myS.roll[1] >= Roll.MAX ? 1 : clampN(myS.ult / (myS.ultMax || 200), 0, 1);
               const ready = uf >= 1 && myS.beam <= 0 && myS.whirl <= 0;

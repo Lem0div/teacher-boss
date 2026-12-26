@@ -1,27 +1,30 @@
 // kk의 발표 룰렛: 서버(game.js)와 화면이 같이 쓰는 계산.
-// 뽑은 배수는 사라지지 않고 계속 곱해진다 (3배 다음 2배 = 6배). 만랩(x9)을 찍으면 그대로 고정.
+// 뽑은 배수는 사라지지 않고 계속 곱해진다 (3배 다음 2배 = 6배). 만랩(x1,048,576)을 찍으면 그대로 고정.
 const M = require('./movement');
 
 const MIN = 0.5; // 운이 나빠도 여기까지만 내려간다
-const MAX = 9; // 만랩 (속도는 1초에 27발)
+const MAX = 1048576; // 만랩 (2를 20번 곱한 값)
+const RATE_MAX = 9; // 연사는 9배(1초 27발)까지만. 그 위로는 스킬·궁극기 쿨타임과 만랩까지의 진행에 쓰인다
 const PERKS = ['move', 'dash', 'hp']; // 로비에서 하나 고르는 능력
 const PERK_NAME = { move: '이동속도', dash: '대시', hp: '체력' };
 
-// 3승은 바로 만랩
-const stack = (now, r) => (now >= MAX || r.cube ? MAX : Math.max(MIN, Math.min(MAX, now * r.mul)));
+// 3승: 지금 배수를 세제곱 (배수가 낮을 때도 27배는 보장)
+const stack = (now, r) => (now >= MAX ? MAX : Math.max(MIN, Math.min(MAX, r.cube ? Math.max(27, now ** 3) : now * r.mul)));
+// 만랩까지 얼마나 왔나 0~1. 배수가 두 배 될 때마다 1/20 씩 (1배보다 낮으면 살짝 마이너스)
+const prog = (m) => Math.log(m) / Math.log(MAX);
 
-const shot = (basic, rate) => ({ ...basic, cd: basic.cd / rate });
-// 속도 배수의 절반은 스킬과 궁극기, 대시 충전에도 (최대 5배)
-const skillRate = (rate) => 1 + (rate - 1) * 0.5;
+const shot = (basic, rate) => ({ ...basic, cd: basic.cd / Math.min(RATE_MAX, rate) });
+// 속도는 스킬과 궁극기 쿨타임, 대시 충전에도 (만랩이면 5배)
+const skillRate = (rate) => 1 + prog(rate) * 4;
 
-// 이동속도는 9배면 조종이 안 되니까 만랩일 때 2.2배
-const move = (perk, m) => (perk === 'move' ? 1 + (m - 1) * 0.15 : 1);
-const hp = (perk, m, base) => (perk === 'hp' ? Math.round(base * m) : base);
+// 고른 능력의 실제 효과 (만랩: 이동속도 2.2배, 체력 9배, 대시 무제한)
+const move = (perk, m) => (perk === 'move' ? 1 + prog(m) * 1.2 : 1);
+const hp = (perk, m, base) => (perk === 'hp' ? Math.round(base * (1 + prog(m) * 8)) : base);
 // 대시: 모아 두는 칸 수와 한 칸이 차는 시간(ms). 만랩이면 무제한
 function dash(perk, m, rate) {
   if (perk !== 'dash') return { max: M.DASH_MAX, cd: M.DASH_CD, free: false };
   if (m >= MAX) return { max: 999, cd: 1, free: true };
-  return { max: Math.max(1, Math.round(M.DASH_MAX * m)), cd: M.DASH_CD / skillRate(rate), free: false };
+  return { max: Math.max(1, Math.round(M.DASH_MAX + prog(m) * 24)), cd: M.DASH_CD / skillRate(rate), free: false };
 }
 
-module.exports = { MAX, PERKS, PERK_NAME, stack, shot, skillRate, move, hp, dash };
+module.exports = { MAX, PERKS, PERK_NAME, stack, prog, shot, skillRate, move, hp, dash };
