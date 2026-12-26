@@ -120,6 +120,7 @@ const publicJob = (j) => ({
   role: j.role,
   level: j.level,
   hidden: j.hidden,
+  build: j.build,
   color: j.color,
   hp: j.hp,
   move: j.move,
@@ -143,6 +144,8 @@ const publicDiff = (d) => ({
 const SHOT = { basic: 0, breaker: 1, big: 2, homing: 3, skill: 4, ball: 5 };
 // 히든 직업은 정해진 이름(jobs.js 의 hidden)인 사람만
 const nameKey = (name) => String(name || '').normalize('NFC').trim().toLowerCase();
+const isDev = (name) => JOBS.some((j) => j.hidden === nameKey(name));
+const shownName = (name) => (isDev(name) ? '개발자' : name); // 히든 이름은 남에게 안 보이게 "개발자" 로
 const jobFor = (id, name) => {
   const j = jobOf(id);
   return j.hidden && j.hidden !== nameKey(name) ? JOBS[0] : j;
@@ -150,7 +153,7 @@ const jobFor = (id, name) => {
 // 히든 선생님은 히든 이름인 사람만 고를 수 있다 (만든 파티에 들어오는 건 누구나)
 const canPick = (teacherId, name) => {
   const t = teacherOf(teacherId);
-  return !!t && (!t.hidden || JOBS.some((j) => j.hidden === nameKey(name)));
+  return !!t && (!t.hidden || isDev(name));
 };
 // 선생님이 따로 더 어려우면 고른 난이도에 곱한다
 const hardDiff = (d, h) => (h ? { ...d, dmg: d.dmg * h.dmg, cd: d.cd * h.cd, warn: d.warn * h.warn, bullet: d.bullet * h.bullet, phases: h.phases, dens: d.dens * (h.dens || 1), overlap: true } : d);
@@ -283,6 +286,7 @@ function resetPlayer(p, i, n) {
   p.summonIn = 0.5;
   p.empUntil = 0; // 해골 강화가 끝나는 시각
   p.pets = 0; // 지금까지 모은 해골 수
+  BUILD.reset(p);
   p.roll = { perk: 1, rate: 1 }; // kk킬러: 지금까지 쌓인 배수
   p.revives = 0;
   p.lag = p.lag || 0; // 왕복 지연(초). 클라이언트가 1초마다 알려줌
@@ -499,6 +503,8 @@ function skill(party, id, key, angle, now) {
   const p = getP(party, id);
   if (!canAct(party, p) || inIntro(party) || SHOW.is(party, 'type')) return false;
   if (typeof angle !== 'number' || !isFinite(angle)) angle = -Math.PI / 2;
+
+  if (p.job.build) return !!party.boss && BUILD.press(party, p, key, angle, now);
 
   if (key === 'q' || key === 'e') {
     const at = key === 'q' ? 'qAt' : 'eAt';
@@ -874,7 +880,7 @@ function gainUlt(p, v) {
 }
 
 // kk킬러가 데미지를 골랐을 때 커지는 배수
-const dmgMul = (p, pvp) => (p && p.job.q.type === 'roll' ? Roll.dmg(p.perk, p.roll.perk, pvp) : 1);
+const dmgMul = (p, pvp) => (p && p.job.q.type === 'roll' ? Roll.dmg(p.perk, p.roll.perk, pvp) : p && p.job.build && pvp ? 0.25 : 1);
 function dealDamage(party, owner, baseDmg, x, y, now) {
   const b = party.boss;
   if (!b || b.hp <= 0 || party.status !== 'playing') return;
@@ -2565,6 +2571,7 @@ function update(party, now, dt) {
   if (party.status === 'playing')
     for (const p of party.players.values())
       if (p.state === 'alive') for (const k of ['q', 'e']) if (isAuto(p, p.job[k])) skill(party, p.id, k, p.shootAngle, now);
+  if (party.status === 'playing') BUILD.update(party, now);
   NECRO.update(party, dt, now);
   updateSleds(party, dt, now);
   updateRollers(party, dt);
@@ -2846,7 +2853,8 @@ function snapshot(party, now) {
     wave: party.wave ? [Math.round(party.wave.x), Math.round(party.wave.y), Math.round(party.wave.r)] : null,
     players: [...party.players.values()].map((p) => ({
       id: p.id,
-      name: p.name,
+      name: shownName(p.name),
+      dev: isDev(p.name) || undefined,
       color: p.color,
       job: p.job.id,
       x: p.x,
@@ -2869,6 +2877,7 @@ function snapshot(party, now) {
       beam: Math.max(0, p.beamUntil - now),
       whirl: Math.max(0, p.whirlUntil - now),
       buff: Math.max(0, p.buffUntil - now),
+      bd: p.job.build ? BUILD.view(p, now) : undefined,
       pets: p.pets || undefined,
       emp: NECRO.power(p, now) > 1 ? Math.max(1, p.empUntil - now) : undefined,
       roll: p.job.q.type === 'roll' ? [r2(p.roll.perk), r2(p.roll.rate), p.perk] : undefined,
@@ -2936,7 +2945,8 @@ function snapshot(party, now) {
 }
 
 const NECRO = require('./necro')({ C, hitMinion, dealDamage, vulnerable: bossVulnerable, isAuto });
-const PVP = require('./pvp')({ C, M, enlarge, teacherOf, sanitizeInput, resetToWaiting, doAction, hasHazard, follow, AUTO_MS, SHOW });
+const BUILD = require('./builder')({ C, M, SHOT, jobIndex, useSkill, useUlt, hitMinion, dealDamage, vulnerable: bossVulnerable, callSled, NECRO });
+const PVP = require('./pvp')({ shownName, C, M, enlarge, teacherOf, sanitizeInput, resetToWaiting, doAction, hasHazard, follow, AUTO_MS, SHOW });
 
 module.exports = {
   createPvp: PVP.create,
@@ -2960,6 +2970,8 @@ module.exports = {
   SHOT,
   jobOf,
   jobFor,
+  isDev,
+  shownName,
   canPick,
   teacherOf,
   diffOf,

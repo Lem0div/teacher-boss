@@ -8,13 +8,14 @@ import { useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
 import Roll, { type Perk } from '@/shared/roll';
-import { BASIC_ICON, slotIcon, BOSS_BOX, INK, PLAYER_BOX, bossArt, drawArt, paper, playerArt, txt, dashPips } from '@/lib/art';
+import Builder from '@/shared/builder';
+import { BASIC_ICON, slotIcon, BOSS_BOX, INK, PLAYER_BOX, bossArt, drawArt, paper, playerArt, txt, devTag, dashPips } from '@/lib/art';
 import { HOME_CD, createHomeFx, drawHomeSlot, homeIcon, specOf, type SkillKey } from '@/lib/homeFx';
 import Movement from '@/shared/movement';
 import { BossSprite, DoodleBg, Icon, PlayerSprite } from '@/components/Art';
 import { DIFF_COLOR, sec, type Config, type Diff, type Job, type LeaderRow, type Meta, type Teacher } from '@/lib/types';
 
-type LobbyPlayer = { id: string; name: string; x: number; y: number; color: string; job: string };
+type LobbyPlayer = { id: string; name: string; dev?: boolean; x: number; y: number; color: string; job: string };
 type PartyInfo = {
   id: string;
   teacherName: string;
@@ -92,7 +93,19 @@ function JobDetail({ j, perk, onPerk }: { j: Job; perk: Perk; onPerk: (p: Perk) 
             {j.basic.name} {!j.basic.off && <small>· 자동 연사</small>}
           </span>
         </div>
-        {(['q', 'e'] as const).map((k) => (
+        {j.build && (
+          <div className="blocks">
+            {Builder.BLOCKS.map((b) => (
+              <span key={b.key}>
+                <Icon name={b.icon} />
+                <small>
+                  <b>{b.key.toUpperCase()}</b> {b.name}
+                </small>
+              </span>
+            ))}
+          </div>
+        )}
+        {!j.build && (['q', 'e'] as const).map((k) => (
           <div className="skill-row" key={k}>
             <span className="ic">
               <Icon name={slotIcon(j.id, j[k])} />
@@ -106,7 +119,7 @@ function JobDetail({ j, perk, onPerk }: { j: Job; perk: Perk; onPerk: (p: Perk) 
         <div className="skill-row ult">
           <span className="ic">
             <Icon name={j.ult.type} />
-            <span className="key sm">R</span>
+            {!j.build && <span className="key sm">R</span>}
           </span>
           <span className="t">
             {j.ult.name}
@@ -382,6 +395,7 @@ function Pager({ page, pages, set }: { page: number; pages: number; set: (n: num
 // 이 이름으로 고를 수 있는 캐릭터 (히든은 정해진 이름만. 서버 game.js 의 jobFor 와 같은 규칙)
 const canUse = (j: Job, name: string) => !j.hidden || j.hidden === name.normalize('NFC').trim().toLowerCase();
 // 히든 선생님은 히든 이름만 고를 수 있다 (서버 game.js 의 canPick 과 같은 규칙)
+const isDev = (name: string, jobs: Job[]) => jobs.some((j) => j.hidden && canUse(j, name));
 const canPick = (t: Teacher, jobs: Job[], name: string) => !t.hidden || jobs.some((j) => j.hidden && canUse(j, name));
 const LB_PAGE = 6;
 const PARTY_PAGE = 5;
@@ -649,7 +663,7 @@ export default function LobbyPage() {
         ctx.fillStyle = INK;
         ctx.fillRect(0, 126, W, 3);
         txt(ctx, '이번 학기 보스', 60, 30, 16, INK, 'left', '', 'title');
-        const ts = teachersRef.current.filter((q) => !q.hidden && !q.dummy);
+        const ts = teachersRef.current.filter((q) => !q.hidden && !q.dummy && !q.survive);
         ts.forEach((tc, i) => {
           const x = W / 2 + 60 + (i - (ts.length - 1) / 2) * Math.min(170, (W - 200) / ts.length);
           const rot = (i % 2 ? 1 : -1) * 0.05;
@@ -755,7 +769,8 @@ export default function LobbyPage() {
           const ry = Math.max(175, r.y);
           drawArt(ctx, playerArt(p.job, p.color, frame), r.x, ry, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 1.35, rot: r.ang, shadow: true });
           const me = p.id === socket.id;
-          txt(ctx, p.name, r.x, ry - 38, 15, me ? '#e8475f' : INK, 'center', '#fff', 'title', 5);
+          if (p.dev) devTag(ctx, r.x, ry - 40, 15, s);
+          else txt(ctx, p.name, r.x, ry - 38, 15, me ? '#e8475f' : INK, 'center', '#fff', 'title', 5);
           if (me) {
             const ay = ry - 60 + Math.sin(s * 6) * 3;
             ctx.beginPath();
@@ -907,7 +922,7 @@ export default function LobbyPage() {
           <div className="row">
             <span className="me-chip">
               {myJob && <PlayerSprite job={myJob.id} color={myJob.color} scale={0.72} />}
-              <span>{name}</span>
+              {isDev(name, jobs) ? <span className="dev-tag">개발자</span> : <span>{name}</span>}
             </span>
             <SoundControl />
             <button className="btn" onClick={() => setShowTutorial(true)}>

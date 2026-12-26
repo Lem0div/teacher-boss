@@ -1708,3 +1708,50 @@ b {
 .title-screen > .sound > .btn {
   height: auto;
 }
+
+/* ===== 개발자 이름표 (히든 이름) ===== */
+.dev-tag {
+  display: inline-block;
+  padding: 1px 10px 2px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff6fa8, #ffb020, #3dbf6e, #4c9bff, #a45bff, #ff6fa8) 0 0 / 200% 100%;
+  color: #fff;
+  font-family: var(--title);
+  line-height: 1.3;
+  -webkit-text-stroke: 3px var(--ink);
+  paint-order: stroke fill;
+  animation: dev-flow 4s linear infinite;
+}
+.dev-tag::before {
+  content: '★ ';
+  color: var(--yellow);
+}
+@keyframes dev-flow {
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dev-tag {
+    animation: none;
+  }
+}
+
+/* 빌더 블록 8개 */
+.blocks {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px 0;
+  text-align: center;
+}
+.blocks span {
+  display: grid;
+  justify-items: center;
+}
+.blocks small {
+  font-size: 11px;
+  white-space: nowrap;
+}

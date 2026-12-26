@@ -222,7 +222,7 @@ module.exports = (G) => {
     const on = party.status === 'playing' && p;
     return {
       bossId: who ? who.id : '',
-      bossName: who ? who.name : '',
+      bossName: who ? G.shownName(who.name) : '',
       look: party.look,
       picks: party.picks,
       cds: on ? p.cds.map((v) => Math.round(v * 10) / 10) : [],

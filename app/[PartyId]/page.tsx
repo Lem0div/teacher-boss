@@ -9,7 +9,8 @@ import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
 import Movement from '@/shared/movement';
 import Roll, { type Perk } from '@/shared/roll';
-import { BULLET_COLORS, dashPips, bone, kkMark, skeletonArt, ball, slotIcon, PROOF, drawProof, wheel, wheelRot, ROLL_VIEW, bigNum,
+import Builder from '@/shared/builder';
+import { BULLET_COLORS, dashPips, bone, kkMark, skeletonArt, robotArt, toyBlock, devTag, ball, slotIcon, PROOF, drawProof, wheel, wheelRot, ROLL_VIEW, bigNum,
   BASIC_ICON,
   BOSS_BOX,
   INK,
@@ -38,6 +39,8 @@ type PState = 'alive' | 'respawning' | 'out' | 'down';
 type PPlayer = {
   id: string;
   name: string;
+  dev?: boolean; // 히든 이름이면 "개발자" 이름표
+  bd?: [string, number[], number[]]; // 빌더: 쌓은 블록, 블록과 조합의 남은 쿨타임(ms)
   color: string;
   job: string;
   x: number;
@@ -169,7 +172,7 @@ type Result = {
   rank: string;
   time: number;
   bossLeft: number;
-  players: { name: string; color: string; job: string; dealt: number; revives: number }[];
+  players: { name: string; dev?: boolean; color: string; job: string; dealt: number; revives: number }[];
 };
 
 // ---------- 화면 효과 ----------
@@ -257,7 +260,7 @@ export default function PartyPage() {
   const [teacher, setTeacher] = useState<Teacher | null>(null);
   const [diff, setDiff] = useState<Diff | null>(null);
   const [config, setConfig] = useState<Config | null>(null);
-  const [players, setPlayers] = useState<{ id: string; name: string; color: string; job: string }[]>([]);
+  const [players, setPlayers] = useState<{ id: string; name: string; dev?: boolean; color: string; job: string }[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [result, setResult] = useState<Result | null>(null);
   const [copied, setCopied] = useState(false);
@@ -301,6 +304,8 @@ export default function PartyPage() {
     let reportAt = 0;
     let sentEp = -1;
     let rtt = 0;
+    const blockReady: Record<string, number> = {}; // 빌더 블록
+    let blockAt = 0;
     const skillReadyAt = { q: 0, e: 0 }; // 서버 답이 오기 전에도 쿨타임이 바로 돌게
     let newSnap = false;
     const rp = new Map<string, { x: number; y: number }>();
@@ -356,7 +361,7 @@ export default function PartyPage() {
 
     // ---------- 소리 (lib/sound.ts) ----------
     // 직업마다 기본 공격 소리 높이가 다름
-    const SHOT_PITCH: Record<string, number> = { model: 1, cram: 1.5, sports: 0.75, notes: 1.25, honor: 0.55, leader: 1.15, necro: 0.85, kk: 1.35 };
+    const SHOT_PITCH: Record<string, number> = { model: 1, cram: 1.5, sports: 0.75, notes: 1.25, honor: 0.55, leader: 1.15, necro: 0.85, builder: 1.15, kk: 1.35 };
     // 멀리서 난 소리는 작게
     const near = (x: number, y: number) => (amBoss() ? 0.8 : clampN(1.15 - Math.hypot(x - local.x, y - local.y) / 1300, 0.35, 1));
     let ultReady = true;
@@ -649,6 +654,55 @@ export default function PartyPage() {
             burst(n(2), n(3), 6, '#ffffff', 120, 4, 0.3);
             ring(n(2), n(3), 10, 'rgba(43,34,51,0.5)', 0.25, 1.5, 2);
           }
+          break;
+        case 'bz': {
+          // 하늘에서 떨어지는 공격
+          const x = n(1);
+          const y = n(2);
+          if (e[3] === 'met') {
+            fx.lasers.push({ x: x + 150, y: y - 420, ang: Math.atan2(420, -150), len: 446, color: Builder.BLOCKS[Math.floor(Math.random() * 8)].color, life: 0.2, w: 16 });
+            burst(x, y, 10, ['#ffd84d', '#a45bff', '#ffffff'], 260, 6, 0.4);
+            boom(x, y, 34, '', '#ffd84d', 0.25);
+            fx.shake = Math.max(fx.shake, 3);
+          } else if (e[3] === 'bolt') {
+            fx.lasers.push({ x: x + 30, y: y - 700, ang: Math.atan2(700, -30), len: 700, color: '#ffc61a', life: 0.22, w: 26 });
+            boom(x, y, 46, '찌릿', '#fff3a0', 0.3);
+            fx.shake = Math.max(fx.shake, 5);
+            sfx('laser', 1.3, 0.35);
+          } else if (e[3] === 'nuke') {
+            boom(x, y, 330, '콰아앙!', '#ff9f1c', 0.9);
+            ring(x, y, 80, '#ff5d4a', 0.9, 9, 14);
+            burst(x, y, 90, Builder.BLOCKS.map((k) => k.color), 620, 9, 1.1);
+            fx.flash = 1;
+            fx.flashColor = '255,240,200';
+            fx.shake = Math.max(fx.shake, 26);
+            sfx('boom', 0.7);
+          } else if (e[3] === 'bug') {
+            boom(x, y, 100, '버그!', '#3dbf6e', 0.9);
+            burst(x, y, 30, ['#3dbf6e', '#2b2233'], 260, 6, 0.8);
+            sfx('good');
+          } else {
+            floater(x, y - 60, '3… 2… 1…', '#ff5d4a', 34, 1.4);
+            ring(x, y, 170, '#ff5d4a', 1.4, -0.7, 8);
+          }
+          break;
+        }
+        case 'cb': {
+          const c = Builder.COMBOS[n(4)];
+          const cols = [...c.seq].map((k) => Builder.BLOCKS.find((b) => b.key === k)?.color || '#ffd84d');
+          cols.forEach((col, i) => ring(n(2), n(3), 26 + i * 12, col, 0.55 + i * 0.05, 1.6, 6));
+          burst(n(2), n(3), 26, [...cols, '#ffffff'], 330, 7, 0.7);
+          floater(n(2), n(3) - 58, `${c.name}${c.id === 'final' ? '' : '!'}`, cols[0], c.id === 'final' ? 46 : 32, 1.2);
+          if (c.id === 'final') {
+            const p = playerOf(String(e[1]));
+            fx.banners = [{ title: c.name, sub: p?.name || '', job: 'builder', color: '#ffb020', life: BANNER_LIFE }];
+            sfx('ult');
+          } else sfx(String(e[1]) === socket.id ? 'good' : 'pop');
+          fx.shake = Math.max(fx.shake, 6);
+          break;
+        }
+        case 'cbno':
+          if (String(e[1]) === socket.id) floater(local.x, local.y - 50, `${Builder.COMBOS[n(2)].name} 아직!`, '#9aa0ad', 20, 0.8);
           break;
         case 'sk':
           if (e[4] === 'empower') {
@@ -981,7 +1035,7 @@ export default function PartyPage() {
       const key = s.players.map((p) => p.id + p.job + p.name).join('|');
       if (key !== rosterKey) {
         rosterKey = key;
-        setPlayers(s.players.map((p) => ({ id: p.id, name: p.name, color: p.color, job: p.job })));
+        setPlayers(s.players.map((p) => ({ id: p.id, name: p.name, dev: p.dev, color: p.color, job: p.job })));
       }
       if (s.pvp) {
         const v = s.pvp;
@@ -1038,7 +1092,7 @@ export default function PartyPage() {
             rank: s.rank,
             time: s.time,
             bossLeft: s.boss ? Math.max(0, Math.round((s.boss.hp / s.boss.maxHp) * 100)) : 0,
-            players: s.players.map((p) => ({ name: p.name, color: p.color, job: p.job, dealt: p.dealt, revives: p.revives || 0 })),
+            players: s.players.map((p) => ({ name: p.name, dev: p.dev, color: p.color, job: p.job, dealt: p.dealt, revives: p.revives || 0 })),
           });
         }
       } else if (resultShown) {
@@ -1207,6 +1261,29 @@ export default function PartyPage() {
           return;
         }
         if (code === 'Escape') aimSlot = -1;
+      }
+
+      // 빌더: 블록 8개
+      const bk = me?.bd && /^Key[QERTZXCV]$/.test(code) && !e.ctrlKey && !e.metaKey ? code[3].toLowerCase() : '';
+      if (bk) {
+        const now = Date.now();
+        if (e.repeat || introOn() || !me || me.state !== 'alive' || s?.status !== 'playing' || now - typedAt < 700 || now - blockAt < Builder.GAP) return;
+        blockAt = now;
+        const ang = aimAngle();
+        socket.emit('skill', { key: bk, angle: ang });
+        const i = Builder.BLOCKS.findIndex((k) => k.key === bk);
+        const b = Builder.BLOCKS[i];
+        const job = jobOf(me.job);
+        sfx('pop', 0.8 + i * 0.1);
+        burst(local.x, local.y - 20, 5, [b.color, '#ffffff'], 130, 4, 0.3);
+        if (!job || (me.bd?.[1][i] ?? 0) > 0 || now < (blockReady[bk] || 0)) return; // 쿨타임 중이면 쌓기만
+        blockReady[bk] = now + b.cd - 60;
+        if (b.type === 'big') fireLocal(job, b, ang, 2);
+        else if (b.type === 'spread') fireLocal(job, b, ang, 4);
+        else if (b.type === 'laser') fx.lasers.push({ x: local.x, y: local.y, ang, len: 2200, color: b.color, life: 0.32, w: 22 });
+        else if (b.type === 'barrier') ring(local.x, local.y, b.radius || 100, b.color, 0.45, 0.25, 5);
+        sfx(SKILL_SFX[b.type] || 'skill');
+        return;
       }
 
       const sk = skillMap[code];
@@ -2824,6 +2901,13 @@ export default function PartyPage() {
       ctx.roundRect(-tail, -r * 0.55, tail, r * 1.1, r * 0.55);
       ctx.fill();
       ctx.restore();
+      if (id === 'builder' && kind !== 3) {
+        ctx.rotate(t * (kind === 2 ? 7 : 10) + (kind === 5 ? 0 : x * 0.01));
+        const col = kind === 2 ? '#ff5d4a' : kind === 5 ? '#4c9bff' : kind === 4 ? '#a45bff' : Builder.BLOCKS[Math.abs(Math.round(vx * 0.031 + vy * 0.017)) % 8].color;
+        toyBlock(ctx, 0, 0, kind === 2 ? r * 2.1 : Math.max(13, r * 2), col, 1.8);
+        ctx.restore();
+        return;
+      }
       if (kind === 1) {
         // 형광펜 획
         ctx.rotate(ang);
@@ -2990,6 +3074,73 @@ export default function PartyPage() {
       ctx.stroke();
       txt(ctx, key, x - 6 + kw / 2, y + 4, 12, INK, 'center');
       txt(ctx, label, x + size / 2, y + size + 16, 12, ready || active ? INK : 'rgba(43,34,51,0.5)', 'center', '#fff', 'title', 4);
+    };
+
+    // 빌더: 블록 8칸 + 쌓은 블록 + 조합표
+    const drawBuilder = (ctx: Ctx, me: PPlayer, job: Job, x0: number, yS: number, S: number, gap: number, nowMs: number, t: number) => {
+      const [seq, cds] = me.bd!;
+      // 지금 쌓은 것에서 이어지는 조합의 다음 블록
+      const prog = Builder.COMBOS.map((c, i) => ((me.bd![2][i] ?? 0) > 0 ? 0 : Builder.progress(seq, c.seq)));
+      const best = Math.max(...prog);
+      const next = new Set(best > 1 ? Builder.COMBOS.filter((_, i) => prog[i] === best).map((c) => c.seq[best]) : []);
+      Builder.BLOCKS.forEach((b, i) => {
+        const x = x0 + i * (S + gap);
+        drawSlot(ctx, x, yS, S, b.key.toUpperCase(), b.icon, b.name, Math.max(cds[i], (blockReady[b.key] || 0) - nowMs), b.cd, b.color);
+        if (!next.has(b.key)) return;
+        ctx.save();
+        ctx.lineWidth = 4;
+        ctx.setLineDash([9, 7]);
+        ctx.lineDashOffset = -t * 45;
+        ctx.strokeStyle = b.color;
+        ctx.beginPath();
+        ctx.roundRect(x - 4, yS - 4, S + 8, S + 8, 13);
+        ctx.stroke();
+        ctx.restore();
+        txt(ctx, '다음!', x + S / 2, yS - 15 - Math.abs(Math.sin(t * 6)) * 4, 13, b.color, 'center', INK, 'title', 4);
+      });
+      if (!seq) return;
+      const w = 25;
+      const bx = W / 2 - ((seq.length - 1) * w) / 2;
+      card(ctx, bx - 20, yS - 63, (seq.length - 1) * w + 40, 32, 'rgba(255,253,247,0.92)', 10, 2);
+      [...seq].forEach((k, i) => drawArt(ctx, iconArt(`blk:${k}`), bx + i * w, yS - 47, 12, 12, { scale: 0.95 }));
+    };
+    const drawRecipes = (ctx: Ctx, me: PPlayer, y0: number) => {
+      const [seq, , cds] = me.bd!;
+      const h = clampN((H - 128 - y0 - 24) / Builder.COMBOS.length, 13, 18);
+      const w = 170;
+      const x = W - w - 8;
+      ctx.save();
+      ctx.globalAlpha *= 0.93;
+      card(ctx, x, y0, w, 22 + h * Builder.COMBOS.length, '#fffdf7', 10, 2);
+      ctx.restore();
+      txt(ctx, '조합표', x + 10, y0 + 16, 13, INK, 'left');
+      Builder.COMBOS.forEach((c, i) => {
+        const y = y0 + 21 + i * h;
+        const wait = cds[i];
+        const n = wait > 0 ? 0 : Builder.progress(seq, c.seq);
+        if (n > 1) {
+          ctx.fillStyle = '#ffe98a';
+          ctx.beginPath();
+          ctx.roundRect(x + 4, y, w - 8, h - 1, 4);
+          ctx.fill();
+        }
+        const cw = c.seq.length > 3 ? 11 : 15;
+        [...c.seq].forEach((k, j) => {
+          const b = Builder.BLOCKS.find((q) => q.key === k)!;
+          ctx.globalAlpha = wait > 0 ? 0.35 : 1;
+          ctx.beginPath();
+          ctx.roundRect(x + 8 + j * cw, y + 1, cw - 1, h - 3, 3);
+          ctx.fillStyle = b.color;
+          ctx.fill();
+          ctx.lineWidth = j < n ? 2 : 1;
+          ctx.strokeStyle = INK;
+          ctx.stroke();
+          txt(ctx, k.toUpperCase(), x + 8 + j * cw + (cw - 1) / 2, y + h / 2 + 3, cw > 12 ? 10 : 8, '#ffffff', 'center', INK, 'title', 2.5);
+          ctx.globalAlpha = 1;
+        });
+        txt(ctx, c.name, x + 14 + c.seq.length * cw, y + h / 2 + 4, 11, wait > 0 ? 'rgba(43,34,51,0.4)' : INK, 'left');
+        if (wait > 0) txt(ctx, String(Math.ceil(wait / 1000)), x + w - 9, y + h / 2 + 4, 11, 'rgba(43,34,51,0.55)', 'right');
+      });
     };
 
     // ======================= 렌더 루프 =======================
@@ -3350,7 +3501,7 @@ export default function PartyPage() {
             ctx.save();
             ctx.translate(q.x + q.face * lunge * 7 * sc, q.y - hop);
             ctx.scale(q.face, 1);
-            drawArt(ctx, skeletonArt(step, !!a[4], !!a[8]), 0, 0, u ? 24 : 20, u ? 26 : 20, { scale: sc, rot: u ? lunge * 0.3 : step < 0 ? 0 : a[6] ? 0.22 : 0.06 });
+            drawArt(ctx, a[10] ? robotArt(step) : skeletonArt(step, !!a[4], !!a[8]), 0, 0, a[10] ? 26 : u ? 24 : 20, a[10] ? 28 : u ? 26 : 20, { scale: sc, rot: u ? lunge * 0.3 : step < 0 ? 0 : a[6] ? 0.22 : 0.06 });
             ctx.restore();
           }
           };
@@ -3510,7 +3661,8 @@ export default function PartyPage() {
                   ctx.globalAlpha = 1;
                 }
               });
-            txt(ctx, p.name, pos.x, pos.y - 42, 13, isMe ? RED : INK, 'center', '#fff', 'title', 4);
+            if (p.dev) devTag(ctx, pos.x, pos.y - 44, 13, t);
+            else txt(ctx, p.name, pos.x, pos.y - 42, 13, isMe ? RED : INK, 'center', '#fff', 'title', 4);
           }
 
           // 중거리 직업: 내 사거리 표시
@@ -3899,6 +4051,10 @@ export default function PartyPage() {
             drawDamage(ctx, s, 50 + (s.seal ? 70 : frozen ? 40 : 0));
             ctx.restore();
             if (playing) drawMinimap(ctx, s, posOf);
+            {
+              const me = s.players.find((p) => p.id === socket.id);
+              if (playing && me?.bd && me.state !== 'out') drawRecipes(ctx, me, 50 + (s.seal ? 70 : frozen ? 40 : 0) + 36 + s.players.length * 27);
+            }
 
             // 파티원
             s.players.forEach((p, i) => {
@@ -3912,7 +4068,8 @@ export default function PartyPage() {
               ctx.clip();
               drawArt(ctx, playerArt(p.job, p.color, 0, true), 28, y + 21, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 0.72 });
               ctx.restore();
-              txt(ctx, p.name, 50, y + 16, 13, isMe ? RED : INK, 'left');
+              if (p.dev) devTag(ctx, 84, y + 15, 11, t);
+              else txt(ctx, p.name, 50, y + 16, 13, isMe ? RED : INK, 'left');
               if (p.state === 'out') txt(ctx, '탈락', 170, y + 16, 12, INK, 'right');
               else for (let h = 0; h < p.lives; h++) heart(ctx, 166 - h * 12, y + 11, 4.5, '#ff6b81');
               const gv = ghostOf('p:' + p.id, p.hp, p.maxHp, dt);
@@ -3973,17 +4130,21 @@ export default function PartyPage() {
 
             // 내 스킬바 (관전 중에는 관전 안내가 그 자리에 나온다)
             if (myS && myS.state !== 'out' && myS.state !== 'down' && playing && myJob && !(spectating && target)) {
-              const near = myS.state === 'alive' && (local.y - cam.y) * cam.z + H / 2 > H - 110 && Math.abs((local.x - cam.x) * cam.z) < 210;
+              const near = myS.state === 'alive' && (local.y - cam.y) * cam.z + H / 2 > H - 110 && Math.abs((local.x - cam.x) * cam.z) < (myS.bd ? 340 : 210);
               ctx.globalAlpha = near ? 0.28 : 1;
               const S = 50;
               const R = 60;
               const gap = 14;
-              const total = S * 4 + R + gap * 4;
+              const total = myS.bd ? S * 10 + gap * 9 : S * 4 + R + gap * 4;
               let x = W / 2 - total / 2;
               const yS = H - 84;
               const rollText = (i: number) => (myS.roll ? rollView(shownRoll(myS.id, myS.roll), i, !!s.pvp) : '');
-              drawSlot(ctx, x, yS + (R - S), S, '자동', BASIC_ICON[myJob.id] || 'star', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myS.pets ? `해골 ${myS.pets.toLocaleString()}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
+              drawSlot(ctx, x, yS + (R - S), S, '자동', BASIC_ICON[myJob.id] || 'star', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myS.pets ? `${myS.bd ? '로봇' : '해골'} ${myS.pets.toLocaleString()}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
               x += S + gap;
+              if (myS.bd) {
+                drawBuilder(ctx, myS, myJob, x, yS + (R - S), S, gap, nowMs, t);
+                x += (S + gap) * 8;
+              } else {
               drawSlot(ctx, x, yS + (R - S), S, 'Q', slotIcon(myJob.id, myJob.q), rollText(0) || myJob.q.name, (myS.pets || 0) >= (myJob.q.always || Infinity) ? 0 : Math.max(myS.cdQ, skillReadyAt.q - nowMs), cdOf(myS, myJob.q), myJob.color);
               x += S + gap;
               drawSlot(ctx, x, yS + (R - S), S, 'E', slotIcon(myJob.id, myJob.e), rollText(1) || myJob.e.name, autoOn(myS, myJob.e) ? 0 : Math.max(myS.cdE, skillReadyAt.e - nowMs), cdOf(myS, myJob.e), myJob.color);
@@ -4027,6 +4188,7 @@ export default function PartyPage() {
                 txt(ctx, myS.cdR ? String(Math.ceil(myS.cdR / 1000)) : `${Math.floor(uf * 100)}%`, x + R / 2, yS + R / 2 + 7, 17, INK, 'center', '#fff', 'title', 4);
               } else txt(ctx, freeR ? '무제한!' : 'READY!', x + R / 2, yS - 14, 14, '#e09a00', 'center', INK, 'title', 4);
               x += R + gap;
+              }
               const dk = myDash();
               drawSlot(ctx, x, yS + (R - S), S, 'SPACE', 'dash', '대시', dk.free ? 0 : Math.max(0, dashWait(nowMs) - (dk.max - 1) * dk.cd), dk.cd, '#4c9bff');
               if (dk.free || dk.max > 4) txt(ctx, dk.free ? '무제한!' : `${Math.max(0, dk.max - Math.ceil(dashWait(nowMs) / dk.cd))} / ${dk.max}`, x + S / 2, yS + (R - S) - 14, 14, '#4c9bff', 'center', INK, 'title', 4);
@@ -4209,7 +4371,7 @@ export default function PartyPage() {
                         <div key={p.id} className="slot" style={cssVar(p.color)}>
                           <PlayerSprite job={p.job} color={p.color} scale={0.7} />
                           <span>
-                            <span style={{ color: p.id === myId ? '#e8475f' : undefined }}>{p.name}</span>
+                            <span className={p.dev ? 'dev-tag' : ''} style={{ color: p.id === myId && !p.dev ? '#e8475f' : undefined }}>{p.name}</span>
                             <small>{jobOf(p.job)?.name}</small>
                           </span>
                         </div>
@@ -4322,7 +4484,7 @@ export default function PartyPage() {
                         )}
                         <PlayerSprite job={p.job} color={p.color} scale={0.8} />
                         <span>
-                          <span style={{ color: p.id === myId ? '#e8475f' : undefined }}>{p.name}</span>
+                          <span className={p.dev ? 'dev-tag' : ''} style={{ color: p.id === myId && !p.dev ? '#e8475f' : undefined }}>{p.name}</span>
                           <small>
                             {j?.name} · {j?.role}
                           </small>
@@ -4403,7 +4565,7 @@ export default function PartyPage() {
                           <div key={i} className="stat-line" style={{ ...cssVar(p.color), animationDelay: `${0.2 + i * 0.08}s` }}>
                             <PlayerSprite job={p.job} color={p.color} scale={0.72} />
                             <span className="nm">
-                              {p.name}
+                              <span className={p.dev ? 'dev-tag' : ''}>{p.name}</span>
                               <br />
                               <small className="muted">{j?.name}</small>
                             </span>

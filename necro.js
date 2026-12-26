@@ -136,6 +136,6 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable, isAuto }) => {
     const u = (party.bt - a.struck) / (a.big ? CFG.BIG.hitS : CFG.HIT_S);
     return u >= 0 && u < 1.1 ? a.side2 * Math.max(1, Math.min(100, Math.round(u * 100))) : 0;
   };
-  const view = (party, now) => party.allies.map((a) => [Math.round(a.x), Math.round(a.y), Math.round(a.vx), Math.round(a.vy), a.big ? 1 : 0, a.id, a.rush ? 1 : 0, a.n, party.players.has(a.owner) && power(party.players.get(a.owner), now) > 1 ? 1 : 0, swing(party, a)]);
+  const view = (party, now) => party.allies.map((a) => [Math.round(a.x), Math.round(a.y), Math.round(a.vx), Math.round(a.vy), a.big ? 1 : 0, a.id, a.rush ? 1 : 0, a.n, party.players.has(a.owner) && power(party.players.get(a.owner), now) > 1 ? 1 : 0, swing(party, a), party.players.get(a.owner)?.job.build ? 1 : 0]);
   return { CFG, power, summon, burst, update, view };
 };

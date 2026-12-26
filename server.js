@@ -14,6 +14,8 @@ const TICK_MS = 1000 / 30;
 const DT = TICK_MS / 1000;
 
 app.prepare().then(() => {
+  // 순위표에도 히든 이름은 "개발자" 로
+  const leaders = () => LB.all().map((e) => ({ ...e, players: e.players.map((p) => ({ ...p, name: G.shownName(p.name) })) }));
   LB.load(); // 기다리지 않음: DB 가 느려도 게임은 바로 켜진다
   const httpServer = createServer((req, res) => handle(req, res));
   const io = new Server(httpServer);
@@ -81,7 +83,7 @@ app.prepare().then(() => {
       });
       socket.join('lobby');
       socket.emit('parties', partiesList());
-      socket.emit('leaderboard', LB.all());
+      socket.emit('leaderboard', leaders());
     });
 
     socket.on('lobbyJob', (job) => {
@@ -144,7 +146,7 @@ app.prepare().then(() => {
     });
     socket.on('skill', ({ key, angle } = {}) => {
       const party = partyOf(socket);
-      if (party && (key === 'q' || key === 'e' || key === 'r')) G.skill(party, socket.id, key, angle, Date.now());
+      if (party && typeof key === 'string' && /^[qertzxcv]$/.test(key)) G.skill(party, socket.id, key, angle, Date.now());
     });
 
     // PVP: 보스 하기, 보스 꾸미기(선생님 모습, 스킬 6개), 보스 조준과 스킬
@@ -192,7 +194,7 @@ app.prepare().then(() => {
 
     io.to('lobby').emit(
       'lobbyState',
-      [...lobby.values()].map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, color: p.color, job: p.job }))
+      [...lobby.values()].map((p) => ({ id: p.id, name: G.shownName(p.name), dev: G.isDev(p.name) || undefined, x: p.x, y: p.y, color: p.color, job: p.job }))
     );
 
     let removed = false;
@@ -204,7 +206,7 @@ app.prepare().then(() => {
       }
       const was = party.status;
       G.update(party, now, DT);
-      if (was === 'playing' && party.status !== 'playing' && !party.pvp && !party.teacher.dummy && ![...party.players.values()].some((p) => p.job.hidden) && LB.add(G.result(party, now))) io.to('lobby').emit('leaderboard', LB.all());
+      if (was === 'playing' && party.status !== 'playing' && !party.pvp && !party.teacher.dummy && ![...party.players.values()].some((p) => p.job.hidden) && LB.add(G.result(party, now))) io.to('lobby').emit('leaderboard', leaders());
       io.to(party.id).emit('partyState', G.snapshot(party, now));
       party.events = [];
     }

@@ -29,6 +29,7 @@
 // hidden: 이 이름인 사람만 쓸 수 있는 히든 직업 (소문자로 적기. 대소문자는 상관없음)
 // 기본 공격 speed: 탄 속도(px/초)
 // range: 사거리(px). 있으면 그만큼만 날아가고 사라진다 (없으면 화면 끝까지)
+const { BLOCKS } = require('./shared/builder');
 module.exports = [
   {
     id: 'model',
@@ -144,5 +145,22 @@ module.exports = [
     q: { name: 'kk의 발표 룰렛', type: 'roll', stat: 'perk', cd: 1000 },
     e: { name: 'kk의 발표 룰렛', type: 'roll', stat: 'rate', cd: 1000 },
     ult: { name: '산타 돌격', desc: '우리 편 산타가 3번 돌진하며 탄을 지움 (쿨 20초, 속도 만랩이면 무제한)', type: 'sled', max: 100, cd: 20000, dmg: 150, passes: 3 },
+  },
+  {
+    id: 'builder',
+    name: '빌더',
+    role: '개발자',
+    level: 3,
+    color: '#ffb020',
+    hp: 15,
+    move: 1.15,
+    hidden: 'developer',
+    build: true, // 스킬이 Q E R 이 아니라 블록 8개 (shared/builder.js)
+    desc: '히든 캐릭터! 블록 스킬이 Q E R T Z X C V 8개. 순서대로 누르면 조합 스킬 17개가 터진다. 같은 블록 3번이면 그 블록의 큰 기술, 8개를 차례로 다 누르면 작품 완성!',
+    basic: { name: '블록 던지기', cd: 170, dmg: 14, speed: 850, r: 6, count: 1, spread: 0 },
+    q: BLOCKS[0],
+    e: BLOCKS[1],
+    // dps·width: 용의 숨결, dmgMul: 무적 별, dmg: 블록 태풍의 도는 블록
+    ult: { name: '작품 완성!', desc: 'Q E R T Z X C V 를 차례로', type: 'build', max: 100, dps: 420, width: 30, dmgMul: 3, dmg: { 0: 25, 4: 25, 2: 80 } },
   },
 ];

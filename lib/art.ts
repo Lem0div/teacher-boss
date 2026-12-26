@@ -2,6 +2,8 @@
 // 캐릭터/선생님/아이콘/탄은 미리 작은 캔버스에 3배 해상도로 그려두고(캐시), 하얀 스티커 테두리를 두른다.
 // 선은 전부 진한 잉크색(INK)으로 두껍게, 색은 단색으로 깔끔하게.
 
+import Builder from '@/shared/builder';
+
 export const INK = '#2b2233';
 export const PAPER = '#fbf6ea';
 const SKIN = '#ffd9b8';
@@ -331,6 +333,21 @@ function drawPlayer(ctx: Ctx, job: string, color: string, frame: number) {
         dice(ctx, 15, y, 5, y > 0 ? '#ffffff' : '#ff8fa3');
         hand(9, y * 0.9);
       }
+      break;
+    case 'builder':
+      // 노란 안전모 + 장난감 블록 + 망치
+      circle(ctx, -3.5, 0, 10.5, '#ffd84d', 2.2);
+      ellipse(ctx, 5.5, 0, 3, 8.5, 0, '#ffb020', 1.8);
+      rrect(ctx, -12.5, -2.2, 16, 4.4, 2, '#fff3b0', 1.6);
+      rrect(ctx, 3, 11.2, 15, 3.4, 1.5, '#a5673f', 1.8);
+      rrect(ctx, 15, 7.4, 6.5, 11, 1.8, '#c3c8d4', 2);
+      ctx.save();
+      ctx.translate(14, -12);
+      ctx.rotate(Math.PI / 2);
+      toyBlock(ctx, 0, 0, 10, '#ff5d4a', 1.7);
+      ctx.restore();
+      hand(6, 13);
+      hand(8, -11);
       break;
     case 'necro':
       // 보라색 두건 + 해골 지팡이
@@ -695,8 +712,70 @@ export function bossArt(id: string, color: string, mood: number) {
 }
 
 // ---------- 아이콘 (24 x 24) ----------
+// 장난감 블록. s: 폭
+export function toyBlock(ctx: Ctx, x: number, y: number, s: number, color: string, lw = 1.8) {
+  for (const k of [-0.24, 0.24]) rrect(ctx, x + k * s - s * 0.13, y - s * 0.52, s * 0.26, s * 0.2, s * 0.05, color, lw);
+  rrect(ctx, x - s / 2, y - s * 0.36, s, s * 0.8, s * 0.1, color, lw);
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.fillRect(x - s * 0.4, y - s * 0.27, s * 0.8, s * 0.1);
+}
+const BLOCK_SIGN: Record<string, string> = { e: 'laser', z: 'guard', x: 'heart', c: 'dash' };
 function drawIcon(ctx: Ctx, name: string) {
   const Y = '#ffd84d';
+  if (name.startsWith('blk:')) {
+    const b = Builder.BLOCKS.find((k) => k.key === name[4]);
+    toyBlock(ctx, 12, 12.5, 21, b?.color || Y, 1.8);
+    ctx.save();
+    ctx.translate(12, 14);
+    ctx.scale(0.55, 0.55);
+    ctx.translate(-12, -12);
+    if (name[4] === 'q') {
+      ctx.beginPath();
+      ctx.moveTo(12, 0);
+      ctx.quadraticCurveTo(22, 10, 19, 17);
+      ctx.quadraticCurveTo(12, 28, 5, 17);
+      ctx.quadraticCurveTo(3, 11, 8, 8);
+      ctx.quadraticCurveTo(11, 6, 12, 0);
+      ctx.closePath();
+      path(ctx, '#ffd84d', 2.6);
+    } else if (name[4] === 'r') {
+      for (const [w, c] of [[6, INK], [2.8, '#ffffff']] as const) {
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+          const p = (d: number, o: number) => [12 + Math.cos(a + o) * d, 12 + Math.sin(a + o) * d] as const;
+          ctx.moveTo(12, 12);
+          ctx.lineTo(...p(12, 0));
+          ctx.moveTo(...p(11, 0.4));
+          ctx.lineTo(...p(7, 0));
+          ctx.lineTo(...p(11, -0.4));
+        }
+        path(ctx, null, w, c);
+      }
+    } else if (name[4] === 't') {
+      ctx.beginPath();
+      ctx.moveTo(12, 0);
+      ctx.quadraticCurveTo(19, 7, 17, 18);
+      ctx.lineTo(22, 23);
+      ctx.lineTo(2, 23);
+      ctx.lineTo(7, 18);
+      ctx.quadraticCurveTo(5, 7, 12, 0);
+      ctx.closePath();
+      path(ctx, '#ffffff', 2.6);
+      circle(ctx, 12, 11, 2.8, '#56c2f5', 2);
+    } else if (name[4] === 'v') {
+      star(ctx, 12, 12, 12);
+      path(ctx, Y, 2.6);
+    } else drawIcon(ctx, BLOCK_SIGN[name[4]] || 'heart');
+    ctx.restore();
+    return;
+  }
+  if (name === 'build') {
+    toyBlock(ctx, 6.5, 17.5, 10.5, '#4c9bff', 1.7);
+    toyBlock(ctx, 17.5, 17.5, 10.5, '#ff5d4a', 1.7);
+    toyBlock(ctx, 12, 8, 10.5, Y, 1.7);
+    return;
+  }
   switch (name) {
     case 'ball':
       ball(ctx, 12, 12, 9);
@@ -1168,6 +1247,79 @@ export function skeletonArt(frame: number, big: boolean, hot = false) {
   }, big ? 1.2 : 2);
 }
 
+// 빌더가 조립한 블록 로봇. frame 0~7 걸음, 10~17 때리기 (skeletonArt 와 같은 번호). 오른쪽을 본다. 기준점 26,28
+export function robotArt(frame: number) {
+  return sticker(`rb:${frame}`, 60, 58, (ctx) => {
+    ctx.translate(26, 28);
+    const hit = frame >= 10 ? frame - 10 : -1;
+    const sw = hit >= 0 ? 4 : frame < 0 ? 0 : Math.sin((frame / 8) * Math.PI * 2) * 5;
+    for (const k of [-1, 1]) {
+      const x = k * (frame < 0 ? 5 : sw);
+      rrect(ctx, x - 3.5, 12, 7, 9, 1.5, '#4c9bff', 1.8);
+      rrect(ctx, x - 4, 19, 10, 5, 2, '#2f6fd0', 1.8);
+    }
+    const g = hit >= 0 ? [0.5, 0.7, 0.4, -0.1, -0.8, -1.4, -1.9, -2.1][hit] : 1.2 - sw * 0.1;
+    const arm = (a: number, c: string) => {
+      ctx.save();
+      ctx.translate(0, 3);
+      ctx.rotate(a);
+      rrect(ctx, 0, -3, 15, 6, 2, c, 1.8);
+      toyBlock(ctx, 19, 0, 9, '#ff5d4a', 1.8);
+      ctx.restore();
+    };
+    arm(hit >= 0 ? 0.9 : 1.2 + sw * 0.1, '#2a9f58');
+    toyBlock(ctx, 0, 5, 19, '#3dbf6e', 2);
+    toyBlock(ctx, 0, -10, 16, '#ffd84d', 2);
+    for (const x of [1, 6]) circle(ctx, x, -10, 1.9, INK, 0, null);
+    if (hit === 0 || hit === 1) {
+      ctx.beginPath();
+      ctx.arc(0, 3, 26, hit ? -0.3 : -1.5, g);
+      path(ctx, null, hit ? 2 : 4.5, '#ffd84d');
+    }
+    arm(g, '#3dbf6e');
+  }, 1.4);
+}
+
+// "개발자" 이름표: 무지개로 흐르는 알약. (x, y) 는 글자 가운데 바닥
+export function devTag(ctx: Ctx, x: number, y: number, size: number, t: number, label = '개발자') {
+  ctx.save();
+  ctx.font = font(size, 'title');
+  const tw = ctx.measureText(label).width;
+  const w = tw + size * 2.1;
+  const h = size * 1.5;
+  const x0 = x - w / 2;
+  const y0 = y - size * 1.12;
+  const g = ctx.createLinearGradient(x0, 0, x0 + w, 0);
+  const C = ['#ff6fa8', '#ffb020', '#3dbf6e', '#4c9bff', '#a45bff', '#ff6fa8'];
+  const off = (t * 0.25) % 1;
+  // 색이 옆으로 흐르게 0~1 사이를 잘게 나눠 칠한다
+  for (let i = 0; i <= 10; i++) {
+    const f = ((i / 10 + off) % 1) * 5;
+    const a = rgb(C[Math.floor(f)]);
+    const b = rgb(C[Math.min(5, Math.floor(f) + 1)]);
+    g.addColorStop(i / 10, `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * (f % 1))).join(',')})`);
+  }
+  ctx.beginPath();
+  ctx.roundRect(x0 - 2, y0 - 2, w + 4, h + 4, h / 2 + 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.roundRect(x0, y0, w, h, h / 2);
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.lineWidth = Math.max(1.6, size * 0.13);
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  ctx.translate(x0 + size * 0.85, y0 + h / 2);
+  ctx.save();
+  ctx.rotate(Math.sin(t * 3) * 0.35);
+  star(ctx, 0, 0, size * 0.5);
+  path(ctx, '#ffd84d', Math.max(1.3, size * 0.1));
+  ctx.restore();
+  ctx.restore();
+  txt(ctx, label, x + size * 0.45, y, size, '#ffffff', 'center', INK, 'title', Math.max(3, size * 0.28));
+}
+
 // 큰 수 짧게: 12,345 → 1만, 3억, 2조
 export const bigNum = (n: number) => {
   for (const [v, u] of [[1e16, '경'], [1e12, '조'], [1e8, '억'], [1e5, '만']] as const) if (n >= v) return `${Math.floor(n / (u === '만' ? 1e4 : v)).toLocaleString()}${u}`;
@@ -1181,7 +1333,7 @@ export function iconArt(name: string) {
 // 스킬 아이콘 이름 (보통은 스킬 종류 그대로)
 export const skillIcon = (job: string, type?: string) => (job === 'sports' && type === 'big' ? 'ball' : type || 'star');
 // Q 와 E 가 같은 종류(주사위)면 바꾸는 능력치로 구별
-export const slotIcon = (job: string, k: { type?: string; stat?: string }) => (k.type === 'roll' ? (k.stat === 'perk' ? 'rollPerk' : 'rollRate') : skillIcon(job, k.type));
+export const slotIcon = (job: string, k: { type?: string; stat?: string; icon?: string }) => k.icon || (k.type === 'roll' ? (k.stat === 'perk' ? 'rollPerk' : 'rollRate') : skillIcon(job, k.type));
 // 주사위 결과 (game.js 의 ROLL 과 같은 순서)
 export const ROLL_VIEW = [
   { t: 'x0.5', c: '#9aa0ad', r: 0.75, mul: 0.5 },
@@ -1240,6 +1392,7 @@ export const BASIC_ICON: Record<string, string> = {
   leader: 'plane',
   necro: 'raise',
   kk: 'kk',
+  builder: 'build',
 };
 
 // ---------- 보스 탄 (잉크 방울) ----------

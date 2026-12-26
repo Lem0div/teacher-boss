@@ -14,12 +14,13 @@ export type Teacher = {
   minPhases?: number; // 난이도와 상관없이 정해진 페이즈 수
 };
 export type ShotSpec = { speed?: number; r?: number; count?: number; spread?: number; range?: number };
-export type Skill = ShotSpec & { name: string; cd: number; type?: string; dmg?: number; radius?: number; stat?: string; less?: number; min?: number; always?: number; dur?: number; mul?: number; off?: boolean };
+export type Skill = ShotSpec & { name: string; cd: number; type?: string; dmg?: number; radius?: number; stat?: string; less?: number; min?: number; always?: number; dur?: number; mul?: number; off?: boolean; icon?: string };
 export type Job = {
   id: string;
   name: string;
   role: string;
   level: number;
+  build?: boolean; // 빌더: 블록 8개 (shared/builder.js)
   hidden?: string; // 이 이름인 사람만 쓸 수 있는 히든 직업
   color: string;
   hp: number;
