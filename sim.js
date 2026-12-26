@@ -383,7 +383,8 @@ function botAct(party, p, bot, now) {
     const spec = p.job[key];
     if (now < p[key === 'q' ? 'qAt' : 'eAt']) continue;
     let use = true;
-    if (spec.type === 'heal') use = hurtAlly;
+    if (spec.type === 'roll') use = p.roll[spec.stat].k < 2 || now >= p.roll[spec.stat].until;
+    else if (spec.type === 'heal') use = hurtAlly;
     else if (spec.type === 'guard' || spec.type === 'shield' || spec.type === 'haste' || spec.type === 'barrier') use = scared;
     if (use) G.skill(party, p.id, key, ang, now);
   }
@@ -392,6 +393,7 @@ function botAct(party, p, bot, now) {
   if (p.ult >= u.max) {
     let use = true;
     if (u.type === 'convert') use = party.bullets.length >= 25;
+    else if (u.type === 'corpse') use = !b.shield && p.pets >= 30;
     else if (u.type === 'whirl') use = !b.shield;
     else if (u.type === 'rally')
       use = all.some((t) => t.state === 'respawning' || t.state === 'down' || (t.state === 'alive' && t.hp <= t.maxHp - 3));
@@ -404,7 +406,7 @@ function botAct(party, p, bot, now) {
 function runGame(jobIds, teacherId, diffId, level) {
   let now = 1e9;
   const party = G.createParty('sim', teacherId, diffId, now);
-  jobIds.forEach((j, i) => G.addPlayer(party, 'b' + i, 'bot' + i, j));
+  jobIds.forEach((j, i) => G.addPlayer(party, 'b' + i, G.jobOf(j).hidden || 'bot' + i, j));
   const res = G.start(party, now);
   if (res.error) return { error: res.error };
   const bots = jobIds.map(() => makeBot(level));
@@ -462,7 +464,7 @@ function arg(name, def) {
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : def;
 }
 
-const allJobs = G.JOBS.map((j) => j.id);
+const allJobs = G.JOBS.filter((j) => !j.hidden).map((j) => j.id);
 const randomJobs = (k) => () => Array.from({ length: k }, () => allJobs[Math.floor(Math.random() * allJobs.length)]);
 const name = (id) => G.jobOf(id).name;
 const pct = (v) => `${Math.round(v * 100)}%`.padStart(4);

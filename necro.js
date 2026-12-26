@@ -1,0 +1,110 @@
+// 히든 직업 네크로맨서의 해골 부하. 끝없이 나오고 절대 안 죽는다. 궁극기를 쓰면 전부 달려가 터진다.
+const CFG = {
+  // 화면에 따로 그리는 수. 넘으면 있던 해골에 합쳐서 그만큼 세진다 (수는 끝없이 늘지만 서버와 화면이 느려지지 않게)
+  MAX: 60,
+  MAX_BIG: 6,
+  R: 13,
+  SPEED: 330,
+  HIT_S: 1, // 붙어서 때리는 간격(초)
+  RUSH_SPEED: 780,
+  BIG: { r: 42, speed: 250, hitS: 0.5 },
+};
+const BOMB = 2; // 부하 종류: 시간 안에 부숴야 하는 것
+const NUMBER = 3; // 문제의 보기 (해골이 멋대로 고르면 안 됨)
+
+module.exports = ({ C, hitMinion, dealDamage, vulnerable }) => {
+  const mine = (party, id, big) => party.allies.filter((a) => a.owner === id && !!a.big === big && !a.rush);
+
+  // big: 대왕 해골이 한 번에 주는 피해 (보통 해골이면 없음)
+  function summon(party, p, n, big) {
+    for (let i = 0; i < n; i++) {
+      p.pets++;
+      const a = Math.random() * Math.PI * 2;
+      const d = big ? 70 : 30 + Math.random() * 45;
+      const x = Math.max(20, Math.min(C.W - 20, p.x + Math.cos(a) * d));
+      const y = Math.max(20, Math.min(C.H - 20, p.y + Math.sin(a) * d));
+      party.events.push(['al', Math.round(x), Math.round(y), big ? 1 : 0]);
+      const list = mine(party, p.id, !!big);
+      if (list.length >= (big ? CFG.MAX_BIG : CFG.MAX)) {
+        list.reduce((m, o) => (o.n < m.n ? o : m)).n++;
+        continue;
+      }
+      party.allies.push({ id: ++party.aid, owner: p.id, n: 1, x, y, vx: 0, vy: 0, r: big ? CFG.BIG.r : CFG.R, big: big || 0, side: Math.random() * Math.PI * 2, hitAt: 0, rush: 0 });
+    }
+  }
+  // 전부 폭발: 지금까지 소환한 해골이 모두 달려가 터진다
+  function burst(party, p, u) {
+    for (const a of party.allies) if (a.owner === p.id && !a.rush) a.rush = (a.big ? u.bigDmg : u.dmg) * a.n;
+    p.pets = 0;
+  }
+  function kill(party, a) {
+    a.dead = true;
+    party.events.push(['ak', Math.round(a.x), Math.round(a.y)]);
+  }
+
+  function update(party, dt, now) {
+    const b = party.boss;
+    // 가만히 있어도 계속 나온다
+    for (const p of party.players.values()) {
+      const s = p.job.passive;
+      if (!s || p.state !== 'alive') continue;
+      p.summonIn = (p.summonIn ?? 0) - dt;
+      if (p.summonIn <= 0) {
+        p.summonIn += s.every;
+        summon(party, p, 1);
+      }
+    }
+    if (!party.allies.length) return;
+    const open = vulnerable(party);
+    const foes = party.minions.filter((m) => !m.dead && m.kind !== NUMBER);
+    const bomb = foes.find((m) => m.kind === BOMB);
+    const sum = new Map(); // 주인마다 이번 틱에 보스에게 준 피해 (숫자가 너무 많이 뜨지 않게 모아서)
+    for (const a of party.allies) {
+      const p = party.players.get(a.owner);
+      if (!p) {
+        a.dead = true;
+        continue;
+      }
+      // 목표: 부숴야 하는 것 → 가까운 부하 → 선생님. 선생님을 못 때릴 때는 주인 곁을 지킨다
+      let t = bomb;
+      if (!t) {
+        let best = 260;
+        for (const m of foes) {
+          const d = Math.hypot(m.x - a.x, m.y - a.y);
+          if (d < best) {
+            best = d;
+            t = m;
+          }
+        }
+      }
+      const boss = !t && open;
+      const o = t || (boss ? b : p);
+      const reach = (t ? t.r : boss ? C.BOSS_R : 55) + a.r;
+      const tx = o.x + Math.cos(a.side) * reach * 0.8;
+      const ty = o.y + Math.sin(a.side) * reach * 0.8;
+      const d = Math.hypot(tx - a.x, ty - a.y);
+      const sp = Math.min(a.rush ? CFG.RUSH_SPEED : a.big ? CFG.BIG.speed : CFG.SPEED, d * 8);
+      const k = Math.min(1, dt * 7);
+      a.vx += ((d ? (tx - a.x) / d : 0) * sp - a.vx) * k;
+      a.vy += ((d ? (ty - a.y) / d : 0) * sp - a.vy) * k;
+      a.x += a.vx * dt;
+      a.y += a.vy * dt;
+      if ((t || boss) && party.bt >= a.hitAt && Math.hypot(o.x - a.x, o.y - a.y) < reach + 6) {
+        const dmg = a.rush || (a.big || p.job.passive.dmg) * a.n;
+        a.hitAt = party.bt + (a.big ? CFG.BIG.hitS : CFG.HIT_S);
+        if (t) hitMinion(party, t, dmg, p, now);
+        else sum.set(p, (sum.get(p) || 0) + dmg);
+        if (a.rush) kill(party, a);
+      }
+      // 탄을 대신 맞아 준다. 맞아도 안 죽는다
+      if (!a.dead) party.bullets = party.bullets.filter((bl) => Math.hypot(bl.x - a.x, bl.y - a.y) >= bl.r + a.r);
+    }
+    party.allies = party.allies.filter((a) => !a.dead);
+    for (const [p, dmg] of sum) {
+      const a = Math.random() * Math.PI * 2;
+      dealDamage(party, p, dmg, b.x + Math.cos(a) * C.BOSS_R * 0.7, b.y + Math.sin(a) * C.BOSS_R * 0.7, now);
+    }
+  }
+  const view = (party) => party.allies.map((a) => [Math.round(a.x), Math.round(a.y), Math.round(a.vx), Math.round(a.vy), a.big ? 1 : 0, a.id, a.rush ? 1 : 0, a.n]);
+  return { CFG, summon, burst, update, view };
+};

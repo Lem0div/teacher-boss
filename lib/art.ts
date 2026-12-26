@@ -200,6 +200,31 @@ function drawPlayer(ctx: Ctx, job: string, color: string, frame: number) {
       path(ctx, '#ff4d4d', 1.8);
     }
   }
+  if (job === 'kk') {
+    // 휘날리는 빨간 목도리
+    for (const k of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(-9, k * 2);
+      ctx.quadraticCurveTo(-18, k * 1, -25, k * 7);
+      ctx.lineTo(-22, k * 11);
+      ctx.quadraticCurveTo(-15, k * 7, -8, k * 8);
+      ctx.closePath();
+      path(ctx, '#e8475f', 1.8);
+    }
+  }
+  if (job === 'necro') {
+    // 너덜너덜한 망토
+    ctx.beginPath();
+    ctx.moveTo(-4, -13);
+    ctx.lineTo(-20, -12);
+    ctx.lineTo(-16, -6);
+    ctx.lineTo(-22, 0);
+    ctx.lineTo(-16, 6);
+    ctx.lineTo(-20, 12);
+    ctx.lineTo(-4, 13);
+    ctx.closePath();
+    path(ctx, '#43306b', 2.2);
+  }
   if (job === 'honor') rrect(ctx, -19, -9, 11, 18, 4, '#c9853f', 2.2); // 책가방
   // 몸
   circle(ctx, 0, 0, 13, color, 2.6);
@@ -293,6 +318,30 @@ function drawPlayer(ctx: Ctx, job: string, color: string, frame: number) {
       rrect(ctx, 14, -12.5, 3, 25, 0.5, '#fffdf7', 1.5);
       hand(13, -9);
       hand(13, 9);
+      break;
+    case 'kk':
+      // 검은 복면 + 이마의 ㅋ + 양손에 주사위
+      for (const y of [-4.6, 4.6]) ellipse(ctx, 7.5, y, 2.9, 2.2, y > 0 ? 0.5 : -0.5, '#ff4d6a', 1.4, '#ffffff');
+      ctx.save();
+      ctx.translate(-3.5, 0);
+      ctx.rotate(Math.PI / 2);
+      kkMark(ctx, 0, 0, 1, '#ffd84d');
+      ctx.restore();
+      for (const y of [-13, 13]) {
+        dice(ctx, 15, y, 5, y > 0 ? '#ffffff' : '#ff8fa3');
+        hand(9, y * 0.9);
+      }
+      break;
+    case 'necro':
+      // 보라색 두건 + 해골 지팡이
+      circle(ctx, -3.5, 0, 10, '#5b4390', 2.2);
+      circle(ctx, -3.5, 0, 4, '#43306b', 1.4);
+      rrect(ctx, -8, 11.4, 25, 3.4, 1.5, '#8a5a2f', 1.8);
+      circle(ctx, 19, 13, 5.6, '#f4f1f8', 2);
+      circle(ctx, 20.5, 11, 1.4, INK, 0, null);
+      circle(ctx, 20.5, 15, 1.4, INK, 0, null);
+      hand(6, 13);
+      hand(9, -11);
       break;
     case 'leader':
       // 별 머리핀 + 확성기
@@ -697,6 +746,60 @@ function drawIcon(ctx: Ctx, name: string) {
       path(ctx, Y, 2.2);
       circle(ctx, 12, 15, 2, '#ff4f6d', 1.4);
       break;
+    case 'kk':
+      kkMark(ctx, 12, 12, 1.9, '#ffd84d');
+      break;
+    case 'rollDmg':
+      dice(ctx, 12, 12, 8.5, '#ff8fa3');
+      break;
+    case 'rollRate':
+      dice(ctx, 12, 12, 8.5, '#8fd4ff');
+      break;
+    case 'sled':
+      // 산타 모자
+      ctx.beginPath();
+      ctx.moveTo(3, 16);
+      ctx.quadraticCurveTo(7, 2, 17, 4);
+      ctx.quadraticCurveTo(21, 6, 21, 11);
+      ctx.quadraticCurveTo(18, 9, 17, 9.5);
+      ctx.lineTo(20, 16);
+      ctx.closePath();
+      path(ctx, '#e8475f', 2);
+      rrect(ctx, 1.5, 15, 20, 6, 3, '#ffffff', 2);
+      circle(ctx, 21, 12, 2.8, '#ffffff', 1.8);
+      break;
+    case 'bone':
+      bone(ctx, 12, 12, 1);
+      break;
+    case 'raise':
+      // 땅에서 올라오는 해골
+      circle(ctx, 12, 9, 6.5, '#f4f1f8', 2);
+      circle(ctx, 9.6, 9, 1.7, INK, 0, null);
+      circle(ctx, 14.4, 9, 1.7, INK, 0, null);
+      ellipse(ctx, 12, 19, 10, 3.6, 0, '#8a63d2', 2);
+      break;
+    case 'corpse':
+      star(ctx, 12, 12, 11, 9, 0.62);
+      path(ctx, '#ff9f1c', 2);
+      circle(ctx, 12, 11.5, 5, '#f4f1f8', 1.8);
+      circle(ctx, 10.2, 11.5, 1.3, INK, 0, null);
+      circle(ctx, 13.8, 11.5, 1.3, INK, 0, null);
+      break;
+    case 'giant':
+      circle(ctx, 12, 12, 9, '#f4f1f8', 2.2);
+      circle(ctx, 8.8, 12, 2.4, '#8a63d2', 1.2);
+      circle(ctx, 15.2, 12, 2.4, '#8a63d2', 1.2);
+      ctx.beginPath();
+      ctx.moveTo(5, 6);
+      ctx.lineTo(6, 0.5);
+      ctx.lineTo(9.5, 3.5);
+      ctx.lineTo(12, 0);
+      ctx.lineTo(14.5, 3.5);
+      ctx.lineTo(18, 0.5);
+      ctx.lineTo(19, 6);
+      ctx.closePath();
+      path(ctx, Y, 1.8);
+      break;
     case 'skull':
       circle(ctx, 12, 10, 8.5, '#f4f1f8', 2.2);
       rrect(ctx, 7, 14, 10, 7, 2, '#f4f1f8', 2.2);
@@ -709,12 +812,98 @@ function drawIcon(ctx: Ctx, name: string) {
   }
 }
 
+// 글자 ㅋ (kk킬러의 기본 공격). 잉크 테두리 위에 색 획
+export function kkMark(ctx: Ctx, x: number, y: number, k: number, color: string) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(k, k);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-4, -4);
+  ctx.lineTo(4, -4);
+  ctx.quadraticCurveTo(4, 2, 1.5, 5);
+  ctx.moveTo(-4, 0.4);
+  ctx.lineTo(3.4, 0.4);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 4.4;
+  ctx.stroke();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+  ctx.restore();
+}
+function dice(ctx: Ctx, x: number, y: number, s: number, color: string) {
+  rrect(ctx, x - s, y - s, s * 2, s * 2, s * 0.4, color, 2);
+  for (const [a, b] of [
+    [-0.5, -0.5],
+    [0, 0],
+    [0.5, 0.5],
+  ])
+    circle(ctx, x + a * s, y + b * s, s * 0.17, INK, 0, null);
+}
+
+// 뼈다귀 (네크로맨서의 기본 공격)
+export function bone(ctx: Ctx, x: number, y: number, k: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(-0.75);
+  ctx.scale(k, k);
+  for (const e of [-1, 1]) for (const d of [-1, 1]) circle(ctx, e * 7.5, d * 2.7, 3.1, '#f4f1f8', 1.8);
+  rrect(ctx, -7.5, -2.2, 15, 4.4, 1, '#f4f1f8', 1.8);
+  ctx.fillStyle = '#f4f1f8';
+  ctx.fillRect(-8.5, -1.4, 17, 2.8);
+  ctx.restore();
+}
+
+// 해골 부하 (위에서 본 머리 + 작은 몸). frame 0/1 걷기, big: 왕관 쓴 대왕 해골
+export function skeletonArt(frame: number, big: boolean) {
+  return sticker(`sk:${frame}:${big}`, 34, 40, (ctx) => {
+    ctx.translate(17, 20);
+    const f = frame ? 2 : -2;
+    rrect(ctx, -6, 9 + f / 2, 4, 7, 1.5, '#e4deee', 1.6);
+    rrect(ctx, 2, 9 - f / 2, 4, 7, 1.5, '#e4deee', 1.6);
+    rrect(ctx, -6, 3, 12, 9, 3, '#8a63d2', 1.8);
+    circle(ctx, -10, 6 + f, 2.6, '#f4f1f8', 1.5);
+    circle(ctx, 10, 6 - f, 2.6, '#f4f1f8', 1.5);
+    circle(ctx, 0, -5, 9.5, '#f4f1f8', 2);
+    for (const x of [-3.6, 3.6]) circle(ctx, x, -4.5, 2.5, big ? '#e8475f' : INK, big ? 1 : 0, big ? INK : null);
+    ctx.beginPath();
+    for (const x of [-2.5, 0, 2.5]) {
+      ctx.moveTo(x, 1);
+      ctx.lineTo(x, 3.6);
+    }
+    path(ctx, null, 1.2);
+    if (!big) return;
+    ctx.beginPath();
+    ctx.moveTo(-7, -11);
+    ctx.lineTo(-7, -18);
+    ctx.lineTo(-3, -14.5);
+    ctx.lineTo(0, -19);
+    ctx.lineTo(3, -14.5);
+    ctx.lineTo(7, -18);
+    ctx.lineTo(7, -11);
+    ctx.closePath();
+    path(ctx, '#ffd84d', 1.8);
+  }, big ? 1.2 : 2);
+}
+
 export function iconArt(name: string) {
   return sticker(`i:${name}`, 24, 24, (ctx) => drawIcon(ctx, name), 2.5);
 }
 
 // 스킬 아이콘 이름 (보통은 스킬 종류 그대로)
 export const skillIcon = (job: string, type?: string) => (job === 'sports' && type === 'big' ? 'ball' : type || 'star');
+// Q 와 E 가 같은 종류(주사위)면 바꾸는 능력치로 구별
+export const slotIcon = (job: string, k: { type?: string; stat?: string }) => (k.type === 'roll' ? (k.stat === 'dmg' ? 'rollDmg' : 'rollRate') : skillIcon(job, k.type));
+// 주사위 결과 (game.js 의 ROLL 과 같은 순서)
+export const ROLL_VIEW = [
+  { t: 'x0.5', c: '#9aa0ad', r: 0.75, mul: 0.5 },
+  { t: 'x1', c: '#ffffff', r: 1, mul: 1 },
+  { t: 'x2', c: '#ffd84d', r: 1.35, mul: 2 },
+  { t: 'x3', c: '#ff9f1c', r: 1.7, mul: 3 },
+  { t: '3승!!', c: '#ff4d6a', r: 3.2, mul: 0 },
+];
 // 직업 기본 공격 아이콘 이름
 export const BASIC_ICON: Record<string, string> = {
   model: 'pencil',
@@ -723,6 +912,8 @@ export const BASIC_ICON: Record<string, string> = {
   notes: 'postit',
   honor: 'book',
   leader: 'plane',
+  necro: 'bone',
+  kk: 'kk',
 };
 
 // ---------- 보스 탄 (잉크 방울) ----------

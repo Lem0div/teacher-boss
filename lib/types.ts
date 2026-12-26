@@ -10,12 +10,13 @@ export type Teacher = {
   phases: string[];
 };
 export type ShotSpec = { speed?: number; r?: number; count?: number; spread?: number; range?: number };
-export type Skill = ShotSpec & { name: string; cd: number; type?: string; dmg?: number; radius?: number };
+export type Skill = ShotSpec & { name: string; cd: number; type?: string; dmg?: number; radius?: number; stat?: string };
 export type Job = {
   id: string;
   name: string;
   role: string;
   level: number;
+  hidden?: string; // 이 이름인 사람만 쓸 수 있는 히든 직업
   color: string;
   hp: number;
   move: number;

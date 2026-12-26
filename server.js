@@ -69,7 +69,7 @@ app.prepare().then(() => {
 
     // ---------- 로비 ----------
     socket.on('enterLobby', ({ name, job } = {}) => {
-      const j = G.jobOf(job);
+      const j = G.jobFor(job, name);
       lobby.set(socket.id, {
         id: socket.id,
         name: String(name || '익명').slice(0, 12),
@@ -87,7 +87,7 @@ app.prepare().then(() => {
     socket.on('lobbyJob', (job) => {
       const p = lobby.get(socket.id);
       if (!p) return;
-      const j = G.jobOf(job);
+      const j = G.jobFor(job, p.name);
       p.job = j.id;
       p.color = j.color;
     });
@@ -202,7 +202,7 @@ app.prepare().then(() => {
       }
       const was = party.status;
       G.update(party, now, DT);
-      if (was === 'playing' && party.status !== 'playing' && !party.pvp && LB.add(G.result(party, now))) io.to('lobby').emit('leaderboard', LB.all());
+      if (was === 'playing' && party.status !== 'playing' && !party.pvp && ![...party.players.values()].some((p) => p.job.hidden) && LB.add(G.result(party, now))) io.to('lobby').emit('leaderboard', LB.all());
       io.to(party.id).emit('partyState', G.snapshot(party, now));
       party.events = [];
     }

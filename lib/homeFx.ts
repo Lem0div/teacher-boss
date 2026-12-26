@@ -1,23 +1,23 @@
 // 홈 교실에서 쓰는 스킬 이펙트. 보기만 좋고 피해는 없다 (전투 규칙은 game.js)
-import { BASIC_ICON, INK, drawArt, iconArt, skillIcon, spiky, txt } from './art';
+import { BASIC_ICON, INK, drawArt, skeletonArt, iconArt, slotIcon, ROLL_VIEW, spiky, txt } from './art';
 import type { Job } from './types';
 
 type Ctx = CanvasRenderingContext2D;
 export type SkillKey = 'q' | 'e' | 'r';
 export type Pos = { x: number; y: number };
 type Shot = { x: number; y: number; vx: number; vy: number; icon: string; sc: number; life: number; bounce: boolean; color: string; home?: string };
-type Aura = { id: string; type: string; key: SkillKey; ang: number; color: string; job: string; t: number; dur: number };
+type Aura = { id: string; type: string; key: SkillKey; ang: number; color: string; job: string; k: number; t: number; dur: number };
 type Bit = { x: number; y: number; vx: number; vy: number; r: number; color: string; life: number; max: number };
 
 // 홈에서는 가볍게 놀 수 있게 쿨타임이 짧다. 서버(server.js 의 HOME_CD)와 같은 값
 export const HOME_CD: Record<SkillKey, number> = { q: 1500, e: 2500, r: 6000 };
-const DUR: Record<string, number> = { laser: 0.4, beam: 2.2, whirl: 5, barrier: 0.6, guard: 1.6, heal: 1.2, haste: 4, rapid: 3, timeStop: 1.6, convert: 0.8, fortress: 2.2, rally: 1.8 };
+const DUR: Record<string, number> = { laser: 0.4, beam: 2.2, whirl: 5, raise: 3.5, corpse: 1, giant: 5, roll: 1, sled: 1.6, barrier: 0.6, guard: 1.6, heal: 1.2, haste: 4, rapid: 3, timeStop: 1.6, convert: 0.8, fortress: 2.2, rally: 1.8 };
 const W = 800;
 const H = 600;
 const TOP = 128; // 게시판 아래쪽 끝
 
 export const specOf = (job: Job, key: SkillKey) => (key === 'r' ? job.ult : job[key]);
-export const homeIcon = (job: Job, key: SkillKey) => skillIcon(job.id, specOf(job, key).type);
+export const homeIcon = (job: Job, key: SkillKey) => slotIcon(job.id, specOf(job, key));
 
 export function createHomeFx() {
   let shots: Shot[] = [];
@@ -47,7 +47,7 @@ export function createHomeFx() {
     } else if (type === 'breaker' || type === 'big') shoot(at, ang, job, 2.3, 430, { icon: homeIcon(job, key) });
     else {
       auras = auras.filter((a) => a.id !== id || a.type !== type);
-      auras.push({ id, type: type || '', key, ang, color: job.color, job: job.id, t: 0, dur: DUR[type || ''] || 1 });
+      auras.push({ id, type: type || '', key, ang, color: job.color, job: job.id, k: Math.random() < 0.01 ? 4 : Math.floor(Math.random() * 4), t: 0, dur: DUR[type || ''] || 1 });
       if (type === 'convert') for (let i = 0; i < 14; i++) shoot(at, (i / 14) * Math.PI * 2, job, 0.9, 260, { icon: 'star', life: 3, home: 'board' });
       if (type === 'laser' || type === 'beam') shake = 5;
     }
@@ -174,6 +174,26 @@ export function createHomeFx() {
             drawArt(ctx, iconArt('ball'), p.x + Math.cos(g) * r, p.y + Math.sin(g) * r, 12, 12, { scale: 1.1 * fade, rot: g });
           }
         });
+      if (a.type === 'roll') {
+        // 홈에서는 그냥 굴려 보기만 (3승도 가끔 나온다)
+        const v = ROLL_VIEW[a.k];
+        txt(ctx, `${a.key === 'q' ? '데미지' : '속도'} ${v.t}`, p.x, p.y - 44 - f * 26, v.mul ? 17 + a.k * 4 : 44, v.c === '#ffffff' ? INK : v.c, 'center', '#fff', 'title', 5);
+      }
+      if (a.type === 'sled') {
+        const x = -80 + f * 960;
+        const y = p.y - 20 + Math.sin(t * 10) * 6;
+        drawArt(ctx, iconArt('sled'), x, y, 12, 12, { scale: 3.4, rot: 0.15 });
+        txt(ctx, 'ㅋㅋㅋㅋ', x, y - 54, 26, '#e8475f', 'center', '#fff', 'title', 5);
+      }
+      if (a.type === 'raise' || a.type === 'corpse' || a.type === 'giant') {
+        const n = a.type === 'giant' ? 6 : 8;
+        for (let i = 0; i < n; i++) {
+          const g = (i / n) * Math.PI * 2 + t * 0.9;
+          const d = a.type === 'corpse' ? 40 + f * 260 : 58;
+          drawArt(ctx, skeletonArt(Math.floor(t * 7 + i) % 2, false), p.x + Math.cos(g) * d, p.y + Math.sin(g) * d * 0.8, 17, 20, { scale: Math.min(1, a.t * 5) * fade });
+        }
+        if (a.type === 'giant') drawArt(ctx, skeletonArt(Math.floor(t * 4) % 2, true), p.x, p.y - 62, 17, 20, { scale: 2.6 * Math.min(1, a.t * 3) * fade });
+      }
       if (a.type === 'heal' || a.type === 'rally')
         for (const q of a.type === 'heal' ? [p] : all())
           for (let i = 0; i < 3; i++) txt(ctx, a.type === 'heal' ? '+' : '♥', q.x + (i - 1) * 20, q.y - 14 - ((f * 60 + i * 16) % 56), 24, a.type === 'heal' ? '#3dbf6e' : '#ff5a8a', 'center', '#fff', 'title', 5);

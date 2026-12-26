@@ -11,6 +11,8 @@
 //   heal    : 살아있는 파티원 체력 +amount
 //   shield  : 살아있는 파티원 전원 dur(ms) 무적
 //   haste   : 살아있는 파티원 전원 dur(ms) 동안 이동 속도 move배 + 쓰는 순간 inv(ms) 무적
+//   raise   : 해골 부하 count 마리를 한꺼번에 소환 (히든 직업)
+//   giant   : 대왕 해골 하나 소환, 0.5초마다 dmg
 // 궁극기 type (R, 게이지 max 를 채우면 사용)
 //   timeStop : 퍼지는 파동이 보스에 닿으면 dur(ms) 동안 보스·탄·광역기가 멈춤
 //   beam     : dur(ms) 동안 마우스 방향으로 굵은 레이저 (초당 dps, 닿는 보스 탄 삭제)
@@ -19,6 +21,11 @@
 //   whirl    : dur(ms) 동안 던진 공(스킬 포함)이 돌아와 내 주변 궤도 3개 중 하나를 돎. 궤도는 game.js 의 ORBITS
 //              dmg: 돌면서 맞힐 때 데미지 { 0: 기본 공격, 4: Q 여러 발, 2: E 큰 공 }
 //   rally    : 파티 전원 체력 +heal, 쓰러진/부활 대기 동료 즉시 부활, 전원 invDur(ms) 무적
+//   corpse   : 지금까지 소환한 해골이 모두 달려가 터짐, 한 마리당 dmg (대왕 해골은 bigDmg)
+// passive: { every(초), dmg } 가만히 있어도 해골이 every 초마다 하나씩 끝없이 나옴 (necro.js)
+//   roll    : 주사위. 기본 공격의 stat(dmg 데미지 / rate 연사 속도)이 dur(ms) 동안 0.5·1·2·3배, 아주 가끔 3승 (확률은 game.js 의 ROLL)
+//   sled    : 산타가 우리 편이 되어 보스에게 passes 번 돌진, 한 번에 dmg
+// hidden: 이 이름인 사람만 쓸 수 있는 히든 직업 (소문자로 적기. 대소문자는 상관없음)
 // 기본 공격 speed: 탄 속도(px/초)
 // range: 사거리(px). 있으면 그만큼만 날아가고 사라진다 (없으면 화면 끝까지)
 module.exports = [
@@ -105,5 +112,36 @@ module.exports = [
     q: { name: '오답 노트', type: 'heal', cd: 18000, amount: 1 },
     e: { name: '쉬는 시간 종', type: 'haste', cd: 13000, dur: 5000, move: 1.35, inv: 800 },
     ult: { name: '스터디 완주', desc: '파티 체력 +1, 쓰러진 동료 즉시 부활, 전원 1초 무적', type: 'rally', max: 220, heal: 1, invDur: 1000 },
+  },
+  {
+    id: 'necro',
+    name: '네크로맨서',
+    role: '???',
+    level: 1,
+    color: '#8a63d2',
+    hp: 13,
+    move: 1.06,
+    hidden: 'tester',
+    desc: '히든 캐릭터! 가만히 있어도 절대 안 죽는 해골 부하가 끝없이 나와서 대신 싸우고 탄도 막아준다.',
+    passive: { every: 0.7, dmg: 2 },
+    basic: { name: '뼈다귀', cd: 240, dmg: 9, speed: 850, r: 5, count: 1, spread: 0 },
+    q: { name: '일어나라!', type: 'raise', cd: 6000, count: 8 },
+    e: { name: '대왕 해골', type: 'giant', cd: 4000, dmg: 6 },
+    ult: { name: '전부 폭발', desc: '지금까지 소환한 해골이 전부 달려가 터진다. 많이 모을수록 엄청나게 세다', type: 'corpse', max: 260, dmg: 25, bigDmg: 120 },
+  },
+  {
+    id: 'kk',
+    name: 'kk킬러',
+    role: '도박',
+    level: 3,
+    color: '#4a4458',
+    hp: 12,
+    move: 1.08,
+    hidden: 'kk킬러',
+    desc: '히든 캐릭터! 데미지와 공격 속도를 주사위로 굴린다. 아주 낮은 확률로 3승이 터진다 ㅋㅋ',
+    basic: { name: 'ㅋㅋ', cd: 333, dmg: 6, speed: 850, r: 7, count: 1, spread: 0 },
+    q: { name: '데미지 뽑기', type: 'roll', stat: 'dmg', cd: 1000, dur: 4000 },
+    e: { name: '속도 뽑기', type: 'roll', stat: 'rate', cd: 1000, dur: 4000 },
+    ult: { name: '산타 돌격', desc: '산타 선생님이 우리 편이 되어 보스에게 3번 돌진. 지나간 자리의 탄도 지움', type: 'sled', max: 220, dmg: 80, passes: 3 },
   },
 ];

@@ -8,7 +8,7 @@ import { useParams, useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
 import Movement from '@/shared/movement';
-import { BULLET_COLORS, dashPips, ball, skillIcon,
+import { BULLET_COLORS, dashPips, bone, kkMark, skeletonArt, ball, slotIcon, ROLL_VIEW,
   BASIC_ICON,
   BOSS_BOX,
   INK,
@@ -59,6 +59,8 @@ type PPlayer = {
   beam: number;
   whirl: number;
   buff: number;
+  pets?: number; // 네크로맨서가 지금까지 모은 해골 수
+  roll?: [number, number, number, number]; // kk킬러 주사위: 데미지 번호, 남은 ms, 속도 번호, 남은 ms
   aim: number;
   ult: number;
   ultMax: number;
@@ -137,6 +139,8 @@ type PartyState = {
   santa: [number, number, number] | null; // x, y, vx
   // x, y, r, kind(0 쫓아옴 1 튕김 2 부숴야 하는 것 3 암산 숫자), 체력%, id, 모양, 남은 시간
   minions: [number, number, number, number, number, number, string, number][];
+  sleds?: number[][]; // 우리 편 산타: x, y, vx, vy, id
+  allies?: number[][]; // 해골 부하: x, y, vx, vy, 대왕인지, id, 돌격 중인지
   // x, y, r, vx, vy, 피해, 모양, 색
   bullets: [number, number, number, number, number, number, number, number][];
   // x, y, r, kind(0 기본 1 형광펜 2 백과사전 3 유도탄 4 스킬 5 왕복·공전하는 공), vx, vy, 직업 번호
@@ -170,7 +174,7 @@ type Boom = { x: number; y: number; r: number; word: string; color: string; life
 type Laser = { x: number; y: number; ang: number; len: number; color: string; life: number; w: number };
 // 서버를 기다리지 않고 내 화면에서 바로 날아가는 내 총알 (피해 계산은 서버가 함)
 type MyShot = { x: number; y: number; vx: number; vy: number; r: number; kind: number; ji: number; left?: number; ball?: boolean; hit?: Set<number> };
-const SANTA_FILES = ['boss_english_sled', 'boss_english_sled_kkkk_left', 'proj_card_B', 'proj_card_C', 'proj_card_D', 'proj_card_E', 'proj_card_0', 'proj_minus100'];
+const SANTA_FILES = ['boss_english_sled_kkkk', 'boss_english_sled', 'boss_english_sled_kkkk_left', 'proj_card_B', 'proj_card_C', 'proj_card_D', 'proj_card_E', 'proj_card_0', 'proj_minus100'];
 type Banner = { title: string; sub: string; job: string; color: string; life: number };
 type BigText = { text: string; sub: string; color: string; life: number; max: number };
 type Callout = { text: string; life: number };
@@ -279,6 +283,7 @@ export default function PartyPage() {
     const anim = new Map<string, { moving: number; lx: number; ly: number }>();
     const rboss = { x: MW / 2, y: 200, init: false };
     const rmin = new Map<number, { x: number; y: number }>();
+    const rally = new Map<number, { x: number; y: number; born: number }>();
     const ringV = new Map<number, { r: number; at: number; v: number }>();
     const ghosts = new Map<string, Ghost>();
     const fx = {
@@ -314,7 +319,7 @@ export default function PartyPage() {
 
     // ---------- 소리 (lib/sound.ts) ----------
     // 직업마다 기본 공격 소리 높이가 다름
-    const SHOT_PITCH: Record<string, number> = { model: 1, cram: 1.5, sports: 0.75, notes: 1.25, honor: 0.55, leader: 1.15 };
+    const SHOT_PITCH: Record<string, number> = { model: 1, cram: 1.5, sports: 0.75, notes: 1.25, honor: 0.55, leader: 1.15, necro: 0.85, kk: 1.35 };
     // 멀리서 난 소리는 작게
     const near = (x: number, y: number) => (amBoss() ? 0.8 : clampN(1.15 - Math.hypot(x - local.x, y - local.y) / 1300, 0.35, 1));
     let ultReady = true;
@@ -454,6 +459,39 @@ export default function PartyPage() {
       const kind = String(e[0]);
       const n = (i: number) => Number(e[i]);
       switch (kind) {
+        case 'roll': {
+          const id = String(e[1]);
+          const v = ROLL_VIEW[n(5)];
+          const jack = !v.mul;
+          floater(n(2) + (jack ? 0 : e[4] === 'dmg' ? -62 : 62), n(3) - 38, `${e[4] === 'dmg' ? '데미지' : '속도'} ${v.t}`, v.c, jack ? 44 : 16 + n(5) * 4, jack ? 2 : 0.8);
+          if (jack) {
+            boom(n(2), n(3) - 70, 80, '3승!!', '#ff4d6a', 0.9);
+            burst(n(2), n(3), 40, ['#ff4d6a', '#ffd84d', '#ffffff'], 380, 7, 0.8);
+            fx.shake = Math.max(fx.shake, 14);
+            sfx('ult');
+          } else if (id === socket.id) sfx(n(5) >= 2 ? 'good' : 'pop', 1, n(5) >= 2 ? 0.45 : 0.5);
+          break;
+        }
+        case 'sled':
+          boom(n(1), n(2) - 60, 80, 'ㅋㅋㅋ!', '#ffd84d', 0.5);
+          burst(n(1), n(2), 24, ['#ffffff', '#ffd84d', '#e8475f'], 340, 6, 0.5);
+          fx.shake = Math.max(fx.shake, 12);
+          sfx('boom', 1.2, 0.8);
+          break;
+        case 'al':
+          burst(n(1), n(2), n(3) ? 40 : 6, ['#8a63d2', '#c9b3ff', '#e8dcc4'], n(3) ? 320 : 110, n(3) ? 7 : 4, 0.45);
+          if (n(3)) {
+            ring(n(1), n(2), 40, '#8a63d2', 0.7, 3, 7);
+            fx.shake = Math.max(fx.shake, 12);
+            sfx('step');
+          }
+          break;
+        case 'ak':
+          burst(n(1), n(2), 10, ['#ff9f1c', '#ffd84d', '#ffffff'], 300, 6, 0.45);
+          ring(n(1), n(2), 16, '#ff9f1c', 0.35, 2.2, 5);
+          fx.shake = Math.max(fx.shake, 14);
+          sfx('pop', 0.6, 0.6);
+          break;
         case 'bh': {
           const x = n(1);
           const y = n(2);
@@ -1177,11 +1215,17 @@ export default function PartyPage() {
       }
       // 발사음/총구 이펙트는 직업 연사 속도에 맞춰 화면에서만
       const job = jobOf(me.job);
-      const cd = (job?.basic.cd ?? 250) / (me.rapid > 0 ? 1.6 : 1);
+      let cd = (job?.basic.cd ?? 250) / (me.rapid > 0 ? 1.6 : 1);
+      if (me.roll) {
+        // 서버(game.js 의 basicOf)와 같은 계산
+        const v = ROLL_VIEW[me.roll[2]];
+        const rate = 1000 / cd;
+        cd = 1000 / (v.mul ? rate * v.mul : rate ** 3);
+      }
       if (now - lastShotFx >= cd) {
         // 서버와 같은 연사 속도가 되도록 쿨타임 단위로 누적
         lastShotFx = now - lastShotFx < cd * 2 ? lastShotFx + cd : now;
-        if (job) fireLocal(job, job.basic, ang, 0);
+        if (job) fireLocal(job, me.roll ? { ...job.basic, r: (job.basic.r || 7) * ROLL_VIEW[me.roll[0]].r } : job.basic, ang, 0);
         sfx('shot', SHOT_PITCH[me.job] ?? 1);
         burst(local.x + Math.cos(ang) * 30, local.y + Math.sin(ang) * 30, 2, ['#ffd84d', '#ffffff'], 130, 4, 0.12);
       }
@@ -2225,7 +2269,7 @@ export default function PartyPage() {
     // ---------- 산타 선생님 (public/santa/ 의 그림) ----------
     // SVG를 매 프레임 그리면 느려서, 불러올 때 한 번 캔버스에 그려둔다
     const santaArt = new Map<string, HTMLCanvasElement>();
-    for (const name of teacherRef.current?.id === 'english' || !teacherRef.current ? SANTA_FILES : []) {
+    for (const name of teacherRef.current?.id === 'english' || !teacherRef.current ? SANTA_FILES : ['boss_english_sled_kkkk', 'boss_english_sled_kkkk_left']) {
       const img = new Image();
       img.onload = () => {
         const c = document.createElement('canvas');
@@ -2236,6 +2280,33 @@ export default function PartyPage() {
       };
       img.src = `/santa/${name}.svg`;
     }
+    // 우리 편 산타 (kk킬러 궁극기). 날아가는 쪽을 보고 돌진
+    const drawSleds = (ctx: Ctx, s: PartyState, t: number, ahead: number) => {
+      for (const [sx, sy, vx, vy] of s.sleds || []) {
+        const x = sx + vx * ahead;
+        const y = sy + vy * ahead;
+        const img = santaArt.get(vx < 0 ? 'boss_english_sled_kkkk_left' : 'boss_english_sled_kkkk');
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = 'rgba(255,216,77,0.45)';
+        ctx.lineWidth = 9;
+        for (const k of [-34, 0, 34]) {
+          ctx.beginPath();
+          ctx.moveTo(x - vx * 0.08, y - vy * 0.08 + k);
+          ctx.lineTo(x - vx * 0.24, y - vy * 0.24 + k);
+          ctx.stroke();
+        }
+        ctx.lineCap = 'butt';
+        burst(x - vx * 0.08, y - vy * 0.08, 1, ['#ffffff', '#ffd84d', '#e8475f'], 120, 5, 0.5);
+        if (!img) continue;
+        const w = 270;
+        const h = (w * img.height) / img.width;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(clampN(Math.atan2(vy, Math.abs(vx)), -0.6, 0.6) * (vx < 0 ? -1 : 1) + Math.sin(t * 20) * 0.03);
+        ctx.drawImage(img, -w / 2, -h / 2, w, h);
+        ctx.restore();
+      }
+    };
     const drawSanta = (ctx: Ctx, s: PartyState, t: number, ahead: number) => {
       if (!s.santa) return;
       const x = s.santa[0] + s.santa[2] * ahead;
@@ -2713,6 +2784,12 @@ export default function PartyPage() {
           ctx.fillStyle = POSTIT[Math.abs(Math.round(x * 0.13 + y * 0.07)) % POSTIT.length];
           ctx.fill();
           ctx.stroke();
+        } else if (id === 'kk') {
+          ctx.rotate(Math.sin(t * 14 + x * 0.02) * 0.35);
+          kkMark(ctx, 0, 0, r / 6, r > 15 ? '#ff4d6a' : r > 11 ? '#ff9f1c' : '#ffd84d');
+        } else if (id === 'necro') {
+          ctx.rotate(t * 13 + x * 0.02);
+          bone(ctx, 0, 0, 0.85);
         } else if (id === 'honor') {
           ctx.rotate(t * 5 + x * 0.02);
           ctx.beginPath();
@@ -2929,6 +3006,18 @@ export default function PartyPage() {
             }
           }
           for (const id of [...rmin.keys()]) if (!seen.has(id)) rmin.delete(id);
+          // 해골 부하 보간
+          const live = new Set<number>();
+          for (const a of s.allies || []) {
+            live.add(a[5]);
+            const q = rally.get(a[5]);
+            if (!q) rally.set(a[5], { x: a[0], y: a[1], born: t });
+            else {
+              q.x += (a[0] - q.x) * k;
+              q.y += (a[1] - q.y) * k;
+            }
+          }
+          for (const id of [...rally.keys()]) if (!live.has(id)) rally.delete(id);
 
           const posOf = (p: PPlayer): { x: number; y: number } => (p.id === socket.id && p.state === 'alive' ? local : (rp.get(p.id) ?? p));
           const aimOf = (p: PPlayer) => (p.id === socket.id ? aimAngle() : p.aim);
@@ -3082,6 +3171,20 @@ export default function PartyPage() {
 
           drawPotions(ctx, s, t);
 
+          // 해골 부하 (네크로맨서). 땅에서 쑥 올라온다
+          for (const a of s.allies || []) {
+            const q = rally.get(a[5]);
+            if (!q) continue;
+            const up = clampN((t - q.born) / 0.3, 0.05, 1);
+            const sc = (a[4] ? 2.6 : 0.95) * up * Math.min(1.5, 1 + ((a[7] || 1) - 1) * 0.04); // 합쳐진 해골은 조금 더 크게
+            if (a[6]) burst(q.x, q.y, 1, ['#ff9f1c', '#ffd84d'], 60, 4, 0.25);
+            ctx.beginPath();
+            ctx.ellipse(q.x, q.y + 17 * sc, 11 * sc, 3.5 * sc, 0, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(43,34,51,0.16)';
+            ctx.fill();
+            drawArt(ctx, skeletonArt(Math.floor(t * (a[6] ? 14 : 7) + a[5]) % 2, !!a[4]), q.x, q.y - Math.abs(Math.sin(t * 9 + a[5])) * 3, 17, 20, { scale: sc, rot: clampN(a[2] / 1500, -0.25, 0.25) });
+          }
+
           // 쓰러진 플레이어 (바닥)
           const R_REV = configRef.current?.REVIVE_R ?? 44;
           for (const p of s.players) {
@@ -3105,6 +3208,7 @@ export default function PartyPage() {
           if (intro) drawIntroBoss(ctx, it, t);
           else drawBoss(ctx, s, t, frozen);
           drawSanta(ctx, s, t, sinceState);
+          drawSleds(ctx, s, t, sinceState);
           drawGifts(ctx, s, t, sinceState);
 
           // 플레이어 탄
@@ -3672,11 +3776,16 @@ export default function PartyPage() {
               const total = S * 4 + R + gap * 4;
               let x = W / 2 - total / 2;
               const yS = H - 84;
+              // 주사위: 지금 걸려 있는 배수와 남은 시간
+              const rollText = (i: number) => {
+                const v = myS.roll;
+                return v && v[i * 2 + 1] > 0 ? `${ROLL_VIEW[v[i * 2]].t} ${Math.ceil(v[i * 2 + 1] / 1000)}초` : '';
+              };
               drawSlot(ctx, x, yS + (R - S), S, '자동', BASIC_ICON[myJob.id] || 'star', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
               x += S + gap;
-              drawSlot(ctx, x, yS + (R - S), S, 'Q', myJob.q.type || 'star', myJob.q.name, Math.max(myS.cdQ, skillReadyAt.q - nowMs), myJob.q.cd, myJob.color);
+              drawSlot(ctx, x, yS + (R - S), S, 'Q', slotIcon(myJob.id, myJob.q), rollText(0) || (myS.pets ? `해골 ${myS.pets}` : myJob.q.name), Math.max(myS.cdQ, skillReadyAt.q - nowMs), myJob.q.cd, myJob.color);
               x += S + gap;
-              drawSlot(ctx, x, yS + (R - S), S, 'E', skillIcon(myJob.id, myJob.e.type), myJob.e.name, Math.max(myS.cdE, skillReadyAt.e - nowMs), myJob.e.cd, myJob.color);
+              drawSlot(ctx, x, yS + (R - S), S, 'E', slotIcon(myJob.id, myJob.e), rollText(1) || myJob.e.name, Math.max(myS.cdE, skillReadyAt.e - nowMs), myJob.e.cd, myJob.color);
               x += S + gap;
               const uf = clampN(myS.ult / (myS.ultMax || 200), 0, 1);
               const ready = uf >= 1 && myS.beam <= 0 && myS.whirl <= 0;

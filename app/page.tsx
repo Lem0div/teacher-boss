@@ -7,7 +7,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
-import { BASIC_ICON, skillIcon, BOSS_BOX, INK, PLAYER_BOX, bossArt, drawArt, paper, playerArt, txt, dashPips } from '@/lib/art';
+import { BASIC_ICON, slotIcon, BOSS_BOX, INK, PLAYER_BOX, bossArt, drawArt, paper, playerArt, txt, dashPips } from '@/lib/art';
 import { HOME_CD, createHomeFx, drawHomeSlot, homeIcon, specOf, type SkillKey } from '@/lib/homeFx';
 import Movement from '@/shared/movement';
 import { BossSprite, DoodleBg, Icon, PlayerSprite } from '@/components/Art';
@@ -83,7 +83,7 @@ function JobDetail({ j }: { j: Job }) {
         {(['q', 'e'] as const).map((k) => (
           <div className="skill-row" key={k}>
             <span className="ic">
-              <Icon name={skillIcon(j.id, j[k].type)} />
+              <Icon name={slotIcon(j.id, j[k])} />
               <span className="key sm">{k.toUpperCase()}</span>
             </span>
             <span className="t">
@@ -169,7 +169,7 @@ function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs:
           <p>
             <b>WASD</b> 이동 · <b>마우스</b> 조준 (기본 공격은 자동 연사)
             <br />
-            <b>SPACE</b> 대시: 짧게 휙 튀어나가고 그 뒤로도 잠깐 무적. <b>3번까지 모아서</b> 이어 쓸 수 있고, {config ? sec(config.DASH_CD) : '2초'}마다 한 칸씩 차
+            <b>SPACE</b> 대시: 짧게 휙 튀어나가고 그 뒤로도 잠깐 무적. 탄이나 레이저는 뚫고 지나가지만 <b>바닥 범위 공격은 못 피해</b>, 밖으로 나가야 해. <b>3번까지 모아서</b> 이어 쓸 수 있고, {config ? sec(config.DASH_CD) : '2초'}마다 한 칸씩 차
             <br />
             <b>Q / E</b> 스킬 · <b>R</b> 궁극기 (선생님을 때리면 게이지가 참)
           </p>
@@ -367,6 +367,8 @@ function Pager({ page, pages, set }: { page: number; pages: number; set: (n: num
 }
 
 // ---------- 리더보드 ----------
+// 이 이름으로 고를 수 있는 캐릭터 (히든은 정해진 이름만. 서버 game.js 의 jobFor 와 같은 규칙)
+const canUse = (j: Job, name: string) => !j.hidden || j.hidden === name.normalize('NFC').trim().toLowerCase();
 const LB_PAGE = 6;
 const PARTY_PAGE = 5;
 const RANK_COLOR: Record<string, string> = { E: '#e8475f', D: '#ff9f1c', C: '#e0b400', B: '#3dbf6e', A: '#4c9bff' };
@@ -490,7 +492,7 @@ export default function LobbyPage() {
       setSelected((s) => (m.teachers.some((t) => t.id === s) ? s : m.teachers[0]?.id || ''));
       setDiff((d) => ((m.diffs || []).some((x) => x.id === d) ? d : m.diffs?.[0]?.id || 'quiz'));
       setJob((j) => {
-        const v = m.jobs.some((x) => x.id === j) ? j : m.jobs[0]?.id || '';
+        const v = m.jobs.some((x) => x.id === j && canUse(x, name)) ? j : m.jobs[0]?.id || '';
         jobRef.current = v;
         return v;
       });
@@ -875,7 +877,7 @@ export default function LobbyPage() {
   return (
     <main>
       <div className="page fit">
-        {showTutorial && <Tutorial onClose={closeTutorial} jobs={jobs} diffs={diffs} config={config} />}
+        {showTutorial && <Tutorial onClose={closeTutorial} jobs={jobs.filter((j) => !j.hidden)} diffs={diffs} config={config} />}
 
         <header className="topbar">
           <div className="logo">
@@ -936,8 +938,8 @@ export default function LobbyPage() {
               <h3 className="h-title">
                 <span className="num">1</span>캐릭터 고르기
               </h3>
-              <div className="job-grid">
-                {jobs.map((j) => (
+              <div className={`job-grid${jobs.some((j) => j.hidden && canUse(j, name)) ? ' seven' : ''}`}>
+                {jobs.filter((j) => canUse(j, name)).map((j) => (
                   <div key={j.id} className={`job-card${job === j.id ? ' on' : ''}`} style={cssVar(j.color)} onClick={() => pickJob(j.id)}>
                     <PlayerSprite job={j.id} color={j.color} scale={0.95} run={job === j.id} />
                     <span className="nm">{j.name}</span>

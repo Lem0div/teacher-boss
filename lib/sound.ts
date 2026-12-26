@@ -30,6 +30,7 @@ export const SFX: Record<string, Layer[]> = {
   // 선생님
   big: [{ w: 'triangle', f: [260, 80], d: 0.18, v: 0.12, lp: 1000 }],
   boom: [{ w: 'sine', f: [130, 38], d: 0.32, v: 0.17 }, { w: 'noise', f: [700, 150], d: 0.22, v: 0.08 }],
+  raise: [{ w: 'triangle', f: [140, 420], d: 0.3, v: 0.09, lp: 1200 }, ...notes('triangle', [294, 349, 415], 0.06, 0.12, 0.05, 1600)],
   freeze: [{ w: 'sine', f: [900, 220], d: 0.6, v: 0.08 }, ...notes('sine', [1319, 1760, 2093], 0.06, 0.3, 0.025)],
   phase: [{ w: 'triangle', f: [90, 360], d: 0.7, v: 0.13, lp: 1200 }, { w: 'noise', f: [300, 1800], d: 0.6, v: 0.04 }],
   brk: [{ w: 'noise', f: [3000, 900], d: 0.25, v: 0.07 }, ...notes('triangle', [988, 740, 523], 0.05, 0.16, 0.06, 2600)],
@@ -339,4 +340,4 @@ export const typed = () => (typedAt = Date.now());
 export const justTyped = () => Date.now() - typedAt < 1000;
 
 // 스킬 종류마다 어울리는 소리
-export const SKILL_SFX: Record<string, string> = { laser: 'laser', beam: 'laser', barrier: 'shield', guard: 'shield', fortress: 'shield', heal: 'heal', rally: 'heal', haste: 'speed', rapid: 'speed', big: 'throw', breaker: 'throw', whirl: 'throw', timeStop: 'freeze', convert: 'good' };
+export const SKILL_SFX: Record<string, string> = { laser: 'laser', beam: 'laser', barrier: 'shield', guard: 'shield', fortress: 'shield', heal: 'heal', rally: 'heal', haste: 'speed', rapid: 'speed', big: 'throw', breaker: 'throw', whirl: 'throw', raise: 'raise', corpse: 'boom', giant: 'raise', roll: 'pop', sled: 'jingle', timeStop: 'freeze', convert: 'good' };

@@ -102,7 +102,7 @@ function finish(party, ok, H, now, losers) {
     b.stun = party.bt + STUN;
   }
   party.events.push([ok ? 'showok' : 'showno', Math.round(b.x), Math.round(b.y)]);
-  if (!ok) for (const p of losers || alive(party)) H.hurt(party, p, FAIL_DMG, now, 'show');
+  if (!ok) for (const p of losers || alive(party)) H.hurt(party, p, FAIL_DMG, now, 'fail');
   b.cd = 1;
 }
 

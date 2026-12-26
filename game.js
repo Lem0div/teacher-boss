@@ -114,6 +114,7 @@ const publicJob = (j) => ({
   name: j.name,
   role: j.role,
   level: j.level,
+  hidden: j.hidden,
   color: j.color,
   hp: j.hp,
   move: j.move,
@@ -135,6 +136,12 @@ const publicDiff = (d) => ({
 
 // 플레이어 탄 종류 (클라이언트가 모양을 다르게 그림)
 const SHOT = { basic: 0, breaker: 1, big: 2, homing: 3, skill: 4, ball: 5 };
+// 히든 직업은 정해진 이름(jobs.js 의 hidden)인 사람만
+const nameKey = (name) => String(name || '').normalize('NFC').trim().toLowerCase();
+const jobFor = (id, name) => {
+  const j = jobOf(id);
+  return j.hidden && j.hidden !== nameKey(name) ? JOBS[0] : j;
+};
 const jobIndex = (job) => Math.max(0, JOBS.indexOf(job));
 
 const clientConfig = () => ({
@@ -252,6 +259,9 @@ function resetPlayer(p, i, n) {
   p.buffUntil = 0;
   p.ult = 0;
   p.dealt = 0;
+  p.summonIn = 0.5;
+  p.pets = 0; // 지금까지 모은 해골 수
+  p.roll = { dmg: { k: 1, until: 0 }, rate: { k: 1, until: 0 } }; // kk킬러 주사위 (k: ROLL 번호)
   p.revives = 0;
   p.lag = p.lag || 0; // 왕복 지연(초). 클라이언트가 1초마다 알려줌
 }
@@ -270,6 +280,9 @@ function resetToWaiting(party) {
   party.walls = [];
   party.trail = [];
   party.minions = [];
+  party.allies = []; // 네크로맨서의 해골
+  party.aid = 0;
+  party.sleds = []; // 우리 편 산타
   party.seal = null;
   party.show = null;
   party.hid = 0;
@@ -294,7 +307,7 @@ function addPlayer(party, id, name, jobId) {
     if (party.players.size >= C.MAX_PLAYERS) return { error: `파티가 꽉 찼어 (최대 ${C.MAX_PLAYERS}명)` };
   }
   const used = new Set([...party.players.values()].filter((p) => p.id !== id).map((p) => p.color));
-  const job = jobOf(jobId);
+  const job = jobFor(jobId, name);
   const color = used.has(job.color) ? COLORS.find((c) => !used.has(c)) || job.color : job.color;
   const player = {
     id,
@@ -562,6 +575,69 @@ function fan(party, p, angle, spec, kind) {
 const alivePlayers = (party) => [...party.players.values()].filter((p) => p.state === 'alive');
 const inGame = (party) => [...party.players.values()].filter((p) => p.state !== 'out');
 
+// ---------- kk킬러 ----------
+// 0.5배 / 1배 / 2배 / 3배 / 3승. r: 그때 날아가는 ㅋ 의 크기
+const ROLL = [
+  { p: 0.3, mul: 0.5, r: 0.75 },
+  { p: 0.3, mul: 1, r: 1 },
+  { p: 0.25, mul: 2, r: 1.35 },
+  { p: 0.14, mul: 3, r: 1.7 },
+  { p: 0.01, cube: true, r: 3.2 },
+];
+function rollDice() {
+  let v = Math.random();
+  for (let k = 0; k < ROLL.length; k++) if ((v -= ROLL[k].p) < 0) return k;
+  return 1;
+}
+const rolled = (p, stat, now) => (now < p.roll[stat].until ? p.roll[stat].k : 1);
+// 주사위가 적용된 기본 공격
+function basicOf(p, now) {
+  const b = p.job.basic;
+  const d = ROLL[rolled(p, 'dmg', now)];
+  const s = ROLL[rolled(p, 'rate', now)];
+  const rate = 1000 / b.cd; // 1초에 몇 발
+  return { ...b, r: b.r * d.r, dmg: d.cube ? b.dmg ** 3 : b.dmg * d.mul, cd: 1000 / (s.cube ? rate ** 3 : rate * s.mul) };
+}
+const SLED = { speed: 1350, r: 95, back: 650, over: 480 };
+function aimSled(s, b) {
+  const a = Math.atan2(b.y - s.y, b.x - s.x);
+  s.vx = Math.cos(a) * SLED.speed;
+  s.vy = Math.sin(a) * SLED.speed;
+  s.left = Math.hypot(b.x - s.x, b.y - s.y) + SLED.over;
+  s.hit = new Set();
+}
+function callSled(party, p, u) {
+  const b = party.boss;
+  // 내 뒤쪽 화면 밖에서 나타나 나를 지나 보스에게
+  const a = Math.atan2(b.y - p.y, b.x - p.x);
+  const s = { id: ++party.aid, owner: p.id, x: p.x - Math.cos(a) * SLED.back, y: p.y - Math.sin(a) * SLED.back, dmg: u.dmg, passes: u.passes };
+  aimSled(s, b);
+  party.sleds.push(s);
+}
+function updateSleds(party, dt, now) {
+  const b = party.boss;
+  for (const s of party.sleds) {
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.left -= SLED.speed * dt;
+    const owner = party.players.get(s.owner);
+    party.bullets = party.bullets.filter((bl) => Math.hypot(bl.x - s.x, bl.y - s.y) > SLED.r + bl.r);
+    // kind 3 은 문제의 보기라서 건드리지 않는다
+    for (const m of party.minions)
+      if (m.kind !== 3 && !m.dead && !s.hit.has(m.id) && Math.hypot(m.x - s.x, m.y - s.y) < SLED.r + m.r) {
+        s.hit.add(m.id);
+        hitMinion(party, m, s.dmg, owner, now);
+      }
+    if (b.air <= 0 && !s.hit.has('boss') && Math.hypot(b.x - s.x, b.y - s.y) < SLED.r + C.BOSS_R * 0.5) {
+      s.hit.add('boss');
+      dealDamage(party, owner, s.dmg, b.x, b.y, now);
+      party.events.push(['sled', Math.round(b.x), Math.round(b.y)]);
+    }
+    if (s.left <= 0 && --s.passes > 0) aimSled(s, b);
+  }
+  party.sleds = party.sleds.filter((s) => s.passes > 0);
+}
+
 function useSkill(party, p, spec, angle, now) {
   const ev = (kind, ...rest) => party.events.push([kind, p.id, Math.round(p.x), Math.round(p.y), ...rest]);
   switch (spec.type) {
@@ -576,6 +652,20 @@ function useSkill(party, p, spec, angle, now) {
     case 'big':
       addShot(party, p, angle, spec, SHOT.big);
       ev('sk', 'big');
+      break;
+    case 'roll': {
+      const k = rollDice();
+      p.roll[spec.stat] = { k, until: now + spec.dur };
+      ev('roll', spec.stat, k);
+      break;
+    }
+    case 'raise':
+      NECRO.summon(party, p, spec.count);
+      ev('sk', 'raise');
+      break;
+    case 'giant':
+      NECRO.summon(party, p, 1, spec.dmg);
+      ev('sk', 'giant');
       break;
     case 'rapid':
       p.rapidUntil = now + spec.dur;
@@ -658,6 +748,12 @@ function useUlt(party, p, u, angle, now) {
       p.beamUntil = now + u.dur;
       p.beamAcc = 0;
       p.shootAngle = angle;
+      break;
+    case 'sled':
+      callSled(party, p, u);
+      break;
+    case 'corpse':
+      NECRO.burst(party, p, u);
       break;
     case 'whirl':
       p.whirlUntil = now + u.dur;
@@ -1789,8 +1885,11 @@ function updateMinions(party, now, dt) {
 }
 
 // src: 무엇에 맞았는지 (bullet, body, circle, land, line, ring, tiles, wave, share, spread)
+// 넓은 자리를 통째로 때리는 공격은 대시 무적으로 못 피한다 (밖으로 나가야 함).
+// 선(레이저, 충격파 고리, 그래프, 빙글 레이저)과 점(탄, 부하, 몸통 박치기)은 대시로 피할 수 있다.
+const AREA = new Set(['circle', 'land', 'pool', 'tiles', 'gaze', 'share', 'spread', 'mugung', 'bomb', 'seal', 'fail']);
 function hurt(party, p, dmg, now, src) {
-  if (p.state !== 'alive' || now < p.invUntil || now < p.dinvUntil || dmg <= 0) return false;
+  if (p.state !== 'alive' || now < p.invUntil || (now < p.dinvUntil && !AREA.has(src)) || dmg <= 0) return false;
   dmg = Math.max(1, Math.round(dmg * party.diff.dmg));
   p.hp -= dmg;
   p.invUntil = now + C.HIT_INV_MS;
@@ -2130,7 +2229,7 @@ function update(party, now, dt) {
   // 기본 공격 자동 연사
   for (const p of party.players.values()) {
     if (p.state !== 'alive' || !p.shooting) continue;
-    const basic = p.job.basic;
+    const basic = p.job.q.type === 'roll' ? basicOf(p, now) : p.job.basic;
     const cd = basic.cd / (now < p.rapidUntil ? p.job.q.rate || 1 : 1);
     const since = now - p.lastShot;
     if (since < cd) continue;
@@ -2294,6 +2393,8 @@ function update(party, now, dt) {
 
   if (!frozen || party.seal) updateSeal(party, dt, now);
   updateDown(party, now, dt);
+  NECRO.update(party, dt, now);
+  updateSleds(party, dt, now);
 
   // 플레이어 공격 이동 + 보스 피격
   stepOrbits(party, dt);
@@ -2423,6 +2524,9 @@ function endBattle(party, now) {
   party.santa = null;
   party.walls = [];
   party.minions = [];
+  party.allies = [];
+  for (const p of party.players.values()) p.pets = 0;
+  party.sleds = [];
   party.show = null;
   party.seal = null;
   party.wave = null;
@@ -2595,6 +2699,8 @@ function snapshot(party, now) {
       beam: Math.max(0, p.beamUntil - now),
       whirl: Math.max(0, p.whirlUntil - now),
       buff: Math.max(0, p.buffUntil - now),
+      pets: p.pets || undefined,
+      roll: p.job.q.type === 'roll' ? [rolled(p, 'dmg', now), Math.max(0, p.roll.dmg.until - now), rolled(p, 'rate', now), Math.max(0, p.roll.rate.until - now)] : undefined,
       aim: Math.round(p.shootAngle * 100) / 100,
       ult: Math.floor(p.ult),
       ultMax: p.job.ult.max,
@@ -2645,6 +2751,8 @@ function snapshot(party, now) {
       bl.sh,
       bl.co,
     ]),
+    allies: NECRO.view(party),
+    sleds: party.sleds.map((s) => [Math.round(s.x), Math.round(s.y), Math.round(s.vx), Math.round(s.vy), s.id]),
     shots: party.shots.map((s) => [Math.round(s.x), Math.round(s.y), s.r, s.kind, Math.round(s.vx), Math.round(s.vy), s.ji, s.oi]),
     pvp: party.pvp ? PVP.view(party, now) : undefined,
     ev: party.events,
@@ -2652,6 +2760,7 @@ function snapshot(party, now) {
   };
 }
 
+const NECRO = require('./necro')({ C, hitMinion, dealDamage, vulnerable: bossVulnerable });
 const PVP = require('./pvp')({ C, M, enlarge, teacherOf, sanitizeInput, resetToWaiting, doAction, hasHazard, follow, AUTO_MS, SHOW });
 
 module.exports = {
@@ -2675,6 +2784,7 @@ module.exports = {
   COLORS,
   SHOT,
   jobOf,
+  jobFor,
   teacherOf,
   diffOf,
   publicTeacher,

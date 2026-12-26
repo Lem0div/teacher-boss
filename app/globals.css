@@ -818,6 +818,12 @@ b {
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 6px;
 }
+.job-grid.seven {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.job-grid.seven .nm {
+  font-size: 11px;
+}
 .job-card {
   --c: var(--ink);
   position: relative;
