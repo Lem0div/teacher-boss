@@ -1616,3 +1616,50 @@ b {
   text-align: center;
   background: var(--card, #fffdf7);
 }
+
+/* ===== 소리 설정 ===== */
+.sound {
+  position: relative;
+}
+.sound > .btn {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  min-height: 36px;
+  padding: 6px 11px;
+}
+.sound-pop {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 40;
+  width: 270px;
+  padding: 14px;
+  text-align: left;
+}
+.sound-pop label {
+  display: grid;
+  grid-template-columns: 62px 1fr 28px;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-family: var(--title);
+  font-size: 14px;
+}
+.sound-pop label b {
+  text-align: right;
+}
+.sound-pop input {
+  width: 100%;
+  min-width: 0;
+  accent-color: var(--pink);
+}
+.title-screen > .sound {
+  position: absolute;
+  top: 18px;
+  right: 22px;
+  z-index: 3;
+}
+.title-screen > .sound > .btn {
+  height: auto;
+}

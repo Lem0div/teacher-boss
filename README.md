@@ -28,5 +28,6 @@ Start Command: npm start
 - PVP서버(보스 스킬 목록, 체력): pvp.js
 - 맵 크기: shared/movement.js (W, H)
 - 홈 교실 스킬 이펙트: lib/homeFx.ts
+- 배경음악·효과음: lib/sound.ts (곡은 TRACKS, 효과음은 SFX, 전체 크기는 BGM_BASE / SFX_BASE)
 - 게임 규칙 숫자: game.js 맨 위 C
 - 이동/대시: shared/movement.js

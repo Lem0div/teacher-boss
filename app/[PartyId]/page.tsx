@@ -1,6 +1,8 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import SoundControl from '@/components/SoundControl';
+import { SKILL_SFX, setMusic, sfx, typed } from '@/lib/sound';
 import type { CSSProperties } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
@@ -304,55 +306,14 @@ export default function PartyPage() {
     const amBoss = () => !!stateRef.current?.pvp && stateRef.current.status === 'playing' && stateRef.current.pvp.bossId === socket.id;
     let gazeFx: { x: number; y: number; walls: number[][]; life: number } | null = null; // 노려보기가 터진 순간
 
-    // ---------- 사운드 (WebAudio) ----------
-    let actx: AudioContext | null = null;
-    const SFX: Record<string, [OscillatorType, number, number, number, number]> = {
-      shot: ['triangle', 900, 600, 0.04, 0.02],
-      hit: ['square', 620, 300, 0.05, 0.03],
-      big: ['sawtooth', 320, 90, 0.18, 0.08],
-      hurt: ['sawtooth', 240, 60, 0.28, 0.12],
-      die: ['sawtooth', 300, 40, 0.55, 0.14],
-      dash: ['triangle', 300, 1100, 0.08, 0.07],
-      skill: ['square', 400, 850, 0.12, 0.05],
-      heal: ['sine', 500, 1000, 0.25, 0.08],
-      laser: ['sawtooth', 1200, 200, 0.3, 0.06],
-      ult: ['sawtooth', 120, 700, 0.45, 0.09],
-      freeze: ['sine', 900, 80, 0.7, 0.12],
-      boom: ['sawtooth', 150, 35, 0.32, 0.12],
-      warn: ['triangle', 700, 700, 0.1, 0.05],
-      phase: ['sawtooth', 80, 420, 0.7, 0.12],
-      brk: ['square', 900, 120, 0.4, 0.09],
-      pop: ['triangle', 700, 220, 0.08, 0.05],
-      win: ['triangle', 520, 1040, 0.5, 0.1],
-    };
+    // ---------- 소리 (lib/sound.ts) ----------
     // 직업마다 기본 공격 소리 높이가 다름
     const SHOT_PITCH: Record<string, number> = { model: 1, cram: 1.5, sports: 0.75, notes: 1.25, honor: 0.55, leader: 1.15 };
-    const sfx = (kind: string, pitch = 1) => {
-      try {
-        const spec = SFX[kind];
-        if (!spec) return;
-        if (!actx) {
-          const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-          actx = new Ctx();
-        }
-        if (actx.state === 'suspended') actx.resume();
-        const [type, f0, f1, dur, vol] = spec;
-        const t = actx.currentTime;
-        const o = actx.createOscillator();
-        const g = actx.createGain();
-        o.type = type;
-        o.frequency.setValueAtTime(f0 * pitch, t);
-        o.frequency.exponentialRampToValueAtTime(Math.max(1, f1 * pitch), t + dur);
-        g.gain.setValueAtTime(vol, t);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-        o.connect(g);
-        g.connect(actx.destination);
-        o.start(t);
-        o.stop(t + dur + 0.02);
-      } catch {
-        /* 사운드는 실패해도 무시 */
-      }
-    };
+    // 멀리서 난 소리는 작게
+    const near = (x: number, y: number) => (amBoss() ? 0.8 : clampN(1.15 - Math.hypot(x - local.x, y - local.y) / 1300, 0.35, 1));
+    let ultReady = true;
+    let lastStatus = '';
+    let lastCount = 0;
 
     // ---------- 이펙트 도우미 ----------
     const burst = (x: number, y: number, n: number, color: string | string[], speed: number, size: number, life: number, g = 0) => {
@@ -502,10 +463,10 @@ export default function PartyPage() {
           fx.shake = Math.max(fx.shake, big ? 7 : 1.2);
           if (!mine || big) fx.bossHit = 1;
           const nowT = performance.now();
-          if (big) sfx('big');
+          if (big) sfx('big', 1, near(x, y));
           else if (!mine && nowT - lastHitSfx > 45) {
             lastHitSfx = nowT;
-            sfx('hit');
+            sfx('hit', 1, 0.5);
           }
           break;
         }
@@ -581,7 +542,7 @@ export default function PartyPage() {
           if (id === socket.id) break; // 누른 순간 이미 그림
           fx.lasers.push({ x: n(2), y: n(3), ang: n(4), len: n(5), color: colorOf(id), life: 0.32, w: 22 });
           fx.shake = Math.max(fx.shake, 5);
-          sfx('laser');
+          sfx('laser', 1, 0.5);
           break;
         }
         case 'br':
@@ -595,7 +556,7 @@ export default function PartyPage() {
         case 'hs':
           ring(n(2), n(3), 20, '#56c2f5', 0.5, 1.2, 5);
           floater(n(2), n(3) - 34, '빨라졌다!', '#2e9fe0', 20, 1);
-          if (String(e[1]) === socket.id) sfx('dash');
+          if (String(e[1]) === socket.id) sfx('speed');
           break;
         case 'show':
           bigText(`${e[2]}!`, String(e[3]), teacherRef.current?.color || '#4c9bff', 2);
@@ -605,7 +566,7 @@ export default function PartyPage() {
           bigText('성공!', '선생님 기절! 지금 추가 피해', '#3dbf6e', 1.8);
           boom(n(1), n(2), 90, '빙글~', '#ffd84d', 0.7);
           fx.shake = Math.max(fx.shake, 12);
-          sfx('win');
+          sfx('good');
           break;
         case 'showno':
           bigText('실패…', '다음엔 꼭!', RED, 1.4);
@@ -615,7 +576,7 @@ export default function PartyPage() {
           if (n(3)) {
             burst(n(1), n(2), 20, ['#3dbf6e', '#ffffff', '#ffd84d'], 240, 6, 0.6);
             floater(n(1), n(2) - 24, '딩동댕!', '#3dbf6e', 26, 0.9);
-            sfx('heal');
+            sfx('good');
           } else {
             floater(n(1), n(2) - 24, '땡!', RED, 28, 0.9);
             sfx('hurt');
@@ -656,8 +617,7 @@ export default function PartyPage() {
           sfx('ult');
           fx.shake = Math.max(fx.shake, 8);
           burst(x, y, 30, [job?.color || '#fff', '#ffffff', '#ffd84d'], 300, 5, 0.6);
-          if (type === 'timeStop') sfx('freeze', 2);
-          if (type === 'beam') sfx('laser', 0.6);
+          if (SKILL_SFX[type]) sfx(SKILL_SFX[type], type === 'beam' ? 0.6 : 1);
           if (type === 'fortress') {
             ring(x, y, 30, '#ffd84d', 0.8, 10, 6);
             fx.flash = 0.6;
@@ -673,7 +633,8 @@ export default function PartyPage() {
         case 'cast':
           if (e[2]) {
             fx.callout = { text: `${e[2]}!`, life: 1.6 };
-            sfx('warn', 0.8);
+            if (e[1] === 'santa') sfx('jingle');
+            else sfx('warn', 0.8);
           }
           break;
         case 'vol': {
@@ -694,7 +655,7 @@ export default function PartyPage() {
             ring(x, y, 70, c, 0.35, 1.6, 6);
             burst(x + Math.cos(a) * 80, y + Math.sin(a) * 80, 14, [c, '#ffffff', '#ffd84d'], 260, 6, 0.4);
             fx.bossHit = Math.max(fx.bossHit, 0.7);
-            sfx('pop', 0.6);
+            sfx('pop', 0.6, near(x, y));
           }
           break;
         }
@@ -733,16 +694,16 @@ export default function PartyPage() {
           boom(n(1), n(2), n(3) * 1.05, land ? '쿵!' : '쾅!', land ? '#ffb84d' : '#ffd84d', 0.5);
           burst(n(1), n(2), 14, [INK, '#ffd84d', '#ff9f1c', '#ffffff'], n(3) * 4, 5, 0.5, 300);
           fx.shake = Math.max(fx.shake, land ? 12 : 6);
-          sfx('boom');
+          sfx('boom', 1, near(n(1), n(2)));
           break;
         }
         case 'lzr':
           fx.shake = Math.max(fx.shake, 4);
-          sfx('laser', 0.7);
+          sfx('laser', 0.7, 0.7);
           break;
         case 'rush':
           burst(n(1), n(2), 10, ['#e8dcc4', '#c9b99a'], 160, 6, 0.5);
-          sfx('dash', 0.5);
+          sfx('dash', 0.5, near(n(1), n(2)));
           break;
         case 'gift': {
           const x = n(2);
@@ -802,13 +763,13 @@ export default function PartyPage() {
         case 'thud':
           boom(n(1), n(2), 50, '쿵', '#ffb84d', 0.4);
           fx.shake = Math.max(fx.shake, 10);
-          sfx('boom', 1.3);
+          sfx('boom', 1.3, near(n(1), n(2)));
           break;
         case 'land':
           boom(n(1), n(2), n(3), '쿠웅!', '#ffb84d', 0.6);
           burst(n(1), n(2), 26, ['#e8dcc4', '#c9b99a', INK], 300, 6, 0.6, 400);
           fx.shake = Math.max(fx.shake, 16);
-          sfx('boom', 0.8);
+          sfx('boom', 0.8, near(n(1), n(2)));
           break;
         case 'tiles': {
           const c = TILE_COLOR[String(e[1])] || RED;
@@ -827,17 +788,17 @@ export default function PartyPage() {
             floater(n(1), n(2) - n(3) - 8, '인원 부족!', RED, 22, 1.1);
             fx.shake = Math.max(fx.shake, 12);
           }
-          sfx(n(5) ? 'heal' : 'boom');
+          sfx(n(5) ? 'good' : 'boom');
           break;
         case 'spread':
           ring(n(1), n(2), n(3), '#9b6bff', 0.5, 0.4, 5);
           burst(n(1), n(2), 10, ['#9b6bff', '#ffffff'], 200, 4, 0.5);
+          sfx('pop', 0.5, near(n(1), n(2)));
           break;
         case 'win':
           burst(n(1), n(2), 120, CONFETTI, 520, 7, 1.8, 500);
           if (stateRef.current?.pvp?.bossId === socket.id) bigText('졌다…', '도전자들이 이겼다', RED, 2.4);
           else bigText('합격!', '선생님을 쓰러뜨렸다', '#3dbf6e', 2.4);
-          sfx('win');
           break;
         case 'mh':
           if (e[4] === socket.id) break;
@@ -850,6 +811,7 @@ export default function PartyPage() {
           break;
         case 'mpop':
           burst(n(1), n(2), 10, ['#ffffff', '#d8cfc0'], 160, 4, 0.4);
+          sfx('pop', 1.2, 0.4);
           break;
       }
     };
@@ -889,6 +851,23 @@ export default function PartyPage() {
         }
       }
       for (const e of s.ev || []) handleEvent(e);
+
+      // 배경음악: 대기실은 홈 음악, 전투는 선생님마다 다른 곡. 페이즈가 오르면 악기가 늘고, 특별 능력 문제를 푸는 동안은 단순해진다
+      if (s.status === 'waiting') setMusic('home');
+      else if (s.status === 'playing') setMusic(isPvp ? 'pvp' : teacherRef.current?.id || 'home', s.show ? 0 : s.boss?.phase ?? 0);
+      else setMusic('');
+      if (s.status !== lastStatus) {
+        if (s.status === 'playing' && lastStatus === 'waiting') sfx('bell');
+        if (s.status === 'won' || s.status === 'lost') sfx((s.status === 'won') !== (s.pvp?.bossId === socket.id) ? 'win' : 'lose');
+        lastStatus = s.status;
+      }
+      if (s.status === 'waiting' && lastCount && s.players.length > lastCount) sfx('join');
+      lastCount = s.players.length;
+      // 궁극기가 다 찬 순간 한 번 알려준다
+      const mine = s.players.find((p) => p.id === socket.id);
+      const full = s.status !== 'playing' || !mine || amBoss() || mine.ult >= mine.ultMax;
+      if (full && !ultReady && s.status === 'playing') sfx('ready');
+      ultReady = full;
 
       if (s.status === 'won' || s.status === 'lost') {
         if (!resultShown) {
@@ -1014,6 +993,7 @@ export default function PartyPage() {
         if (/^Key[A-Z]$/.test(code)) {
           e.preventDefault();
           typedAt = Date.now();
+          typed();
           if (!e.repeat) socket.emit('type', code[3]);
           return;
         }
@@ -1071,7 +1051,7 @@ export default function PartyPage() {
             else if (type === 'laser') fx.lasers.push({ x: local.x, y: local.y, ang, len: 2200, color: job.color, life: 0.32, w: 22 });
             else if (type === 'barrier') ring(local.x, local.y, spec.radius || 100, '#b388ff', 0.45, 0.25, 5);
           }
-          sfx(type === 'laser' ? 'laser' : 'skill');
+          sfx(SKILL_SFX[type || ''] || 'skill');
           fx.shake = Math.max(fx.shake, 2);
           burst(local.x + Math.cos(ang) * 14, local.y + Math.sin(ang) * 14, 10, [job?.color || '#4cc9f0', '#ffffff'], 180, 4, 0.35);
         }
@@ -3676,6 +3656,7 @@ export default function PartyPage() {
           )}
         </div>
         <div className="row">
+          <SoundControl />
           <button
             className="btn"
             onClick={() => {

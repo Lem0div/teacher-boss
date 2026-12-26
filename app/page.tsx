@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import SoundControl from '@/components/SoundControl';
+import { SKILL_SFX, setMusic, sfx } from '@/lib/sound';
 import type { CSSProperties, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
@@ -458,6 +460,8 @@ export default function LobbyPage() {
     setSelected(localStorage.getItem('playerTeacher') || '');
   }, []);
 
+  useEffect(() => setMusic('home'), []);
+
   useEffect(() => {
     if (!entered) return;
     const socket = createSocket();
@@ -495,6 +499,7 @@ export default function LobbyPage() {
       if (me && !my.init) Object.assign(my, { x: me.x, y: me.y, init: true });
       if (!gone && my.init && Math.abs(my.x - DOOR.x) < DOOR.w / 2 && Math.abs(my.y - DOOR.y) < DOOR.h / 2) {
         gone = true;
+        sfx('bell');
         localStorage.setItem('playerJob', jobRef.current);
         router.push('/pvp');
       }
@@ -518,7 +523,9 @@ export default function LobbyPage() {
     // 홈에서도 스킬과 대시를 쓸 수 있다 (기본 공격은 없음)
     socket.on('lobbyFx', (id: string, key: SkillKey, ang: number, x: number, y: number, jobId: string) => {
       const j = jobsRef.current.find((q) => q.id === jobId);
-      if (j && id !== socket.id) fx.cast(id, j, key, ang, { x, y });
+      if (!j || id === socket.id) return;
+      fx.cast(id, j, key, ang, { x, y });
+      sfx(SKILL_SFX[specOf(j, key).type || ''] || 'skill', 1, 0.4);
     });
     const aim = () => Math.atan2(mouse.y - my.y, mouse.x - my.x);
     const skillKeys: Record<string, SkillKey> = { KeyQ: 'q', KeyE: 'e', KeyR: 'r' };
@@ -529,12 +536,14 @@ export default function LobbyPage() {
       ready[key] = now + HOME_CD[key];
       const ang = aim();
       fx.cast(socket.id || '', j, key, ang, my);
+      sfx(SKILL_SFX[specOf(j, key).type || ''] || 'skill');
       socket.emit('lobbySkill', key, ang);
     };
     const dash = () => {
       const now = Date.now();
       if (!my.init || now < my.dashAt || !Movement.startDash(my, keys)) return;
       my.dashAt = now + HOME_DASH;
+      sfx('dash');
       fx.burst(my.x, my.y, 10, ['#ffffff', '#e8dcc4'], 140);
     };
     const onMouse = (e: MouseEvent) => {
@@ -809,6 +818,7 @@ export default function LobbyPage() {
       <main>
         <DoodleBg />
         <div className="title-screen">
+          <SoundControl />
           <div className="title-box">
             <div className="title-bosses">
               <BossSprite id="social" color="#f59f2a" scale={0.8} />
@@ -872,6 +882,7 @@ export default function LobbyPage() {
               {myJob && <PlayerSprite job={myJob.id} color={myJob.color} scale={0.72} />}
               <span>{name}</span>
             </span>
+            <SoundControl />
             <button className="btn" onClick={() => setShowTutorial(true)}>
               ? 게임 방법
             </button>
