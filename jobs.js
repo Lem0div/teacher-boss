@@ -128,7 +128,7 @@ module.exports = [
     basic: { name: '자동 소환', off: true, cd: 240 },
     q: { name: '일어나라!', type: 'raise', cd: 6000, count: 8, less: 50 },
     e: { name: '대왕 해골', type: 'giant', cd: 4000, dmg: 1, less: 50 },
-    ult: { name: '전부 폭발', desc: '지금까지 소환한 해골이 전부 달려가 터진다. 많이 모을수록 엄청나게 세다', type: 'corpse', max: 260, dmg: 15, bigDmg: 50 },
+    ult: { name: '전부 폭발', desc: '지금까지 소환한 해골이 전부 달려가 터진다. 많이 모을수록 엄청나게 세다', type: 'corpse', max: 260, dmg: 100, bigDmg: 500 },
   },
   {
     id: 'kk',

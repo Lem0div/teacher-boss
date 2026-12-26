@@ -17,10 +17,11 @@ const shot = (basic, rate) => ({ ...basic, cd: basic.cd / Math.min(RATE_MAX, rat
 // 속도는 스킬과 궁극기 쿨타임, 대시 충전에도 (만랩이면 5배)
 const skillRate = (rate) => 1 + prog(rate) * 4;
 
-// 고른 능력의 실제 효과 (만랩: 데미지 10배, 이동속도 2.2배, 체력 9배, 대시 무제한)
+// 고른 능력의 실제 효과 (만랩: 데미지 10배, 이동속도 2.2배, 체력은 뽑은 배수 그대로 최대 1,048,576배, 대시 무제한)
 const dmg = (perk, m) => (perk === 'dmg' ? Math.max(0.5, 1 + prog(m) * 9) : 1);
 const move = (perk, m) => (perk === 'move' ? 1 + prog(m) * 1.2 : 1);
-const hp = (perk, m, base) => (perk === 'hp' ? Math.round(base * (1 + prog(m) * 8)) : base);
+// pvp 에서는 상대가 사람이라 9배까지만
+const hp = (perk, m, base, pvp) => (perk === 'hp' ? Math.round(base * (pvp ? 1 + prog(m) * 8 : m)) : base);
 // 대시: 모아 두는 칸 수와 한 칸이 차는 시간(ms). 만랩이면 무제한
 function dash(perk, m, rate) {
   if (perk !== 'dash') return { max: M.DASH_MAX, cd: M.DASH_CD, free: false };

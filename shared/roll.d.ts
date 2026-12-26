@@ -9,7 +9,7 @@ declare const Roll: {
   skillRate(rate: number): number;
   dmg(perk: Perk, m: number): number;
   move(perk: Perk, m: number): number;
-  hp(perk: Perk, m: number, base: number): number;
+  hp(perk: Perk, m: number, base: number, pvp?: boolean): number;
   dash(perk: Perk, m: number, rate: number): { max: number; cd: number; free: boolean };
 };
 export default Roll;

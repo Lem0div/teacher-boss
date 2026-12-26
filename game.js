@@ -621,11 +621,11 @@ function rollDice() {
 const ULT_GAP = 250; // 무제한일 때 궁극기 사이 최소 간격(ms)
 const ultFree = (p) => p.job.q.type === 'roll' && p.roll.rate >= Roll.MAX;
 // 룰렛 결과를 쌓고, 바뀐 최대 체력과 대시 칸을 맞춘다
-function applyRoll(p, stat, r, now) {
+function applyRoll(p, stat, r, now, pvp) {
   const old = dashOf(p);
   p.roll[stat] = Roll.stack(p.roll[stat], r);
   p.dashFull = now + (Math.max(0, p.dashFull - now) / old.cd) * dashOf(p).cd;
-  const hp = Roll.hp(p.perk, p.roll.perk, p.job.hp);
+  const hp = Roll.hp(p.perk, p.roll.perk, p.job.hp, pvp);
   if (hp > p.maxHp) p.hp += hp - p.maxHp;
   p.maxHp = hp;
   p.hp = Math.min(p.hp, hp);
@@ -699,7 +699,7 @@ function useSkill(party, p, spec, angle, now) {
       break;
     case 'roll': {
       const k = rollDice();
-      applyRoll(p, spec.stat, ROLL[k], now);
+      applyRoll(p, spec.stat, ROLL[k], now, party.pvp);
       ev('roll', spec.stat, k);
       break;
     }
@@ -967,13 +967,14 @@ function updateSurvive(party, dt) {
 // 두 번째 공격 줄: 탄막만 따로 계속 (움직이면 안 되는 동안에는 쉰다)
 function alsoFire(party, dt) {
   const b = party.boss;
-  const also = party.teacher.phases[Math.min(b.phase, party.teacher.phases.length - 1)].also;
+  const ph = party.teacher.phases[Math.min(b.phase, party.teacher.phases.length - 1)];
+  const also = ph.also;
   if (!also || party.bt < b.trans + 0.5 || party.bt < b.stun || hasHazard(party, ['mugung'])) return;
   b.cd2 = (b.cd2 ?? 1) - dt;
   if (b.cd2 > 0) return;
   const a = thin(party, also[Math.floor(Math.random() * also.length)]);
-  doAction(party, a.name ? { ...a, name: '' } : a);
-  b.cd2 = (a.cd * party.diff.cd * (party.teacher.alsoCd || 1.5)) / (party.diff.id === 'final' ? 1.8 : 1); // 기말고사는 더 자주
+  doAction(party, a.name && !ph.loud ? { ...a, name: '' } : a);
+  b.cd2 = (a.cd * party.diff.cd * (ph.alsoCd || party.teacher.alsoCd || 1.5)) / (party.diff.id === 'final' ? 1.8 : 1); // 기말고사는 더 자주
 }
 // 난이도별 탄 개수 줄이기
 function thin(party, a) {
@@ -2467,7 +2468,7 @@ function update(party, now, dt) {
           doAction(party, a);
           // 부수기·그래프 중에는 탄막을 뜸하게
           const calm = !surviving(party) && (b.shield || hasHazard(party, ['graph', 'tiles', 'mugung']) || party.minions.some((m) => m.kind === 2));
-          b.cd = ((calm ? Math.max(1.8, a.cd) * 1.7 : a.cd) * party.diff.cd) / (surviving(party) ? 1 : fireRate(party.players.size));
+          b.cd = ((calm ? Math.max(1.8, a.cd) * 1.7 : a.cd) * party.diff.cd) / (surviving(party) ? 1 / (party.teacher.phases[b.phase]?.fast || 1) : fireRate(party.players.size));
           // (overlap 이 없는 난이도) 전용 패턴이나, 움직이면 안 되는 무궁화가 끝날 때까지는 다른 공격을 쉬어서 거기에 집중하게
           if (b.sigUntil > bt && (!party.diff.overlap || a.type === 'mugung')) b.cd = b.sigUntil - bt + 0.5;
         } else b.cd = 0.3;

@@ -184,11 +184,12 @@ type MyShot = { x: number; y: number; vx: number; vy: number; r: number; kind: n
 const cdOf = (p: { pets?: number }, k?: { cd: number; less?: number }) => (k?.less ? Math.max(10, k.cd - Math.floor((p.pets || 0) / k.less) * 1000) : k?.cd || 0);
 const mulText = (m: number) => (m >= Roll.MAX ? 'MAX' : 'x' + (m >= 1e5 ? bigNum(m) : m < 10 ? Math.round(m * 10) / 10 : Math.round(m).toLocaleString()));
 // kk킬러 스킬 칸 글자. i 0 고른 능력의 실제 효과, 1 속도 배수
-const rollView = ([m, rate, perk]: [number, number, Perk], i: number) => {
+const rollView = ([m, rate, perk]: [number, number, Perk], i: number, pvp = false) => {
+  if (!i && perk === 'hp' && !pvp) return `체력 ${m >= Roll.MAX ? '104만배' : mulText(m)}`;
   if (i) return `속도 ${mulText(rate)}`;
   if (perk === 'dash') return m >= Roll.MAX ? '대시 무제한' : `대시 ${Roll.dash(perk, m, rate).max}칸`;
   if (perk === 'dmg') return `데미지 ${Math.round(Roll.dmg(perk, m) * 10) / 10}배`;
-  return `${perk === 'move' ? '이동' : '체력'} ${Math.round((perk === 'move' ? Roll.move(perk, m) : Roll.hp(perk, m, 100) / 100) * 10) / 10}배`;
+  return `${perk === 'move' ? '이동' : '체력'} ${Math.round((perk === 'move' ? Roll.move(perk, m) : Roll.hp(perk, m, 100, true) / 100) * 10) / 10}배`;
 };
 const SANTA_FILES = ['boss_english_sled_kkkk', 'boss_english_sled', 'boss_english_sled_kkkk_left', 'proj_card_B', 'proj_card_C', 'proj_card_D', 'proj_card_E', 'proj_card_0', 'proj_minus100'];
 type Banner = { title: string; sub: string; job: string; color: string; life: number };
@@ -3947,7 +3948,7 @@ export default function PartyPage() {
               const total = S * 4 + R + gap * 4;
               let x = W / 2 - total / 2;
               const yS = H - 84;
-              const rollText = (i: number) => (myS.roll ? rollView(shownRoll(myS.id, myS.roll), i) : '');
+              const rollText = (i: number) => (myS.roll ? rollView(shownRoll(myS.id, myS.roll), i, !!s.pvp) : '');
               drawSlot(ctx, x, yS + (R - S), S, '자동', BASIC_ICON[myJob.id] || 'star', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
               x += S + gap;
               drawSlot(ctx, x, yS + (R - S), S, 'Q', slotIcon(myJob.id, myJob.q), rollText(0) || (myS.pets ? `해골 ${myS.pets}` : myJob.q.name), Math.max(myS.cdQ, skillReadyAt.q - nowMs), cdOf(myS, myJob.q), myJob.color);
