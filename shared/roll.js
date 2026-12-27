@@ -30,4 +30,6 @@ function dash(perk, m, rate) {
   return { max: Math.max(1, Math.round(M.DASH_MAX + prog(m) * 24)), cd: M.DASH_CD / skillRate(rate), free: false };
 }
 
-module.exports = { MAX, PERKS, PERK_NAME, stack, prog, shot, skillRate, dmg, move, hp, dash };
+// 네크로맨서: 해골이 많으면 전체 데미지가 커진다. 1500마리 2배, 2000마리 3배, 그 뒤로 500마리마다 +1배
+const horde = (pets) => Math.max(1, Math.floor((pets || 0) / 500) - 1);
+module.exports = { horde, MAX, PERKS, PERK_NAME, stack, prog, shot, skillRate, dmg, move, hp, dash };

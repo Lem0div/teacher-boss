@@ -1792,6 +1792,9 @@ export function drawDrop(ctx: Ctx, obj: string, x: number, y: number, s: number,
     path(ctx, null, 3, '#c9853f');
   } else if (obj === 'gift') {
     giftBox(ctx, s * 1.1, false);
+  } else if (obj === 'chalk') {
+    rrect(ctx, -s * 1.1, -s * 0.32, s * 2.2, s * 0.64, 4, '#ffffff', 3);
+    rrect(ctx, -s * 1.1, -s * 0.32, s * 0.7, s * 0.64, 4, '#ffd84d', 3);
   } else if (obj === 'ball') {
     circle(ctx, 0, 0, s, '#ff8a2a', 3);
     ctx.beginPath();

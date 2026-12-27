@@ -48,7 +48,7 @@ export function createHomeFx() {
     else {
       auras = auras.filter((a) => a.id !== id || a.type !== type);
       auras.push({ id, type: type || '', key, ang, color: job.color, job: job.id, k: Math.random() < 0.01 ? 4 : Math.floor(Math.random() * 4), t: 0, dur: DUR[type || ''] || 1 });
-      if (type === 'build') for (let i = 0; i < 16; i++) shoot(at, (i / 16) * Math.PI * 2, job, 1.1, 330, { icon: i % 2 ? 'build' : 'robot', life: 3, bounce: true });
+      if (type === 'robot' || type === 'titan') for (let i = 0; i < (type === 'titan' ? 1 : 3); i++) shoot(at, ang + (i - 1) * 0.5 * (type === 'titan' ? 0 : 1), job, type === 'titan' ? 2 : 1.2, 300, { icon: type, life: 3, bounce: true });
       if (type === 'convert') for (let i = 0; i < 14; i++) shoot(at, (i / 14) * Math.PI * 2, job, 0.9, 260, { icon: 'star', life: 3, home: 'board' });
       if (type === 'laser' || type === 'beam') shake = 5;
     }

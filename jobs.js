@@ -156,7 +156,7 @@ module.exports = [
     move: 1.15,
     hidden: 'developer',
     build: 5, // 모든 데미지 배수 (PVP 는 0.5). 있으면 R 이 궁극기 대신 코드 창 (devtool.js)
-    desc: '히든 캐릭터! R 로 코드 창을 열어 게임을 직접 바꾼다. 게이지가 필요 없어서 언제나 쓸 수 있다. 안 죽는 로봇 부하도 끝없이 부른다.',
+    desc: '히든 캐릭터! R 로 코드 창을 열어 게임을 직접 바꾼다. 게이지가 필요 없어서 언제나 쓸 수 있다. 안 죽는 로봇 부하도 끝없이 부른다. 홈에서는 R 로 교실 메뉴(미니게임, 보스 소환, PVP)를 연다.',
     basic: { name: '0과 1', cd: 170, dmg: 14, speed: 850, r: 6, count: 1, spread: 0 },
     q: { name: '로봇 소환', type: 'robot', cd: 200 },
     e: { name: '대왕 로봇', type: 'titan', cd: 1500 },

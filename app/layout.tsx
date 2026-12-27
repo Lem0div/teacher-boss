@@ -6,6 +6,7 @@ const jua = Jua({ weight: '400', subsets: ['latin'], variable: '--font-title', d
 const gowun = Gowun_Dodum({ weight: '400', subsets: ['latin'], variable: '--font-body', display: 'swap', preload: false });
 
 export const metadata = { title: '선생님 보스전' };
+export const viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover' as const };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

@@ -3,6 +3,7 @@ declare const Roll: {
   MAX: number;
   PERKS: Perk[];
   PERK_NAME: Record<Perk, string>;
+  horde(pets?: number): number;
   stack(now: number, r: { mul?: number; cube?: boolean }): number;
   prog(m: number): number; // 만랩까지 0~1
   shot<T extends { cd: number }>(basic: T, rate: number): T;

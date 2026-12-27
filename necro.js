@@ -10,6 +10,7 @@ const CFG = {
   ROBOT: { dmg: 0.3, bigDmg: 1, rush: 8, bigRush: 40 }, // 빌더의 로봇: 한 번 때릴 때, 폭발할 때 (직업 배수가 곱해진다)
   BIG: { r: 42, speed: 170, hitS: 0.5 },
 };
+const { horde } = require('./shared/roll');
 const BOMB = 2; // 부하 종류: 시간 안에 부숴야 하는 것
 const NUMBER = 3; // 문제의 보기. 해골이 멋대로 고르지 않고 주인이 마우스로 가리킨 것만 때린다
 const NUMBER_DMG = 3;
@@ -62,7 +63,7 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable, isAuto }) => {
   }
   // 전부 폭발: 지금까지 소환한 해골이 모두 달려가 터진다
   function burst(party, p, u, now) {
-    const k = power(p, now); // 강화 중에 터뜨리면 폭발도 그만큼 세다
+    const k = power(p, now) * (p.job.build ? 1 : horde(p.pets)); // 강화 중에 터뜨리면 폭발도 그만큼 세다
     for (const a of party.allies) if (a.owner === p.id && !a.s && !a.rush) a.rush = (a.big ? u.bigDmg : u.dmg) * a.n * k;
     p.pets = 0;
   }
@@ -135,7 +136,7 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable, isAuto }) => {
       a.x += a.vx * dt;
       a.y += a.vy * dt;
       if ((t || boss) && party.bt >= a.hitAt && Math.hypot(o.x - a.x, o.y - a.y) < reach + 10) {
-        const dmg = a.rush || (t && t.kind === NUMBER ? NUMBER_DMG : (a.s ? a.hit : p.job.build ? (a.big ? CFG.ROBOT.bigDmg : CFG.ROBOT.dmg) : a.big || p.job.passive.dmg) * power(p, now)) * a.n;
+        const dmg = a.rush || (t && t.kind === NUMBER ? NUMBER_DMG : (a.s ? a.hit : p.job.build ? (a.big ? CFG.ROBOT.bigDmg : CFG.ROBOT.dmg) : (a.big || p.job.passive.dmg) * horde(p.pets)) * power(p, now)) * a.n;
         a.struck = party.bt; // 때리는 동작용
         a.side2 = o.x < a.x ? -1 : 1;
         a.hitAt = party.bt + (a.big ? CFG.BIG.hitS : CFG.HIT_S);

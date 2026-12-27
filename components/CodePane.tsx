@@ -24,21 +24,14 @@ function Paint({ text }: { text: string }) {
   );
 }
 
-// 창을 닫았다 열어도 남아 있는 것
-const memory: { rows: Row[]; past: string[]; now: string[]; last: string[]; game: number } = { rows: [], past: [], now: [], last: [], game: -1 };
+// 창을 닫았다 열어도 남아 있는 것. 새 판이 시작되면 저번 판 코드는 전부 지운다
+const memory: { rows: Row[]; past: string[]; game: number } = { rows: [], past: [], game: -1 };
 
 export default function CodePane({ socket, outRef, jobs, game, boss, onClose }: { boss: boolean; game: number; socket: Socket; outRef: RefObject<CodeOut | null>; jobs: number; onClose: () => void }) {
   const [rows, setRows] = useState<Row[]>(() => {
-    if (memory.game !== game) {
-      // 새 판: 바꾼 값과 돌던 코드는 처음으로 돌아갔다
-      if (memory.now.length) memory.last = memory.now;
-      memory.now = [];
-      memory.game = game;
-      if (memory.rows.length) memory.rows = [...memory.rows, { k: 'tip', text: '── 새 판이라 처음으로 돌아갔어요. 위의 코드는 꺼졌어요 ──' }];
-    }
+    if (memory.game !== game) Object.assign(memory, { rows: [], past: [], game });
     return memory.rows;
   });
-  const [last, setLast] = useState(memory.last);
   const [text, setText] = useState('');
   const [caret, setCaret] = useState(0);
   const [schema, setSchema] = useState<Schema>({});
@@ -105,10 +98,7 @@ export default function CodePane({ socket, outRef, jobs, game, boss, onClose }: 
     if (memory.past[memory.past.length - 1] !== code) memory.past = [...memory.past, code].slice(-50);
     past.current.at = memory.past.length;
     if (code.trim() === 'clear()') setRows((memory.rows = []));
-    else {
-      socket.emit('code', code);
-      memory.now = [...memory.now.filter((c) => c !== code), code].slice(-15);
-    }
+    else socket.emit('code', code);
     put('', 0);
     setTimeout(refresh, 180);
   };
@@ -165,20 +155,6 @@ export default function CodePane({ socket, outRef, jobs, game, boss, onClose }: 
             }}
           >
             ■ {jobs}개 실행 중
-          </button>
-        )}
-        {last.length > 0 && (
-          <button
-            onClick={() => {
-              for (const c of last) {
-                add({ k: 'in', text: c });
-                socket.emit('code', c);
-              }
-              memory.now = [...last, ...memory.now].slice(-15);
-              setLast((memory.last = []));
-            }}
-          >
-            ↻ 지난 판 코드 실행
           </button>
         )}
         <button onClick={onClose}>Ctrl+X 닫기</button>

@@ -9,12 +9,28 @@ import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
 import Roll, { type Perk } from '@/shared/roll';
 import { BASIC_ICON, slotIcon, BOSS_BOX, INK, PLAYER_BOX, bossArt, drawArt, paper, playerArt, txt, devTag, dashPips } from '@/lib/art';
+import Touch, { isTouch } from '@/components/Touch';
+import { createHomeWorld, type HomeState } from '@/lib/homeWorld';
 import { HOME_CD, createHomeFx, drawHomeSlot, homeIcon, specOf, type SkillKey } from '@/lib/homeFx';
 import Movement from '@/shared/movement';
 import { BossSprite, DoodleBg, Icon, PlayerSprite } from '@/components/Art';
 import { DIFF_COLOR, sec, type Config, type Diff, type Job, type LeaderRow, type Meta, type Teacher } from '@/lib/types';
 
-type LobbyPlayer = { id: string; name: string; dev?: boolean; x: number; y: number; color: string; job: string };
+// ep 부터는 교실 놀이(home.js): 자리를 옮긴 횟수, 체력, 다시 나올 때까지(ms), 무적, 탈락, 점수
+type LobbyPlayer = { id: string; name: string; dev?: boolean; x: number; y: number; color: string; job: string; ep?: number; hp?: number; dead?: number; inv?: number; out?: boolean; pts?: number };
+// 빌더의 R 메뉴
+type HomeMenu = '' | 'main' | 'game' | 'boss';
+const HOME_MENU: [string, string, string][] = [
+  ['game', '미니게임', '다 같이 하는 짧은 놀이'],
+  ['boss', '보스 소환', '선생님을 교실로 부른다'],
+  ['pvp', 'PVP 상태', '서로 싸울 수 있다. 쓰러져도 계속 부활'],
+  ['delete', '딜리트', '지금 켜진 것을 전부 지운다'],
+];
+const HOME_GAMES: [string, string, string][] = [
+  ['dodge', '분필 피하기', '끝까지 남으면 승리'],
+  ['stars', '별 모으기', '30초 동안 제일 많이'],
+  ['tag', '술래잡기', '2명부터, 끝날 때 술래면 패배'],
+];
 type PartyInfo = {
   id: string;
   teacherName: string;
@@ -463,6 +479,12 @@ export default function LobbyPage() {
   const [tab, setTab] = useState<Tab>('job');
   const [leaders, setLeaders] = useState<LeaderRow[]>([]);
 
+  const [menu, setMenu] = useState<HomeMenu>('');
+  const menuRef = useRef<HomeMenu>('');
+  menuRef.current = menu;
+  const [pvpOn, setPvpOn] = useState(false);
+  const pickMenu = useRef<(i: number) => void>(() => {});
+
   const socketRef = useRef<Socket | null>(null);
   const playersRef = useRef<LobbyPlayer[]>([]);
   const teachersRef = useRef<Teacher[]>([]);
@@ -496,13 +518,18 @@ export default function LobbyPage() {
     socketRef.current = socket;
 
     // 내 캐릭터는 이 화면에서 바로 움직이고 위치를 서버에 알려준다 (조작이 밀리지 않게)
-    const my = { x: 0, y: 0, moveT: 0, dashLeft: 0, dashDx: 0, dashDy: 0, vy: 0, init: false, dashFull: 0, sentAt: 0, sx: 0, sy: 0 };
+    const my = { x: 0, y: 0, moveT: 0, dashLeft: 0, dashDx: 0, dashDy: 0, vy: 0, init: false, dashFull: 0, sentAt: 0, sx: 0, sy: 0, ep: 0 };
     const fx = createHomeFx();
+    const world = createHomeWorld();
+    let aimAt = 0;
+    const meNow = () => playersRef.current.find((p) => p.id === socket.id);
     const ready: Record<SkillKey, number> = { q: 0, e: 0, r: 0 };
     const mouse = { x: W / 2, y: 200 };
 
     socket.on('connect', () => {
       my.init = false;
+      my.ep = 0;
+      world.reset();
       socket.emit('enterLobby', { name, job: jobRef.current });
     });
     socket.on('meta', (m: Meta) => {
@@ -524,13 +551,18 @@ export default function LobbyPage() {
     socket.on('lobbyState', (list: LobbyPlayer[]) => {
       playersRef.current = list;
       const me = list.find((p) => p.id === socket.id);
-      if (me && !my.init) Object.assign(my, { x: me.x, y: me.y, init: true });
-      if (!gone && my.init && Math.abs(my.x - DOOR.x) < DOOR.w / 2 && Math.abs(my.y - DOOR.y) < DOOR.h / 2) {
+      if (me && (!my.init || (me.ep || 0) !== my.ep)) Object.assign(my, { x: me.x, y: me.y, init: true, ep: me.ep || 0, dashLeft: 0 });
+      const busy = world.state()?.pvp || world.state()?.game; // 노는 중에는 PVP서버 문이 안 열린다
+      if (!gone && !busy && my.init && Math.abs(my.x - DOOR.x) < DOOR.w / 2 && Math.abs(my.y - DOOR.y) < DOOR.h / 2) {
         gone = true;
         sfx('bell');
         localStorage.setItem('playerJob', jobRef.current);
         router.push('/pvp');
       }
+    });
+    socket.on('home', (s: HomeState) => {
+      world.recv(s, socket.id || '', fx.burst);
+      setPvpOn(s.pvp);
     });
     socket.on('pvpCount', (n: number) => (pvpCountRef.current = n));
     socket.on('parties', (list: PartyInfo[]) => setParties(list));
@@ -560,6 +592,11 @@ export default function LobbyPage() {
     const useSkill = (key: SkillKey) => {
       const j = jobsRef.current.find((q) => q.id === jobRef.current);
       const now = Date.now();
+      if (j?.build && key === 'r') {
+        sfx('pop', 1.2);
+        return setMenu((m) => (m ? '' : 'main'));
+      }
+      if (meNow()?.dead) return;
       if (!j || !my.init || now < ready[key]) return;
       ready[key] = now + HOME_CD[key];
       const ang = aim();
@@ -569,7 +606,7 @@ export default function LobbyPage() {
     };
     const dash = () => {
       const now = Date.now();
-      if (!my.init || my.dashLeft > 0 || my.dashFull - now > (Movement.DASH_MAX - 1) * HOME_DASH || !Movement.startDash(my, keys)) return;
+      if (!my.init || meNow()?.dead || my.dashLeft > 0 || my.dashFull - now > (Movement.DASH_MAX - 1) * HOME_DASH || !Movement.startDash(my, keys)) return;
       my.dashFull = Math.max(my.dashFull, now) + HOME_DASH;
       sfx('dash', 1 + 0.15 * Math.round((my.dashFull - now) / HOME_DASH - 1));
       fx.burst(my.x, my.y, 10, ['#ffffff', '#e8dcc4'], 140);
@@ -588,6 +625,11 @@ export default function LobbyPage() {
         e.preventDefault();
         if (down && !e.repeat) dash();
         return;
+      }
+      if (down && menuRef.current) {
+        const d = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+        if (d) return pickMenu.current(Number(d[1]) - 1);
+        if (e.code === 'Escape') return setMenu(menuRef.current === 'main' ? '' : 'main');
       }
       const sk = skillKeys[e.code];
       if (sk && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -619,7 +661,17 @@ export default function LobbyPage() {
       last = t;
       const k = 1 - Math.exp(-dt * 20);
       const s = t / 1000;
-      if (my.init) {
+      if (world.state()?.pvp && t - aimAt > 90) {
+        aimAt = t;
+        if (isTouch()) {
+          // 휴대폰: 제일 가까운 상대를 저절로 겨눈다
+          const b = world.state()?.boss;
+          const foes = [...playersRef.current.filter((q) => q.id !== socket.id && !q.dead), ...(b ? [b] : [])].sort((a, c) => Math.hypot(a.x - my.x, a.y - my.y) - Math.hypot(c.x - my.x, c.y - my.y));
+          if (foes[0]) Object.assign(mouse, { x: foes[0].x, y: foes[0].y });
+        }
+        socket.emit('lobbyAim', Math.round(aim() * 100) / 100);
+      }
+      if (my.init && !meNow()?.dead) {
         Movement.step(my, keys, dt, fx.hasty(socket.id || '') ? 1.2 : 0.8);
         my.x = Math.min(my.x, W - 10);
         my.y = Math.max(175, Math.min(my.y, H - 10));
@@ -627,7 +679,7 @@ export default function LobbyPage() {
           my.sentAt = t;
           my.sx = my.x;
           my.sy = my.y;
-          socket.emit('lobbyAt', Math.round(my.x), Math.round(my.y));
+          socket.emit('lobbyAt', Math.round(my.x), Math.round(my.y), my.ep);
         }
       }
       const posOf = (id: string) => (id === socket.id ? (my.init ? my : undefined) : renderPos.get(id));
@@ -727,6 +779,7 @@ export default function LobbyPage() {
         for (const id of [...renderPos.keys()]) if (!ids.has(id)) renderPos.delete(id);
         const everyone = () => list.map((p) => posOf(p.id)).filter((p): p is NonNullable<typeof p> => !!p);
         const angOf = (id: string) => (id === socket.id ? aim() : null);
+        world.under(ctx, s, dt);
         fx.draw(ctx, s, true, posOf, everyone, angOf);
         const sorted = [...list].sort((a, b) => a.y - b.y);
         for (const q of sorted) {
@@ -755,7 +808,13 @@ export default function LobbyPage() {
           const walking = r.moving > 0;
           const frame = walking ? 1 + (Math.floor(s * 8) % 2) : 0;
           const ry = Math.max(175, r.y);
-          drawArt(ctx, playerArt(p.job, p.color, frame), r.x, ry, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 1.35, rot: r.ang, shadow: true });
+          if (p.dead) {
+            txt(ctx, `${Math.ceil(p.dead / 1000)}초 뒤 부활`, r.x, ry, 15, INK, 'center', '#fff', 'title', 5);
+            continue;
+          }
+          const alpha = p.out ? 0.3 : p.inv && Math.floor(s * 12) % 2 ? 0.45 : 1;
+          drawArt(ctx, playerArt(p.job, p.color, frame), r.x, ry, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 1.35, rot: r.ang, shadow: true, alpha });
+          world.person(ctx, p, r.x, ry, s);
           const me = p.id === socket.id;
           if (p.dev) devTag(ctx, r.x, ry - 40, 15, s);
           else txt(ctx, p.name, r.x, ry - 38, 15, me ? '#e8475f' : INK, 'center', '#fff', 'title', 5);
@@ -774,13 +833,14 @@ export default function LobbyPage() {
           }
         }
         fx.draw(ctx, s, false, posOf, everyone, angOf);
+        world.over(ctx, s, dt);
 
         // 스킬 칸
         const j = jobsRef.current.find((q) => q.id === jobRef.current);
         if (j) {
           ctx.globalAlpha = my.y > H - 110 && Math.abs(my.x - W / 2) < 170 ? 0.35 : 1;
           const now = Date.now();
-          (['q', 'e', 'r'] as const).forEach((k, i) => drawHomeSlot(ctx, W / 2 - 138 + i * 78, H - 68, k.toUpperCase(), homeIcon(j, k), specOf(j, k).name, Math.max(0, ready[k] - now), HOME_CD[k]));
+          (['q', 'e', 'r'] as const).forEach((k, i) => drawHomeSlot(ctx, W / 2 - 138 + i * 78, H - 68, k.toUpperCase(), j.build && k === 'r' ? 'build' : homeIcon(j, k), j.build && k === 'r' ? '교실 메뉴' : specOf(j, k).name, Math.max(0, ready[k] - now), HOME_CD[k]));
           drawHomeSlot(ctx, W / 2 + 96, H - 68, 'SPACE', 'dash', '대시', Math.max(0, my.dashFull - now - (Movement.DASH_MAX - 1) * HOME_DASH), HOME_DASH);
           dashPips(ctx, W / 2 + 96 + 22, H - 68 - 20, Math.max(0, my.dashFull - now) / HOME_DASH, Movement.DASH_MAX, 0.8);
           ctx.globalAlpha = 1;
@@ -800,7 +860,20 @@ export default function LobbyPage() {
     };
   }, [entered, name, router]);
 
+  // 빌더의 R 메뉴에 지금 보이는 것
+  const menuItems: [string, string, string][] = menu === 'main' ? HOME_MENU : menu === 'game' ? HOME_GAMES : menu === 'boss' ? teachers.filter((t) => !t.dummy).map((t) => [t.id, t.name, t.subject]) : [];
+  pickMenu.current = (i) => {
+    const it = menuItems[i];
+    if (!it) return;
+    sfx('pop');
+    if (menu === 'main' && (it[0] === 'game' || it[0] === 'boss')) return setMenu(it[0]);
+    if (menu === 'main') socketRef.current?.emit('homeCmd', it[0]);
+    else socketRef.current?.emit('homeCmd', menu, it[0]);
+    setMenu('');
+  };
+
   const pickJob = (id: string) => {
+    if (id !== 'builder') setMenu('');
     setJob(id);
     jobRef.current = id;
     localStorage.setItem('playerJob', id);
@@ -924,7 +997,39 @@ export default function LobbyPage() {
         <div className="lobby">
           <div className="left">
             <section className="card room">
-              <canvas ref={canvasRef} width={W} height={H} />
+              <div className="room-view">
+                <canvas ref={canvasRef} width={W} height={H} />
+                {menu && (
+                  <div className="home-menu">
+                    <h4>
+                      {menu === 'main' ? '교실 메뉴' : menu === 'game' ? '미니게임' : '보스 소환'}
+                      <button onClick={() => setMenu(menu === 'main' ? '' : 'main')}>{menu === 'main' ? '닫기' : '뒤로'}</button>
+                    </h4>
+                    <div className={menu === 'boss' ? 'two' : ''}>
+                      {menuItems.map(([id, label, note], i) => (
+                        <button key={id} className="it" onClick={() => pickMenu.current(i)}>
+                          <i>{i + 1}</i>
+                          <span>
+                            <b>{id === 'pvp' && pvpOn ? 'PVP 끄기' : label}</b>
+                            <small>{id === 'pvp' && pvpOn ? '평화로운 교실로' : note}</small>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {!menu && (
+                  <Touch
+                    inside
+                    keys={[
+                      { code: 'Space', label: '대시', big: true },
+                      { code: 'KeyQ', label: 'Q' },
+                      { code: 'KeyE', label: 'E' },
+                      { code: 'KeyR', label: myJob?.build ? '메뉴' : 'R' },
+                    ]}
+                  />
+                )}
+              </div>
               <button className="top3" onClick={() => setTab('rank')}>
                 <b>명예의 전당</b>
                 {leaders.length === 0 && <span>아직 기록이 없어. 첫 번째 주인공이 되어봐!</span>}

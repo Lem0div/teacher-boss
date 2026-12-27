@@ -8,6 +8,7 @@ import { useParams, useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
 import Movement from '@/shared/movement';
+import Touch, { isTouch } from '@/components/Touch';
 import Roll, { type Perk } from '@/shared/roll';
 import Script from '@/shared/script';
 import Gun, { type Gun as GunSpec } from '@/shared/gun';
@@ -43,6 +44,7 @@ type PPlayer = {
   name: string;
   dev?: boolean; // 히든 이름이면 "개발자" 이름표
   gun?: GunSpec; // 코드 창에서 바꾼 기본 공격
+  away?: number; // 연결이 끊겨 자리만 남은 사람
   ctl?: string; // 코드 보스가 나를 조종하는 중
   jobs?: number; // 코드 창에서 돌고 있는 코드 수
   kk?: [number, number, number]; // 빌더가 코드로 돌린 룰렛: 데미지, 연사, 대시 배수
@@ -277,6 +279,7 @@ export default function PartyPage() {
   const codeOut = useRef<CodeOut | null>(null);
   codeRef.current = codeOpen;
   const gameNo = useRef(0); // 몇 번째 판인지
+  const [typing, setTyping] = useState(false); // 휴대폰: 글자를 쳐야 하는 특별 능력 중
   const [pvp, setPvp] = useState<PvpInfo | null>(null);
 
   const [status, setStatus] = useState<PartyState['status']>('waiting');
@@ -297,8 +300,12 @@ export default function PartyPage() {
     const socket = createSocket();
     socketRef.current = socket;
 
+    // 새로고침해도 같은 자리로 돌아오게 하는 열쇠 (탭마다 하나)
+    const seat = sessionStorage.getItem('seat') || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+    sessionStorage.setItem('seat', seat);
+
     socket.on('connect', () => {
-      socket.emit('joinParty', { partyId: PartyId, name, job: jobId, perk: localStorage.getItem('kkPerk') || '' }, (res: JoinRes) => {
+      socket.emit('joinParty', { partyId: PartyId, name, key: seat, job: jobId, perk: localStorage.getItem('kkPerk') || '' }, (res: JoinRes) => {
         if (res.error) {
           alert(res.error);
           goHome();
@@ -1059,6 +1066,10 @@ export default function PartyPage() {
           sfx('boom', 1.5);
           break;
         }
+        case 'nap':
+          floater(n(2), n(3) - 76, '졸지 마!', RED, 26, 1.1);
+          if (String(e[1]) === socket.id) sfx('warn');
+          break;
         case 'thud':
           boom(n(1), n(2), 50, '쿵', '#ffb84d', 0.4);
           fx.shake = Math.max(fx.shake, 10);
@@ -1130,6 +1141,7 @@ export default function PartyPage() {
       stateAt = nowT;
       newSnap = true;
       setStatus(s.status);
+      setTyping(s.show?.k === 'type');
       if (s.status !== 'playing') setCodeOpen(false);
       else if (!wasPlaying) gameNo.current = Date.now();
       wasPlaying = s.status === 'playing';
@@ -1229,7 +1241,22 @@ export default function PartyPage() {
       mouse.y = ((e.clientY - r.top) / r.height) * H;
     };
     // 카메라: 내 캐릭터(또는 관전 중인 친구)를 가운데에 두고, 맵 밖은 보이지 않게
+    let hudA = 1; // 선생님이 체력바 뒤에 있으면 흐려진다
+    let lean = 0; // 선생님이 있는 쪽으로 화면을 기울인 정도
     const cam = { x: MW / 2, y: MH - H / 2, z: VIEW_Z, init: false };
+    // 휴대폰: 저절로 겨눈다 (부숴야 하는 것 → 가까운 부하 → 선생님). 숫자를 골라 쏘는 문제는 화면을 눌러서 고른다
+    const autoAim = () => {
+      const s = stateRef.current;
+      if (!s?.boss || s.status !== 'playing' || amBoss() || !isTouch() || (s.minions || []).some((m) => m[3] === 3)) return;
+      let to = { x: rboss.x, y: rboss.y };
+      let best = 260;
+      for (const m of s.minions || []) {
+        const d = m[3] === 2 ? 0 : Math.hypot(m[0] - local.x, m[1] - local.y);
+        if (d < best) [best, to] = [d, { x: m[0], y: m[1] }];
+      }
+      mouse.x = (to.x - cam.x) * cam.z + W / 2;
+      mouse.y = (to.y - cam.y) * cam.z + H / 2;
+    };
     const aimAngle = () => Math.atan2((mouse.y - H / 2) / cam.z + cam.y - local.y, (mouse.x - W / 2) / cam.z + cam.x - local.x);
     // 문제를 읽거나 맵 전체를 써야 하는 순간에는 카메라가 뒤로 물러나 다 보여준다
     const wideView = (s: PartyState) =>
@@ -1515,6 +1542,7 @@ export default function PartyPage() {
     let sentAt = 0;
     let lastShotFx = 0;
     const shootTimer = setInterval(() => {
+      autoAim();
       const s = stateRef.current;
       if (amBoss()) {
         sendAim();
@@ -2463,9 +2491,14 @@ export default function PartyPage() {
           ctx.fill();
           ctx.globalAlpha = 1;
         }
-        const name = [...p.name].length > 5 ? `${[...p.name].slice(0, 5).join('')}…` : p.name;
-        txt(ctx, `${i + 1}. ${name}`, 636, y + 15, 12, p.id === socket.id ? RED : INK, 'left');
-        txt(ctx, list.length > 1 ? `${bigNum(p.dealt)} (${Math.round((p.dealt / sum) * 100)}%)` : bigNum(p.dealt), 780, y + 15, 12, INK, 'right');
+        const amount = list.length > 1 ? `${bigNum(p.dealt)} (${Math.round((p.dealt / sum) * 100)}%)` : bigNum(p.dealt);
+        txt(ctx, amount, 780, y + 15, 12, INK, 'right');
+        // 이름은 남는 자리에 맞춰 글자를 줄인다 (잘라내지 않는다)
+        ctx.font = font(12);
+        const room = 780 - ctx.measureText(amount).width - 8 - 636;
+        const label = `${i + 1}. ${p.name}`;
+        const size = Math.max(8, Math.min(12, (12 * room) / ctx.measureText(label).width));
+        txt(ctx, label, 636, y + 15, size, p.id === socket.id ? RED : INK, 'left');
       });
     };
 
@@ -3488,7 +3521,10 @@ export default function PartyPage() {
             cam.x = clampN(cam.x + (at.x - cam.x) * m, Math.min(hw, MW / 2), Math.max(MW - hw, MW / 2));
             // 맵 끝에서는 점수판·스킬바에 가리지 않게 위아래로 조금 더 보여줌
             const pad = wide ? 0 : 75;
-            cam.y = clampN(cam.y + (at.y - cam.y) * m, Math.min(hh - pad, MH / 2), Math.max(MH - hh + pad, MH / 2));
+            // 위쪽 선생님이 체력바에 가리지 않게, 선생님 쪽으로 조금 더 보여준다
+            const up = s.boss && playing && !wide && !iAmBoss && !look && !intro ? clampN((rboss.y - at.y) * 0.32, -125, 60) : 0;
+            lean += (up - lean) * (1 - Math.exp(-dt * 4));
+            cam.y = clampN(cam.y + (at.y + lean - cam.y) * m, Math.min(hh - pad, MH / 2), Math.max(MH - hh + pad, MH / 2));
             cam.init = true;
             ctx.translate(W / 2, H / 2);
             ctx.scale(cam.z, cam.z);
@@ -4219,16 +4255,21 @@ export default function PartyPage() {
             // 선생님 체력
             const b = s.boss;
             const tc = teacherRef.current;
+            const bx = (rboss.x - cam.x) * cam.z + W / 2;
+            const by = (rboss.y - cam.y) * cam.z + H / 2;
+            const under = !!b && playing && Math.abs(bx - W / 2) < 208 + BOSS_HIT_R * cam.z && by - BOSS_HIT_R * cam.z < 66 && by > -40;
+            hudA += ((under ? 0.38 : 1) - hudA) * (1 - Math.exp(-dt * 9));
             ctx.save();
+            ctx.globalAlpha = hudA;
             ctx.translate((W - 800) / 2, 0);
             if (b && tc) {
               card(ctx, 192, 8, 416, 58, '#fffdf7', 12);
               ctx.save();
               circlePath(ctx, 220, 37, 20);
               ctx.fillStyle = tc.color;
-              ctx.globalAlpha = 0.25;
+              ctx.globalAlpha = 0.25 * hudA;
               ctx.fill();
-              ctx.globalAlpha = 1;
+              ctx.globalAlpha = hudA;
               ctx.clip();
               drawArt(ctx, bossArt(tc.id, tc.color, b.stun > 0 ? 3 : Math.min(2, b.phase)), 220, 37, BOSS_BOX.cx, BOSS_BOX.cy, { scale: 0.42 });
               ctx.restore();
@@ -4258,7 +4299,7 @@ export default function PartyPage() {
               if (ck < 1) {
                 const cx = 248 + 346 * Math.max(0, b.hp / b.maxHp);
                 ctx.save();
-                ctx.globalAlpha = 1 - ck;
+                ctx.globalAlpha = (1 - ck) * hudA;
                 ctx.translate(0, ck * ck * 46);
                 ctx.fillStyle = ck < 0.2 ? '#ffffff' : '#ffd84d';
                 ctx.beginPath();
@@ -4440,7 +4481,7 @@ export default function PartyPage() {
               let x = W / 2 - total / 2;
               const yS = H - 84;
               const rollText = (i: number) => (myS.roll ? rollView(shownRoll(myS.id, myS.roll), i, !!s.pvp) : '');
-              drawSlot(ctx, x, yS + (R - S), S, '자동', BASIC_ICON[myJob.id] || 'star', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myS.pets ? `${myS.bd ? '로봇' : '해골'} ${myS.bd ? numText(myS.pets) : myS.pets.toLocaleString()}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
+              drawSlot(ctx, x, yS + (R - S), S, '자동', BASIC_ICON[myJob.id] || 'star', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myS.pets ? `${myS.bd ? '로봇' : '해골'} ${myS.bd ? numText(myS.pets) : myS.pets.toLocaleString()}${!myJob.build && Roll.horde(myS.pets) > 1 ? ` x${Roll.horde(myS.pets)}` : ''}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
               x += S + gap;
               drawSlot(ctx, x, yS + (R - S), S, 'Q', slotIcon(myJob.id, myJob.q), rollText(0) || myJob.q.name, (myS.pets || 0) >= (myJob.q.always || Infinity) ? 0 : Math.max(myS.cdQ, skillReadyAt.q - nowMs), cdOf(myS, myJob.q), myJob.color);
               x += S + gap;
@@ -4565,6 +4606,7 @@ export default function PartyPage() {
       canvas?.removeEventListener('contextmenu', onMenu);
       canvas?.removeEventListener('mouseenter', mEnter);
       canvas?.removeEventListener('mouseleave', mLeave);
+      socket.emit('leaveParty'); // 뒤로 가기 등으로 나감 (새로고침은 여기를 안 거친다)
       socket.disconnect();
     };
   }, [PartyId, goHome]);
@@ -4600,7 +4642,7 @@ export default function PartyPage() {
   };
 
   return (
-    <main className="battle">
+    <main className={`battle${status === 'playing' ? ' playing' : ''}`}>
       <header className="battle-top">
         <div className="ttl">
           {!isPvp && teacher && <BossSprite id={teacher.id} color={teacher.color} scale={0.38} />}
@@ -4915,6 +4957,19 @@ export default function PartyPage() {
           </div>
         )}
       </div>
+      {status === 'playing' && (
+        <>
+          <div className="rotate-tip">휴대폰을 가로로 눕히면 더 크게 보여요. 공격은 저절로 나가요.</div>
+          <Touch
+            letters={typing && !isBoss}
+            keys={
+              isBoss
+                ? [...[1, 2, 3, 4, 5, 6].map((n) => ({ code: `Digit${n}`, label: String(n) })), ...(pvp?.kind ? [{ code: 'KeyQ', label: 'Q' }, { code: 'KeyE', label: 'E' }] : [])]
+                : [{ code: 'Space', label: '대시', big: true }, { code: 'KeyQ', label: 'Q' }, { code: 'KeyE', label: 'E' }, { code: 'KeyR', label: 'R' }, ...(pvp?.kind ? [{ code: 'KeyF', label: '막기' }] : [])]
+            }
+          />
+        </>
+      )}
     </main>
   );
 }

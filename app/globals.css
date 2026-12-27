@@ -1926,3 +1926,330 @@ b {
   font-family: var(--title);
   color: #4dff9a;
 }
+
+/* ===== 휴대폰 조작 (components/Touch.tsx) ===== */
+.touch {
+  display: none;
+}
+.rotate-tip {
+  display: none;
+}
+@media (pointer: coarse) {
+  .touch {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 20;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    padding: 0 max(12px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .touch > * {
+    pointer-events: auto;
+    touch-action: none;
+  }
+  .touch.inside {
+    position: absolute;
+    inset: auto 6px 14px 6px;
+    padding: 0 6px;
+    zoom: 0.72;
+  }
+}
+.stick {
+  display: grid;
+  place-items: center;
+  width: 124px;
+  height: 124px;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: rgba(255, 253, 247, 0.5);
+}
+.stick i {
+  width: 54px;
+  height: 54px;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: var(--yellow);
+}
+.touch .btns {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  max-width: 210px;
+}
+.touch button {
+  width: 58px;
+  height: 58px;
+  padding: 0;
+  font-family: var(--title);
+  font-size: 18px;
+  color: var(--ink);
+  background: rgba(255, 253, 247, 0.85);
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+}
+.touch button.big {
+  width: 76px;
+  height: 76px;
+  background: rgba(255, 216, 77, 0.9);
+}
+.touch button:active {
+  transform: scale(0.92);
+  background: var(--yellow);
+}
+.touch.letters {
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+.touch.letters > div {
+  display: flex;
+  gap: 4px;
+}
+.touch.letters button {
+  width: min(8.6vw, 44px);
+  height: min(11vw, 44px);
+  border-radius: 8px;
+}
+
+/* 휴대폰 배치: 교실이 위, 고르기가 아래. 스크롤한다 */
+@media (max-width: 860px), (pointer: coarse) and (max-height: 500px) {
+  body {
+    background-image: repeating-linear-gradient(180deg, transparent 0 29px, var(--rule) 29px 30px);
+  }
+  .page.fit {
+    display: block;
+    height: auto;
+    padding: 10px 10px 24px;
+  }
+  .fit .topbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .topbar .logo {
+    font-size: 22px;
+  }
+  .topbar .row {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .fit .lobby {
+    display: block;
+  }
+  .left {
+    margin-bottom: 14px;
+  }
+  .fit .room {
+    display: flex;
+    flex: none;
+    position: relative;
+  }
+  .fit .side {
+    zoom: 1;
+    padding-right: 0;
+  }
+  .tabs {
+    position: static;
+    width: auto;
+    flex-direction: row;
+    gap: 4px;
+    margin-bottom: 12px;
+  }
+  .tabs button {
+    flex: 1;
+    border-left: 2.5px solid var(--ink);
+    border-radius: 12px;
+  }
+  .panel {
+    flex: none;
+    max-height: none;
+    overflow: visible;
+  }
+  .job-grid,
+  .job-grid.seven {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .teacher-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .skills {
+    grid-template-columns: 1fr;
+  }
+  .go-bar {
+    position: sticky;
+    bottom: 8px;
+    z-index: 6;
+    padding: 8px;
+    background: var(--paper);
+    border: 2.5px solid var(--ink);
+    border-radius: 14px;
+  }
+  .battle {
+    padding: 6px;
+  }
+  .battle-top {
+    width: 100%;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+  .battle-top .btn {
+    padding: 4px 8px;
+    font-size: 13px;
+  }
+  .stage {
+    width: 100%;
+  }
+  .battle:not(.playing) .stage {
+    aspect-ratio: auto;
+    height: calc(100dvh - 70px);
+  }
+  .battle:not(.playing) .stage canvas {
+    object-fit: cover;
+  }
+  .overlay {
+    padding: 8px;
+    place-items: start center;
+  }
+  .pvp-vs {
+    grid-template-columns: 1fr;
+  }
+}
+/* 휴대폰을 눕혀서 싸울 때: 화면을 꽉 채운다 */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  .battle.playing {
+    padding: 0;
+    justify-content: center;
+  }
+  .battle.playing .battle-top {
+    display: none;
+  }
+  .battle.playing .stage {
+    width: min(100%, calc(100dvh * 53 / 30));
+    border-radius: 0;
+    border-width: 0;
+  }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  .battle.playing .rotate-tip {
+    display: block;
+    margin-top: 10px;
+    font-family: var(--title);
+    font-size: 15px;
+    color: var(--ink2);
+  }
+}
+
+/* ===== 빌더의 교실 메뉴 (홈에서 R) ===== */
+.room-view {
+  position: relative;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+}
+.home-menu {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 4;
+  width: min(360px, 94%);
+  max-height: 96%;
+  overflow-y: auto;
+  padding: 12px 14px 14px;
+  background: #fffdf7;
+  border: 3px solid var(--ink);
+  border-radius: 16px;
+  box-shadow: var(--sh-lg);
+  transform: translate(-50%, -50%);
+}
+.home-menu h4 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  font-size: 20px;
+}
+.home-menu h4 button {
+  font-family: var(--title);
+  font-size: 14px;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.home-menu .two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 8px;
+}
+.home-menu .it {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 7px 10px;
+  text-align: left;
+  color: var(--ink);
+  background: #fff;
+  border: 2.5px solid var(--ink);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.home-menu .it:hover,
+.home-menu .it:focus-visible {
+  background: #fff1b8;
+}
+.home-menu .it i {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  font-family: var(--title);
+  font-style: normal;
+  line-height: 24px;
+  text-align: center;
+  background: var(--yellow);
+  border-radius: 7px;
+}
+.home-menu .it b {
+  display: block;
+  font-family: var(--title);
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 1.2;
+}
+.home-menu .it small {
+  font-size: 12px;
+  color: var(--ink2);
+}
+@media (max-width: 600px) {
+  .title-screen {
+    padding: 16px;
+  }
+  .title-box {
+    max-width: calc(100vw - 32px);
+  }
+  .title-bosses {
+    zoom: 0.55;
+  }
+  .logo-big {
+    font-size: 40px;
+  }
+  .title-box .credit {
+    font-size: 12px;
+  }
+  .stage {
+    box-shadow: none;
+  }
+  .slots {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+.dev-tag {
+  white-space: nowrap;
+}

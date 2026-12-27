@@ -53,14 +53,15 @@ app.prepare().then(() => {
     config: G.clientConfig(),
   });
 
-  const leaveParty = (socket) => {
+  const Home = require('./home')(G);
+  const leaveParty = (socket, drop) => {
     const partyId = socket.data.partyId;
     if (!partyId) return;
     socket.data.partyId = null;
     socket.leave(partyId);
     const party = parties.get(partyId);
     if (!party) return;
-    G.removePlayer(party, socket.id);
+    G.removePlayer(party, socket.id, drop);
     if (G.shouldDelete(party, Date.now())) parties.delete(partyId);
   };
 
@@ -72,15 +73,17 @@ app.prepare().then(() => {
     // ---------- 로비 ----------
     socket.on('enterLobby', ({ name, job } = {}) => {
       const j = G.jobFor(job, name);
-      lobby.set(socket.id, {
+      const me = {
         id: socket.id,
-        name: String(name || '익명').slice(0, 12),
+        name: G.freeName(name, [...lobby.values()].filter((p) => p.id !== socket.id).map((p) => p.name)),
         job: j.id,
         color: j.color,
         x: 100 + Math.random() * 500, // 오른쪽 벽의 PVP 문에서 떨어진 곳
         y: 180 + Math.random() * 340,
         cds: {},
-      });
+      };
+      Home.join(me);
+      lobby.set(socket.id, me);
       socket.join('lobby');
       socket.emit('parties', partiesList());
       socket.emit('leaderboard', leaders());
@@ -95,19 +98,28 @@ app.prepare().then(() => {
     });
 
     // 홈 교실(800x600)은 구경하는 곳이라 각자 화면의 위치를 그대로 쓴다
-    socket.on('lobbyAt', (x, y) => {
+    socket.on('lobbyAt', (x, y, ep) => {
       const p = lobby.get(socket.id);
-      if (!p || !Number.isFinite(x) || !Number.isFinite(y)) return;
+      if (!p || p.dead || (ep || 0) !== p.ep || !Number.isFinite(x) || !Number.isFinite(y)) return;
       p.x = Math.max(10, Math.min(790, x));
       p.y = Math.max(175, Math.min(590, y));
     });
-    // 홈에서 쓰는 스킬: 피해 없이 이펙트만 같이 보여준다
+    // PVP 상태일 때 겨누는 방향 (자동 공격)
+    socket.on('lobbyAim', (ang) => {
+      const p = lobby.get(socket.id);
+      if (p) p.aim = Number.isFinite(ang) ? ang : null;
+    });
+    // 빌더의 R 메뉴
+    socket.on('homeCmd', (cmd, arg) => Home.command(lobby, socket.id, String(cmd), String(arg || ''), Date.now()));
+    // 홈에서 쓰는 스킬: 이펙트를 같이 보여준다. 피해는 PVP 상태일 때만 (home.js)
     socket.on('lobbySkill', (key, ang) => {
       const p = lobby.get(socket.id);
       const now = Date.now();
       if (!p || !Object.hasOwn(HOME_CD, key) || !Number.isFinite(ang) || now < (p.cds[key] || 0)) return;
+      if (p.dead || (key === 'r' && Home.canUse(p))) return;
       p.cds[key] = now + HOME_CD[key] * 0.8; // 전송이 들쭉날쭉해도 막히지 않게 조금 여유
       socket.to('lobby').emit('lobbyFx', p.id, key, ang, p.x, p.y, p.job);
+      Home.skill(lobby, p, key, ang, now);
     });
 
     // ---------- 파티 ----------
@@ -122,10 +134,10 @@ app.prepare().then(() => {
       cb && cb({ id });
     });
 
-    socket.on('joinParty', ({ partyId, name, job, perk } = {}, cb) => {
+    socket.on('joinParty', ({ partyId, name, job, perk, key } = {}, cb) => {
       const party = parties.get(partyId);
       if (!party) return cb && cb({ error: '없는 파티야' });
-      const res = G.addPlayer(party, socket.id, name, job, perk);
+      const res = G.addPlayer(party, socket.id, name, job, perk, key);
       if (res.error) return cb && cb({ error: res.error });
 
       socket.leave('lobby');
@@ -193,7 +205,7 @@ app.prepare().then(() => {
 
     socket.on('disconnect', () => {
       lobby.delete(socket.id);
-      leaveParty(socket);
+      leaveParty(socket, true);
     });
   });
 
@@ -203,9 +215,12 @@ app.prepare().then(() => {
     tickCount++;
     const now = Date.now();
 
+    Home.update(lobby, now, DT);
+    const world = Home.view();
+    if (world) io.to('lobby').emit('home', world);
     io.to('lobby').emit(
       'lobbyState',
-      [...lobby.values()].map((p) => ({ id: p.id, name: G.shownName(p.name), dev: G.isDev(p.name) || undefined, x: p.x, y: p.y, color: p.color, job: p.job }))
+      [...lobby.values()].map((p) => ({ id: p.id, name: G.shownName(p.name), dev: G.isDev(p.name) || undefined, x: p.x, y: p.y, color: p.color, job: p.job, ...Home.extra(p, now) }))
     );
 
     let removed = false;

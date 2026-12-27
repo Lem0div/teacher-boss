@@ -1,6 +1,7 @@
 // 게임 로직 전부. server.js(실제 게임)와 sim.js(봇 시뮬레이터)가 같이 사용한다.
 // 시간은 Date.now()를 직접 쓰지 않고 항상 now(ms) 인자로 받는다.
 // 보스 쪽 시간은 party.bt(초)로 따로 센다. 시간 정지 중에는 bt가 멈춰서 보스·탄·광역기가 전부 멈춘다.
+const Seat = require('./seat');
 const Roll = require('./shared/roll');
 const M = require('./shared/movement');
 const Gun = require('./shared/gun');
@@ -298,6 +299,8 @@ function resetPlayer(p, i, n) {
   p.kk = null; // 빌더가 코드로 돌린 룰렛
   p.roll = { perk: 1, rate: 1 }; // kk킬러: 지금까지 쌓인 배수
   p.revives = 0;
+  p.idle = 0; // 한자리에 서 있은 시간(초)과 그 자리
+  p.idleAt = null;
   p.lag = p.lag || 0; // 왕복 지연(초). 클라이언트가 1초마다 알려줌
 }
 
@@ -336,7 +339,18 @@ function resetToWaiting(party) {
   for (const p of party.players.values()) resetPlayer(p, i++, n);
 }
 
-function addPlayer(party, id, name, jobId, perk) {
+// 같은 이름이 이미 있으면 뒤에 숫자를 붙인다 (히든 이름은 그대로)
+function freeName(name, list) {
+  const base = String(name || '익명').trim().slice(0, 12) || '익명';
+  if (isDev(base)) return base;
+  let s = base;
+  for (let i = 2; list.includes(s); i++) s = base.slice(0, 12 - String(i).length) + i;
+  return s;
+}
+function addPlayer(party, id, name, jobId, perk, key, now = Date.now()) {
+  key = typeof key === 'string' && key.length >= 8 ? key.slice(0, 64) : '';
+  const back = Seat.rejoin(party, key, id, now);
+  if (back) return { player: back };
   if (party.pvp && !party.players.has(id) && PVP.size(party) >= PVP.P.MAX) return { error: `PVP서버가 꽉 찼어 (최대 ${PVP.P.MAX}명)` };
   if (!party.pvp && !party.players.has(id)) {
     if (party.status !== 'waiting') return { error: '이미 시작된 파티야' };
@@ -347,7 +361,8 @@ function addPlayer(party, id, name, jobId, perk) {
   const color = used.has(job.color) ? COLORS.find((c) => !used.has(c)) || job.color : job.color;
   const player = {
     id,
-    name: String(name || '익명').slice(0, 12),
+    key,
+    name: freeName(name, [...party.players.values(), ...(party.bossP ? [party.bossP] : [])].map((p) => p.name)),
     color,
     job,
     perk: Roll.PERKS.includes(perk) ? perk : Roll.PERKS[0], // kk킬러가 로비에서 고른 능력
@@ -355,6 +370,7 @@ function addPlayer(party, id, name, jobId, perk) {
   };
   party.players.set(id, player);
   party.hadPlayers = true;
+  party.emptyAt = 0;
   if (!party.hostId) party.hostId = id;
   // 인원이 바뀌면 시작 위치를 다시 고르게 배치
   if (party.status === 'waiting') {
@@ -369,7 +385,10 @@ function addPlayer(party, id, name, jobId, perk) {
   return { player };
 }
 
-function removePlayer(party, id) {
+// drop: 나가기를 누른 게 아니라 연결이 끊긴 것
+function removePlayer(party, id, drop, now = Date.now()) {
+  if (drop && Seat.drop(party, id, now)) return;
+  if (drop && !party.pvp && party.players.size === 1 && party.players.has(id)) party.emptyAt = now;
   if (party.pvp) return PVP.leave(party, id);
   party.players.delete(id);
   if (party.hostId === id) {
@@ -381,7 +400,7 @@ function removePlayer(party, id) {
 function shouldDelete(party, now) {
   if (party.pvp) return false; // PVP서버는 항상 열려 있다
   if (party.players.size > 0) return false;
-  if (party.hadPlayers) return true;
+  if (party.hadPlayers) return !party.emptyAt || now - party.emptyAt > Seat.EMPTY_MS;
   return now - party.createdAt > C.EMPTY_PARTY_MS;
 }
 
@@ -435,8 +454,9 @@ function start(party, now) {
 
 function restart(party) {
   if (party.status !== 'won' && party.status !== 'lost') return;
-  if (party.pvp) PVP.back(party);
-  else resetToWaiting(party);
+  if (party.pvp) return PVP.back(party);
+  for (const p of [...party.players.values()]) if (p.away) removePlayer(party, p.id);
+  resetToWaiting(party);
 }
 
 // ---------- 입력 ----------
@@ -2091,7 +2111,7 @@ function updateMinions(party, now, dt) {
 // 선(레이저, 충격파 고리, 그래프, 빙글 레이저)과 점(탄, 부하, 몸통 박치기)은 대시로 피할 수 있다.
 const AREA = new Set(['circle', 'land', 'pool', 'tiles', 'gaze', 'share', 'spread', 'mugung', 'bomb', 'seal', 'fail']);
 function hurt(party, p, dmg, now, src) {
-  if (p.state !== 'alive' || now < p.invUntil || (now < p.dinvUntil && !AREA.has(src)) || dmg <= 0 || !party.mod.damage) return false;
+  if (p.state !== 'alive' || (p.away && !party.pvp) || now < p.invUntil || (now < p.dinvUntil && !AREA.has(src)) || dmg <= 0 || !party.mod.damage) return false;
   if (surviving(party) && party.teacher.touch) {
     // 학생주임: 맞은 뒤 무적이 없고 닿아 있는 동안 조금씩 계속 깎인다. 숫자도 틱마다 하나씩
     p.hp = Math.round((p.hp - party.teacher.touch * party.mod.damage) * 100) / 100;
@@ -2398,8 +2418,33 @@ function updatePotions(party) {
 // 지금 이동 속도 배율 (직업 x 속도 버프)
 const moveMul = (p, now) => p.job.move * (p.job.q.type === 'roll' ? Roll.move(p.perk, p.roll.perk) : p.kk ? Roll.move('move', p.kk.move) : 1) * (now < p.hasteUntil ? p.haste : 1) * p.mod.speed;
 
+// 졸지 마!: 한자리에 계속 서 있으면 선생님이 분필을 던진다. 가만히 서서 쏘기만 해서는 못 이긴다
+const IDLE = { s: 4, again: 1.5, far: 70, r: 78, warn: 0.95 };
+function updateIdle(party, dt) {
+  const b = party.boss;
+  const t = party.teacher;
+  // 가만히 있어야 하거나 자리를 지켜야 하는 때는 세지 않는다
+  const wait = party.pvp || t.dummy || t.survive || party.show || party.seal || party.bt < b.trans || party.bt < b.stun || hasHazard(party, ['mugung', 'tiles', 'gaze', 'share', 'spread', 'wave']);
+  for (const p of party.players.values()) {
+    if (p.state !== 'alive' || p.away || p.coding || !p.idleAt || Math.hypot(p.x - p.idleAt.x, p.y - p.idleAt.y) > IDLE.far) {
+      p.idle = 0;
+      p.idleAt = { x: p.x, y: p.y };
+    } else if (!wait && (p.idle += dt) >= IDLE.s) {
+      p.idle = IDLE.s - IDLE.again;
+      const tot = IDLE.warn * party.diff.warn;
+      addHz(party, { k: 'circle', x: p.x, y: p.y, r: IDLE.r, t1: party.bt + tot, tot, dmg: 2, obj: 'chalk' });
+      party.events.push(['nap', p.id, Math.round(p.x), Math.round(p.y)]);
+    }
+  }
+}
+
 // ---------- 한 틱 ----------
 function update(party, now, dt) {
+  for (const id of Seat.gone(party, now)) removePlayer(party, id);
+  if (Seat.paused(party)) {
+    party.startedAt += dt * 1000;
+    return;
+  }
   if (party.pvp) {
     const v = PVP.verdict(party, now);
     if (v) {
@@ -2587,6 +2632,7 @@ function update(party, now, dt) {
     if (solid.length) party.bullets = party.bullets.filter((bl) => !solid.some((q) => inRect(q, bl.x, bl.y, bl.r * 0.5)));
     party.bullets = party.bullets.filter((bl) => bl.x > -40 && bl.x < C.W + 40 && bl.y > -40 && bl.y < C.H + 40);
 
+    updateIdle(party, dt);
     updateHazards(party, now);
     updateMinions(party, now, dt);
     updateSanta(party, dt);
@@ -2601,7 +2647,7 @@ function update(party, now, dt) {
 
     // 플레이어 피격
     for (const p of party.players.values()) {
-      if (p.state !== 'alive' || now < p.invUntil || now < p.dinvUntil) continue;
+      if (p.state !== 'alive' || (p.away && !party.pvp) || now < p.invUntil || now < p.dinvUntil) continue;
       for (let i = 0; i < party.bullets.length; i++) {
         const bl = party.bullets[i];
         if (bt - bl.born < p.lag) continue; // 아직 그 사람 화면에는 없는 탄
@@ -2711,7 +2757,7 @@ function update(party, now, dt) {
     party.score += party.bonus;
     party.events.push(['win', Math.round(b.x), Math.round(b.y)]);
     endBattle(party, now);
-  } else if (![...party.players.values()].some((p) => p.state !== 'out')) {
+  } else if (![...party.players.values()].some((p) => p.state !== 'out' && !p.away)) {
     party.status = 'lost';
     endBattle(party, now);
   }
@@ -2913,6 +2959,7 @@ function snapshot(party, now) {
     players: [...party.players.values()].map((p) => ({
       id: p.id,
       name: shownName(p.name),
+      away: p.away ? 1 : undefined, // 연결이 끊겨 자리만 남은 사람
       dev: isDev(p.name) || undefined,
       color: p.color,
       job: p.job.id,
@@ -3018,6 +3065,7 @@ const PVP = require('./pvp')({ shownName, C, M, enlarge, teacherOf, sanitizeInpu
 const coder = (party, id) => party && (party.players.get(id) || (party.bossP && party.bossP.id === id ? party.bossP : null));
 
 module.exports = {
+  freeName,
   createPvp: PVP.create,
   moveTo,
   PVP,

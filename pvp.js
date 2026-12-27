@@ -13,7 +13,7 @@ const P = {
   BACK_MS: 15000, // 결과가 나오고 이 시간 뒤 자동으로 대기실
 };
 // 난이도: 중간고사와 비슷하게
-const DIFF = { id: 'pvp', name: 'PVP', tag: 'PVP', desc: '한 명이 보스, 나머지는 한 팀', phases: 3, dmg: 1.2, overlap: true, hp: 1, cd: 1, bullet: 1, dens: 1, warn: 1.1, coop: true, minPlayers: 1, mech: [99, 99], share: 0, spreadDmg: 0, reveal: 0.35, score: 1, maxRank: 1 };
+const DIFF = { id: 'pvp', name: 'PVP', tag: 'PVP', desc: '한 명이 보스, 나머지는 한 팀', phases: 3, dmg: 1.2, overlap: true, hp: 1, cd: 1, bullet: 1, dens: 1, warn: 1.1, coop: true, minPlayers: 1, mech: [99, 99], share: 0, spreadDmg: 0, reveal: 0.7, score: 1, maxRank: 1 };
 
 // 보스 스킬 목록. a 는 teachers.js 의 공격과 같은 모양, cd 는 쿨타임(초), big 은 한 번에 하나만 쓸 수 있는 큰 기술
 const SKILLS = [
