@@ -242,6 +242,7 @@ function parse(source) {
       if (at('skill') && toks[i + 1] && toks[i + 1][0] === 'name') i++; // function skill 불꽃():
       const v = toks[i++];
       if (!v || v[0] !== 'name') syntax('def 뒤에 함수 이름이 없어요');
+      if (at('-')) syntax(`이름에는 - 를 못 써요. ${v[1]}_${(toks[i + 1] || [])[1] || ''} 처럼 _ 를 써요`);
       const open = eat('(');
       const params = [];
       while (open && !at(')')) {
@@ -259,6 +260,7 @@ function parse(source) {
       if (!eat('def')) eat('function');
       const v = toks[i++];
       if (!v || v[0] !== 'name') syntax('skill 불꽃("F"): 처럼 스킬 이름을 써요');
+      if (at('-')) syntax(`이름에는 - 를 못 써요. ${v[1]}_${(toks[i + 1] || [])[1] || ''} 처럼 _ 를 써요`);
       const open = eat('(');
       const args = [];
       if (open && !at(')'))
@@ -540,6 +542,13 @@ function* run(prog, world) {
     round: (a) => Math.round(num(a)),
     int: (a) => Math.trunc(num(a)),
     random: (a, b) => (a === undefined ? Math.random() : b === undefined ? Math.random() * num(a) : num(a) + Math.random() * (num(b) - num(a))),
+    // 정수 난수. 양쪽 끝도 나온다. randint(6) 은 1~6
+    randint: (a = 100, b) => {
+      const [x, y] = b === undefined ? [1, num(a)] : [num(a), num(b)];
+      const [lo, hi] = [Math.ceil(Math.min(x, y)), Math.floor(Math.max(x, y))];
+      if (lo > hi) throw new ScriptError('ValueError', `${show(x)} 와 ${show(y)} 사이에는 정수가 없어요`);
+      return lo + Math.floor(Math.random() * (hi - lo + 1));
+    },
     sin: (a) => Math.sin((num(a) * Math.PI) / 180), // 각도는 도(0~360)로
     cos: (a) => Math.cos((num(a) * Math.PI) / 180),
     tan: (a) => {
@@ -741,7 +750,9 @@ function* run(prog, world) {
         else if (v !== null && !(scope && isList(v))) world.print(show(v)); // 함수 안의 arrange(a) 는 조용히
       } else if (s.k === 'set') {
         const v = ev(s.e);
-        assign(s.to, s.op === '=' ? v : ev({ k: 'bin', op: s.op[0], a: s.to, b: { k: 'val', v } }));
+        // a[randint(0, 2)] += 1 의 자리는 한 번만 정한다
+        const to = s.op !== '=' && s.to.k === 'index' ? { k: 'index', o: { k: 'val', v: ev(s.to.o) }, i: { k: 'val', v: ev(s.to.i) } } : s.to;
+        assign(to, s.op === '=' ? v : ev({ k: 'bin', op: s.op[0], a: to, b: { k: 'val', v } }));
       } else if (s.k === 'if') {
         const r = yield* exec(truth(ev(s.c)) ? s.body : s.other);
         if (r) return r;
@@ -795,7 +806,7 @@ function* run(prog, world) {
   }
   yield* exec(prog);
 }
-const SOFT = ['angle', 'tan', 'list', 'sum', 'pick', 'arrange', 'sorted', 'shuffle']; // 변수 이름으로 써도 되는 것
+const SOFT = ['randint', 'angle', 'tan', 'list', 'sum', 'pick', 'arrange', 'sorted', 'shuffle']; // 변수 이름으로 써도 되는 것
 const FUEL = 1500; // 한 틱에 하는 일의 양
 const describe = (o) =>
   `${o.name}  ` +
@@ -815,7 +826,7 @@ const SNIPS = [
   ['a = [1, 2, 3]', '리스트 만들기. a[0] 은 첫 번째'],
   ['while True:', '계속 반복 (stop() 으로 끄기)'],
 ];
-const FNS = { print: '글자 띄우기', wait: '몇 초 기다리기. wait(2) 는 2초 뒤에 다음 줄', sleep: 'wait 와 같다', range: '숫자 줄 세우기', random: '아무 숫자. random(1, 10)', sin: '사인 (각도는 0~360)', cos: '코사인 (각도는 0~360)', tan: '탄젠트 (각도는 0~360)', angle: 'a 에서 b 쪽 각도. angle(me, enemy)', round: '반올림', min: '작은 쪽', max: '큰 쪽', abs: '음수를 양수로', len: '몇 개인지', list: '리스트로 만들기. list(range(5))', arrange: '작은 것부터 줄 세우기. arrange(a, "desc") 는 큰 것부터, arrange(team, "hp") 는 체력순', sorted: '줄 세운 새 리스트 (원래 것은 그대로)', shuffle: '마구 섞기', pick: '아무거나 하나 고르기', sum: '전부 더하기' };
+const FNS = { print: '글자 띄우기', wait: '몇 초 기다리기. wait(2) 는 2초 뒤에 다음 줄', sleep: 'wait 와 같다', range: '숫자 줄 세우기', random: '아무 숫자 (소수). random(1, 10)', randint: '아무 정수. randint(1, 6) 은 주사위', sin: '사인 (각도는 0~360)', cos: '코사인 (각도는 0~360)', tan: '탄젠트 (각도는 0~360)', angle: 'a 에서 b 쪽 각도. angle(me, enemy)', round: '반올림', min: '작은 쪽', max: '큰 쪽', abs: '음수를 양수로', len: '몇 개인지', list: '리스트로 만들기. list(range(5))', arrange: '작은 것부터 줄 세우기. arrange(a, "desc") 는 큰 것부터, arrange(team, "hp") 는 체력순', sorted: '줄 세운 새 리스트 (원래 것은 그대로)', shuffle: '마구 섞기', pick: '아무거나 하나 고르기', sum: '전부 더하기' };
 function complete(text, schema) {
   const lines = text.split('\n');
   const line = lines[lines.length - 1];
