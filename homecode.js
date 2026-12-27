@@ -5,6 +5,8 @@ const TRICK = require('./trick');
 const Gun = require('./shared/gun');
 const { tagAttrs, tintAttr, setMouse, mouseRoots, cutList, freezeRoot, effectRoot, holdShot } = require('./runner');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+// 최대 체력. 줄이면 지금 체력도 거기까지 준다
+const maxOf = (o, k, base) => ({ d: '최대 체력', vals: [['100', ''], ['99999', '엄청 단단하게']], get: () => o[k] ?? base ?? o.hp, set: (v) => { o[k] = clamp(v, 1, 1e15); o.hp = Math.min(o.hp, o[k]); } });
 const id = (name) => (String(name).trim().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '') || '이름없음').replace(/^(\d)/, '_$1');
 const GUN = { dmg: 1, cd: 420, count: 1, spread: 0.1, speed: 520, r: 7 };
 const SIDE = [['"ally"', '내 편으로'], ['"enemy"', '모두의 적으로']];
@@ -58,6 +60,7 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
         name, halt: (s) => api.halt(lobby, q, s, w.now), pos: q, put, drive: { k: 'p', o: q, name: q === p ? '나' : shownName(q.name) },
         attrs: {
           hp: { d: '체력 (PVP 상태에서)', vals: [['5', ''], ['100', ''], ['inf', '무한']], get: () => q.hp, set: (v) => { if (q.dead) throw new ScriptError('ValueError', `${name} 은(는) 지금 쓰러져 있어요`); q.hp = clamp(v, 1, INF); q.max = Math.max(q.max || api.HP, q.hp); } },
+          max_hp: maxOf(q, 'max', api.HP),
           damage: field('주는 데미지 (배)', q, 'power', 0, INF, [['1', '원래대로'], ['2', '2배'], ['inf', '한 방']]),
           speed: field('이동 속도 (배)', q, 'spd', 0.1, 6, [['1', '원래대로'], ['2', '2배'], ['6', '제일 빠르게']]),
           invincible: { d: '무적 (초)', vals: [['10', ''], ['999', '아주 오래'], ['0', '바로 끝']], get: () => Math.max(0, (q.inv - now) / 1000), set: (v) => (q.inv = now + clamp(v, 0, 1e6) * 1000) },
@@ -87,6 +90,7 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
       put: (x, y) => { [b.x, b.y] = inside(x, y, 70); [b.tx, b.ty] = [b.x, b.y]; },
       attrs: {
         hp: { d: '체력', vals: [['1', '한 대만 치면 끝'], ['99999', '엄청 단단하게']], get: () => b.hp, set: (v) => { b.hp = clamp(v, 0, INF); b.max = Math.max(b.max, b.hp); if (b.hp <= 0) boss.del(); } },
+        max_hp: maxOf(b, 'max'),
         damage: field('주는 데미지 (배)', b, 'power', 0, INF, [['0', '안 아프게'], ['1', '원래대로'], ['5', '한 방']]),
         speed: field('움직이는 속도 (배)', b, 'spd', 0, 8, [['0', '멈추기'], ['1', '원래대로'], ['4', '4배']]),
         attack: { d: '공격할지 (PVP 상태에서)', vals: [['False', '공격 안 함'], ['True', '공격함']], get: () => b.attack, set: (v) => (b.attack = !!v) },
@@ -115,6 +119,7 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
           name: read('누구인지', () => u.s.name),
           side: { d: '편 (ally 아군, enemy 적)', text: true, vals: SIDE, get: () => u.side, set: (v) => { u.side = sideOf(v); u.owner = p.id; } },
           hp: { d: '체력 (적일 때만 닳음)', vals: [['1', ''], ['999', '']], get: () => u.hp, set: (v) => { u.hp = clamp(v, 1, INF); u.max = Math.max(u.max, u.hp); } },
+          max_hp: maxOf(u, 'max'),
           damage: field('데미지 (배)', u, 'power', 0, INF, [['1', '원래대로'], ['5', '한 방']]),
           speed: field('빠르기 (배)', u, 'spd', 0, 8, [['1', '원래대로'], ['3', '3배']]),
           ...xy(u, put),
@@ -304,7 +309,9 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
           if (list.length > 1) continue; // 여럿이면 상대만
           throw new ScriptError('ValueError', `우리 편은 안 돼요. ${how}(enemy, 10) 처럼 상대를 써요`);
         }
-        if (q !== b && !q.s && !w.pvp) throw new ScriptError('RuntimeError', '친구는 PVP 상태일 때만 돼요. game.pvp = True 를 먼저 해요');
+        const friend = lobby.get(q.id) === q;
+        if (!friend && q !== w.boss && !w.units.includes(q)) continue; // 때리는 도중에 이미 죽었다
+        if (friend && !w.pvp) throw new ScriptError('RuntimeError', '친구는 PVP 상태일 때만 돼요. game.pvp = True 를 먼저 해요');
         if (q.dead || (q === b && w.boss !== b)) continue;
         if (seen) seen(q);
         api.cut(lobby, p, q, dmg, now);

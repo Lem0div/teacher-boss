@@ -106,6 +106,8 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
     q.ctl = { mode: 'stop', until: now + Math.min(30, s) * 1000 };
   };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  // 최대 체력. 줄이면 지금 체력도 거기까지 준다
+  const maxOf = (o, k, base) => ({ d: '최대 체력', vals: [['100', ''], ['99999', '엄청 단단하게']], get: () => o[k] ?? base ?? o.hp, set: (v) => { o[k] = clamp(v, 1, 1e15); o.hp = Math.min(o.hp, o[k]); } });
   const id = (name) => (String(name).trim().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '') || '이름없음').replace(/^(\d)/, '_$1');
 
   // 숫자 하나: o[k] 를 [a, b] 안에서 바꾼다
@@ -341,7 +343,7 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
       del: () => { party.bullets = party.bullets.filter((o) => o !== q); },
       attrs: { x: field('가로 위치', q, 'x', -50, C.W + 50), y: field('세로 위치', q, 'y', -50, C.H + 50), vx: field('가로 속도', q, 'vx', -3000, 3000), vy: field('세로 속도', q, 'vy', -3000, 3000), damage: field('데미지', q, 'dmg', 0, INF), size: field('크기', q, 'r', 1, 200) },
     });
-    const minion = (q) => ({ name: 'minion', pos: q, put: (x, y) => Object.assign(q, { x: clamp(x, 0, C.W), y: clamp(y, 0, C.H) }), halt: (s) => (q.halt = party.bt + s), del: () => { if (!q.dead) gone(q.x, q.y, 'minion'); q.dead = true; }, attrs: { hp: field('체력', q, 'hp', 1, INF), x: field('가로 위치', q, 'x', 0, C.W), y: field('세로 위치', q, 'y', 0, C.H), size: field('크기', q, 'r', 4, 200), ...tintAttr(() => q.tint, (c) => (q.tint = c)) } });
+    const minion = (q) => ({ name: 'minion', pos: q, put: (x, y) => Object.assign(q, { x: clamp(x, 0, C.W), y: clamp(y, 0, C.H) }), halt: (s) => (q.halt = party.bt + s), del: () => { if (!q.dead) gone(q.x, q.y, 'minion'); q.dead = true; }, attrs: { hp: field('체력', q, 'hp', 1, INF, undefined, () => { if (q.maxHp) q.maxHp = Math.max(q.maxHp, q.hp); }), max_hp: maxOf(q, 'maxHp'), x: field('가로 위치', q, 'x', 0, C.W), y: field('세로 위치', q, 'y', 0, C.H), size: field('크기', q, 'r', 4, 200), ...tintAttr(() => q.tint, (c) => (q.tint = c)) } });
     const live = () => party.minions.filter((q) => !q.dead && q.kind !== 3);
 
     const hidden = (attrs) => Object.fromEntries(Object.entries(attrs).map(([k, a]) => [k, { ...a, hide: true }])); // enemy.x 처럼 짧게 써도 된다
@@ -472,6 +474,7 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
         name: read('누구인지', () => u.s.name),
         side: { d: '편 (ally 아군, enemy 적)', text: true, vals: SIDE, get: () => (u.kind === SUMMON.FOE ? 'enemy' : 'ally'), set: (v) => (u = SUMMON.turn(party, u, sideOf(v), p)) },
         hp: { d: '체력 (적일 때만 닳음)', vals: HPS, get: () => u.hp, set: (v) => { u.hp = clamp(v, 1, INF); u.maxHp = Math.max(u.maxHp, u.hp); } },
+        max_hp: maxOf(u, 'maxHp'),
         damage: { d: '데미지 (배)', vals: MULS, get: () => u.power, set: (v) => { if (u.kind !== SUMMON.FOE) pierce(v); SUMMON.setPower(u, clamp(v, 0, INF)); } },
         x: field('가로 위치', u, 'x', 0, C.W),
         y: field('세로 위치', u, 'y', 0, C.H),
