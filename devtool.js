@@ -247,8 +247,12 @@ module.exports = ({ C, exec, MORE, KK, NECRO, killCheck, surviving, shownName, c
       say(party, p, `inf 라서 enemy.${bossName}.guard 를 False 로 바꿨어요. 이제 한 방!`, 0);
     };
     const bossName = id(party.teacher.name);
+    // delete 가 하는 일. del 이 있는 것만 지울 수 있다
+    const gone = (x, y, what, big) => party.events.push(['del', Math.round(x), Math.round(y), what, big ? 1 : 0]);
+    const wipe = () => { gone(b.x, b.y, bossName, true); b.hp = 0; };
     const boss = {
       name: bossName,
+      del: wipe,
       attrs: {
         hp: { d: '체력', vals: [['1', '한 대만 치면 끝'], ['0', '바로 이기기'], [`enemy.${bossName}.max_hp / 2`, '절반'], ['inf', '무한']], get: () => b.hp, set: (v) => { if (surviving(party) && v > 0) throw new ScriptError('ValueError', '이 상대는 버티기라서 time_left 를 바꿔요 (0은 돼요)'); b.hp = clamp(v, 0, INF); b.maxHp = Math.max(b.maxHp, b.hp); } },
         max_hp: field('최대 체력', b, 'maxHp', 1, INF, HPS, (v) => (b.hp = Math.min(b.hp, v))),
@@ -278,14 +282,15 @@ module.exports = ({ C, exec, MORE, KK, NECRO, killCheck, surviving, shownName, c
     const scale = (d, k, a, z, vals, on) => ({ d, vals, get: () => m[k], set: (v) => { const n = clamp(v, a, z); on(n / (m[k] || 0.0001), n); m[k] = n; } });
     const bullet = (q) => ({
       name: 'bullet',
+      del: () => { party.bullets = party.bullets.filter((o) => o !== q); },
       attrs: { x: field('가로 위치', q, 'x', -50, C.W + 50), y: field('세로 위치', q, 'y', -50, C.H + 50), vx: field('가로 속도', q, 'vx', -3000, 3000), vy: field('세로 속도', q, 'vy', -3000, 3000), damage: field('데미지', q, 'dmg', 0, INF), size: field('크기', q, 'r', 1, 200) },
     });
-    const minion = (q) => ({ name: 'minion', attrs: { hp: field('체력', q, 'hp', 1, INF), x: field('가로 위치', q, 'x', 0, C.W), y: field('세로 위치', q, 'y', 0, C.H), size: field('크기', q, 'r', 4, 200) } });
+    const minion = (q) => ({ name: 'minion', del: () => { if (!q.dead) gone(q.x, q.y, 'minion'); q.dead = true; }, attrs: { hp: field('체력', q, 'hp', 1, INF), x: field('가로 위치', q, 'x', 0, C.W), y: field('세로 위치', q, 'y', 0, C.H), size: field('크기', q, 'r', 4, 200) } });
     const live = () => party.minions.filter((q) => !q.dead && q.kind !== 3);
 
     const roots = {
-      me: { d: '나', ...player(p, 'me') },
-      enemy: { name: 'enemy', d: '적 (선생님)', attrs: { [bossName]: { d: '지금 싸우는 상대', ...boss } } },
+      me: { d: '나', ...player(p, 'me'), del: () => { if (p.state === 'alive') { gone(p.x, p.y, 'me'); p.hp = 0; killCheck(party, p, now); } } },
+      enemy: { name: 'enemy', d: '적 (선생님)', del: wipe, attrs: { [bossName]: { d: '지금 싸우는 상대', ...boss } } },
       weapon: {
         name: 'weapon', d: '내 기본 공격',
         attrs: {
@@ -355,6 +360,17 @@ module.exports = ({ C, exec, MORE, KK, NECRO, killCheck, surviving, shownName, c
           }
         },
       };
+    const clears = { attacks: 1, bullets: 1, minions: 1 };
+    for (const k of Object.keys(clears)) roots[k].del = roots[k].attrs.clear.call;
+    roots.delete = {
+      d: '지우기. delete enemy 하면 선생님이 사라져요', top: true,
+      vals: [['enemy', '선생님 (바로 이기기)'], ['attacks', '선생님의 공격 전부'], ['bullets', '탄 전부'], ['minions', '부른 것들 전부'], ['me', '나... 진짜?']],
+      call: (o = roots.enemy) => {
+        if (!o || !o.del) throw new ScriptError('TypeError', `${o && o.name ? o.name : show(o)} 은(는) 못 지워요. delete enemy 처럼 써요`);
+        o.del();
+        if (clears[o.name] && !p.again) print(`${o.name} 삭제됨`);
+      },
+    };
     // 로봇 부하: 네크로맨서의 해골처럼 안 죽고 수 제한이 없다
     for (const [k, d, big] of [['robot', '로봇 부하 부르기. 숫자만큼 (안 죽고, 몇 대든)', false], ['titan', '대왕 로봇 부르기. 숫자만큼 (몇 대든)', true]])
       roots[k] = {

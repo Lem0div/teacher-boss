@@ -328,6 +328,11 @@ lib/socket.ts
 - 빌더의 Q 로봇 소환(0.2초, 꾹 누르기 됨), E 대왕 로봇(1.5초). 코드로는 `robot(몇 대)`, `titan(몇 대)`, `explode()`. 안 죽고 수 제한이 없고 탄을 막아 준다. 화면에는 60대와 대왕 6대까지 그리고 나머지는 합쳐서 세진다 (`necro.js` 의 robots, 숫자는 CFG.ROBOT).
 - PVP 도전자 빌더의 데미지 배수 0.25 → 0.5 (코드가 없어져서). PVP 빌더 보스에 `robot()` 추가: 쫓아가는 로봇 넷, 쿨 6초.
 
+## 66. 63차: delete
+- 코드 창에 `delete` (`del` 도 됨, 괄호는 있어도 없어도 됨). `delete enemy` 는 선생님이 바로 사라지고 이긴다 (화면에 "삭제됨!"). 그냥 `delete` 만 쳐도 같다.
+- `delete attacks`, `delete bullets`, `delete minions`, `delete me`(내가 쓰러짐). `for b in bullets: delete b` 처럼 하나씩도 된다. 팀과 게임은 못 지운다.
+- 지울 수 있는 것은 `devtool.js` 물건의 `del`. PVP 코드 보스에게는 없다.
+
 ## 5. 직업 (공부 테마 6종)
 
 | 직업 (역할) | 체력 | 이동 | 기본 / Q / E | R 궁극기 |

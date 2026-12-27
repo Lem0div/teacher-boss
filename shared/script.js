@@ -152,6 +152,15 @@ function parse(text) {
         end();
         return { k: w };
       }
+    // delete enemy, del enemy: 괄호 없이도 된다
+    if ((at('delete') || at('del')) && (!toks[1] || toks[1][0] === 'name' || toks[1][1] === '(')) {
+      i++;
+      const args = [];
+      if (at('(') && toks[2] && toks[2][1] === ')') i += 2;
+      else if (i < toks.length) args.push(expr());
+      end();
+      return { k: 'expr', e: { k: 'call', f: { k: 'name', v: 'delete' }, args } };
+    }
     const e = expr();
     const op = ['=', '+=', '-=', '*=', '/='].find((o) => at(o));
     if (op) {
@@ -395,6 +404,7 @@ function complete(text, schema) {
     if (target) for (const [v, d] of target.vals || []) if (!word || v.startsWith(word) || (v[0] === '"' && v.slice(1).startsWith(word))) out.push({ r: 0, name: v, d, del: word.length, put: v });
     const f = /([\p{L}_][\p{L}\p{N}_.]*)\(\s*$/u.exec(before);
     if (f && !word) for (const [v, d] of find(f[1].split('.'))?.vals || []) out.push({ r: 0, name: v, d, del: 0, put: `${v})` });
+    if (/^\s*(delete|del)\s+$/.test(before)) for (const [v, d] of own(roots, 'delete')?.vals || []) if (v.startsWith(word)) out.push({ r: 0, name: v, d, del: word.length, put: v });
     if (word || start || out.length) for (const [k, q] of Object.entries(roots)) if (!(start && !word && q.fn && !q.top)) add(k, q, fillOf(k, q));
     if (word) for (const [k, d] of Object.entries(FNS)) add(k, { d, fn: true, noarg: k === 'random' }, k === 'random' ? 'random()' : k + '(');
     if (start) {

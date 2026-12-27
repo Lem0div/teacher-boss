@@ -1028,6 +1028,17 @@ export default function PartyPage() {
           sfx('brk');
           sfx('boom', 0.7);
           break;
+        case 'del': {
+          // 코드 창의 delete: 초록 픽셀로 흩어진다
+          const big = !!n(4);
+          if (big) deletedAt = Date.now();
+          burst(n(1), n(2), big ? 90 : 14, ['#4dff9a', '#1e2a26', '#2fbf71', '#ffffff'], big ? 520 : 200, big ? 9 : 5, big ? 1.2 : 0.6);
+          ring(n(1), n(2), big ? 70 : 16, '#4dff9a', 0.7, big ? 5 : 2, 7);
+          floater(n(1), n(2) - (big ? 90 : 30), `${String(e[3])} 삭제됨`, '#4dff9a', big ? 34 : 18, big ? 2.2 : 1);
+          if (big) fx.shake = Math.max(fx.shake, 20);
+          sfx('boom', big ? 0.7 : 1.5);
+          break;
+        }
         case 'wbrk':
           burst(n(1), n(2), 20, ['#c98d4f', '#8a5a2f', '#e8475f', '#4c9bff'], 220, 6, 0.7, 500);
           sfx('pop', 0.6);
@@ -1079,6 +1090,7 @@ export default function PartyPage() {
         case 'win':
           burst(n(1), n(2), 120, CONFETTI, 520, 7, 1.8, 500);
           if (stateRef.current?.pvp?.bossId === socket.id) bigText('졌다…', '도전자들이 이겼다', RED, 2.4);
+          else if (Date.now() - deletedAt < 1000) bigText('삭제됨!', '선생님이 코드에서 지워졌다', '#3dbf6e', 2.4);
           else bigText('합격!', '선생님을 쓰러뜨렸다', '#3dbf6e', 2.4);
           break;
         case 'mh':
@@ -1290,6 +1302,7 @@ export default function PartyPage() {
     };
 
     let typedAt = 0;
+    let deletedAt = 0; // 코드 창에서 delete 로 이긴 시각
     const onKeyDown = (e: KeyboardEvent) => {
       const code = e.code;
       const s = stateRef.current;
