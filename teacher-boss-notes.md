@@ -408,6 +408,14 @@ lib/socket.ts
 - 고침: `me.hp = 9; while True: a(); wait(1)` 처럼 줄 중간에 나온 while, for, if 도 줄 끝까지를 묶는다
 - 서버는 1초에 30틱. `while` 은 한 틱에 한 바퀴
 
+## 74. 71차: 머리 위 글상자 text
+
+- `me.text = "안녕"` 은 지울 때까지 머리 위에 떠 있고, 다시 넣으면 바뀐다. `me.text += "!"` 로 이어 쓰기, `me.text = ""` 로 지우기. `say( )` 는 잠깐 뜨는 말풍선
+- `me`, `team.철수`, `enemy`, `summon.수학`, `summons` 에 된다. 숫자를 넣으면 숫자 그대로라 `me.text += 1` 도 된다. 최대 60글자, `\\n` 은 줄 바꿈
+- `text_color` 는 "빨강", "red", "#ff0000", `text_size` 는 0.5~4 배
+- 화면에는 `tags` 로 보내고 `lib/looks.ts` 의 `drawTag` 가 그린다
+- `range 150` 처럼 괄호를 빼먹어도 된다. `wait(1/30)` 이 두 틱 걸리던 것을 한 틱으로
+
 ## 5. 직업 (공부 테마 6종)
 
 | 직업 (역할) | 체력 | 이동 | 기본 / Q / E | R 궁극기 |

@@ -3,7 +3,7 @@ const { W, H, TOP, BOARD, GOAL, TILE, FINISH } = require('./shared/room');
 const R = 16;
 const HP = 5;
 const TRICK = require('./trick');
-const { thaw } = require('./runner');
+const { thaw, tagView } = require('./runner');
 const M = require('./shared/movement');
 const MAX_UNITS = 40; // 따로 돌아다니는 소환수. 넘으면 합쳐져서 세진다
 const UNIT = { teacher: { r: 40, hp: 40, speed: 130, every: 1.5 }, hero: { r: 18, hp: 15, speed: 170, every: 0.8 }, small: { r: 18, hp: 6, speed: 120 }, big: { r: 40, hp: 40, speed: 100 } };
@@ -35,7 +35,7 @@ const COLS = Math.floor(W / TILE);
 const ROWS = Math.floor((H - TOP) / TILE);
 
 module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
-  const fresh = () => ({ pvp: false, boss: null, game: null, ball: null, dark: false, ice: false, size: false, party: 0, partyAt: 0, units: [], flip: false, speed: 1, freeze: 0, dance: 0, later: [], past: [], pastAt: 0, shots: [], ev: [], id: 0, was: false });
+  const fresh = () => ({ tags: {}, pvp: false, boss: null, game: null, ball: null, dark: false, ice: false, size: false, party: 0, partyAt: 0, units: [], flip: false, speed: 1, freeze: 0, dance: 0, later: [], past: [], pastAt: 0, shots: [], ev: [], id: 0, was: false });
   let w = fresh();
 
   const canUse = (p) => !!p && p.job === 'builder' && jobFor('builder', p.name).id === 'builder';
@@ -670,6 +670,7 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
 
   function update(lobby, now, dt) {
     w.now = now;
+    for (const k of Object.keys(w.tags)) if (!lobby.has(k.slice(2)) || w.tags[k].v === '' && w.tags[k].c === '#2b2233' && w.tags[k].s === 1) delete w.tags[k]; // 나간 사람, 지운 글
     if (!lobby.size) {
       if (w.pvp || w.boss || w.game || w.ball || w.dark || w.ice || w.size || w.units.length || w.flip || w.speed !== 1) w = fresh();
       return;
@@ -708,13 +709,19 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
   // 화면에 보낼 것. 아무 일도 없으면 null (방금 끝났을 때는 한 번 더 보내서 지운다)
   function view(now = Date.now()) {
     w.now = now;
-    const on = w.pvp || !!w.boss || !!w.game || !!w.ball || w.dark || w.ice || w.size || w.flip || w.units.length > 0 || w.dance > w.now || w.freeze > w.now || w.ev.length > 0;
+    const on = w.pvp || !!w.boss || !!w.game || !!w.ball || w.dark || w.ice || w.size || w.flip || w.units.length > 0 || w.dance > w.now || w.freeze > w.now || w.ev.length > 0 || Object.keys(w.tags).length > 0;
     if (!on && !w.was) return null;
     w.was = on;
     const g = w.game;
     const b = w.boss;
+    const tags = {};
+    for (const [k, t] of [...Object.entries(w.tags), ['b', b && b.tag], ...w.units.map((u) => [`u:${u.id}`, u.tag])]) {
+      const v = tagView(t);
+      if (v) tags[k] = v;
+    }
     const out = {
       pvp: w.pvp,
+      tags: Object.keys(tags).length ? tags : undefined,
       dark: w.dark || undefined,
       ice: w.ice || undefined,
       size: w.size || undefined,

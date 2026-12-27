@@ -2050,7 +2050,17 @@ function hitMinion(party, m, dmg, owner, now) {
   }
 }
 
-const { thaw } = require('./runner');
+const { thaw, tagView } = require('./runner');
+// 코드 창의 머리 위 글상자. 없으면 안 보낸다
+function tagsOf(party) {
+  const out = {};
+  const put = (k, t) => t && (t = tagView(t)) && (out[k] = t);
+  for (const p of party.players.values()) put(`p:${p.id}`, p.tag);
+  put('b:0', party.trick.tag);
+  for (const m of party.minions) if (!m.dead) put(`u:m${m.id}`, m.tag);
+  for (const a of party.allies) put(`u:a${a.id}`, a.tag);
+  return Object.keys(out).length ? out : undefined;
+}
 function updateMinions(party, now, dt) {
   SUMMON.updateFoes(party, dt);
   const alive = alivePlayers(party);
@@ -3051,6 +3061,7 @@ function snapshot(party, now) {
     potions: party.potions.map((q) => [q.x, q.y, q.id]),
     gifts: party.gifts.map((q) => [Math.round(q.x), Math.round(q.y), Math.round(q.vx), Math.round(q.vy), q.g, q.id]),
     walls: party.walls.map((q) => [q.id, q.x, q.y, q.w, q.h, bt >= q.on ? 1 : 0]),
+    tags: tagsOf(party),
     minions: party.minions.filter((m) => !m.dead).map((m) => [Math.round(m.x), Math.round(m.y), m.r, m.kind, Math.round((m.hp / m.maxHp) * 100), m.id, m.look, m.kind === 2 ? r1(Math.max(0, m.until - bt)) : 0]),
     bullets: party.bullets.map((bl) => [
       Math.round(bl.x),

@@ -23,6 +23,32 @@ const freezeRoot = (vals, find, all) => ({
     for (const q of list) q.halt(secs);
   },
 });
+// 머리 위 글상자: me.text = "안녕". 지울 때까지 계속 떠 있고 언제든 바꿀 수 있다. 저장은 { v 글, c 색, s 크기 }
+const COLORS = { 검정: '#2b2233', 빨강: '#e8475f', 주황: '#ff9f1c', 노랑: '#e0a800', 초록: '#2fa85c', 파랑: '#3d7bff', 하늘: '#2f9fe0', 보라: '#8a4dff', 분홍: '#ff5fa8', 회색: '#8a8494', black: '#2b2233', red: '#e8475f', orange: '#ff9f1c', yellow: '#e0a800', green: '#2fa85c', blue: '#3d7bff', sky: '#2f9fe0', purple: '#8a4dff', pink: '#ff5fa8', gray: '#8a8494' };
+const tagAttrs = (get, set) => {
+  const put = (more) => {
+    const t = { v: '', c: '#2b2233', s: 1, ...get(), ...more };
+    set(t);
+  };
+  return {
+    text: {
+      d: '머리 위 글상자. 계속 떠 있고, 다시 넣으면 바뀐다. 지우려면 ""', any: true, vals: [['"안녕!"', ''], ['me.hp', '지금 값'], ['""', '지우기']],
+      get: () => (get() ? get().v : ''),
+      set: (v) => put({ v: v === null || v === undefined ? '' : typeof v === 'number' ? v : show(v).slice(0, 60) }),
+    },
+    text_color: {
+      d: '글상자 글자색', text: true, vals: ['빨강', '주황', '노랑', '초록', '파랑', '보라', '분홍', '검정'].map((k) => [`"${k}"`, '']).concat([['"#ff0000"', '색 번호']]),
+      get: () => (get() ? get().c : COLORS.검정),
+      set: (v) => {
+        const c = Object.hasOwn(COLORS, String(v)) ? COLORS[v] : /^#[0-9a-f]{6}$/i.test(String(v)) ? v : null;
+        if (!c) throw new ScriptError('ValueError', `그 색은 몰라요. ${Object.keys(COLORS).slice(0, 10).join(', ')} 이나 "#ff0000" 처럼 써요`);
+        put({ c });
+      },
+    },
+    text_size: { d: '글상자 크기 (배)', vals: [['1', '보통'], ['2', '크게'], ['4', '제일 크게']], get: () => (get() ? get().s : 1), set: (v) => put({ s: Math.max(0.5, Math.min(4, v)) }) },
+  };
+};
+const tagView = (t) => (t && t.v !== '' ? [show(t.v), t.c, t.s] : undefined);
 // effect(무엇, 몇 개, 어디, 크기). 보이기만 한다. 그리는 것은 lib/effects.ts
 const EFFECTS = {
   star: '별', heart: '하트', fire: '불', water: '물', smoke: '연기', snow: '눈', note: '음표', flower: '꽃', bolt: '번개', ring: '고리', paper: '색종이', skull: '해골', boom: '폭발', spark: '반짝',
@@ -251,7 +277,7 @@ module.exports = ({ world, ready, push, awake }) => {
 
   function update(ctx, p, now) {
     if (!p.jobs.length) return;
-    for (const j of [...p.jobs]) if (!j.dead && now >= j.at) step(ctx, p, j, now);
+    for (const j of [...p.jobs]) if (!j.dead && now >= j.at - 5) step(ctx, p, j, now);
     p.jobs = p.jobs.filter((j) => !j.dead);
   }
 
@@ -283,4 +309,4 @@ module.exports = ({ world, ready, push, awake }) => {
   }
   return { reset, say, code, press, binds, update, info, skillRoot };
 };
-Object.assign(module.exports, { freezeRoot, effectRoot, thaw, holdShot });
+Object.assign(module.exports, { tagAttrs, tagView, freezeRoot, effectRoot, thaw, holdShot });

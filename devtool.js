@@ -95,7 +95,7 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
   }
   // [버그가 끝날 때까지, 다시 쓸 때까지] 초
   const bugView = (party) => [party.bug.on ? Math.max(0.1, Math.round((party.bug.until - party.bt) * 10) / 10) : 0, Math.max(0, Math.round((party.bug.at - party.bt) * 10) / 10)];
-  const { freezeRoot, effectRoot, holdShot } = require('./runner');
+  const { tagAttrs, freezeRoot, effectRoot, holdShot } = require('./runner');
   // 사람을 얼리기. 움직임과 대시만 막는다
   const haltPlayer = (party, q, s, now) => {
     if (q.state !== 'alive') return;
@@ -251,6 +251,7 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
         size: field('크기 (배). 맞는 범위도 같이', q, 'size', 0.3, 6, SIZES),
         look: lookOf(() => q.look, (v) => (q.look = v)),
         say: sayOf('p', () => q.id),
+        ...tagAttrs(() => q.tag, (t) => (q.tag = t)),
       },
     });
     const SIZES = [['0.4', '꼬마'], ['1', '원래대로'], ['3', '거인']];
@@ -322,6 +323,7 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
         size: field('크기 (배). 맞는 범위도 같이', party.trick, 'size', 0.3, 3, SIZES),
         look: lookOf(() => party.trick.look, (v) => (party.trick.look = v)),
         say: sayOf('b', () => 0),
+        ...tagAttrs(() => party.trick.tag, (t) => (party.trick.tag = t)),
         phase: read('지금 페이즈', () => b.phase + 1),
       },
     };
@@ -481,6 +483,7 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
           },
         },
         say: sayOf('u', () => `${u.kind === SUMMON.FOE ? 'm' : 'a'}${u.id}`),
+        ...tagAttrs(() => u.tag, (t) => (u.tag = t)),
       },
     });
     // 여럿을 한 번에: 읽으면 첫 번째 것, 바꾸면 전부. summons.x = 800, summon.수학.x += 100

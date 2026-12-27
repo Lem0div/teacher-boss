@@ -173,7 +173,13 @@ function parse(source) {
       } else if (t[1] === 'True' || t[1] === 'False') return { k: 'val', v: t[1] === 'True' };
       else if (t[1] === 'None') return { k: 'val', v: null };
       else if (t[1] === 'inf') return { k: 'val', v: INF };
-      else if (t[0] === 'name') e = { k: 'name', v: t[1] };
+      else if (t[1] === 'range' && toks[i] && (toks[i][0] === 'num' || toks[i][0] === 'name')) {
+        // range 150 처럼 괄호를 빼먹어도 읽는다
+        const args = [];
+        do args.push(sum());
+        while (eat(','));
+        e = { k: 'call', f: { k: 'name', v: 'range' }, args };
+      } else if (t[0] === 'name') e = { k: 'name', v: t[1] };
       else if (LATER.includes(t[1])) return syntax(`${t[1]} 은(는) 여기서 못 써요`);
       else return syntax(`'${t[1]}' 자리가 이상해요`);
       for (;;) {
@@ -490,6 +496,7 @@ function* run(prog, world) {
   };
   let scope = null; // 함수 안에서 만든 변수 { vars, globals }
   let deep = 0;
+  let slept = false; // while 이 이번 바퀴에 wait 을 했는지
   const varsOf = (k) => (scope && scope.vars.has(k) ? scope.vars : world.vars.has(k) ? world.vars : null);
   const spend = (n) => (fuel.left -= n);
   // min(1, 2) 도 min([1, 2]) 도 된다
@@ -685,6 +692,7 @@ function* run(prog, world) {
       const a = attrOf(ev(to.o), to.v);
       if (!a.set) throw new ScriptError('AttributeError', `${to.v} 은(는) 바꿀 수 없어요`);
       if (a.renew) world.stale = true;
+      if (a.any) return a.set(v);
       return a.set(typeof v === 'boolean' || (a.text && typeof v === 'string') ? v : num(v));
     }
     const r = rootOf(to.v);
@@ -710,6 +718,7 @@ function* run(prog, world) {
       if (s.k === 'expr') {
         // sleep(초) 는 문장으로만
         if (s.e.k === 'call' && s.e.f.k === 'name' && (s.e.f.v === 'wait' || s.e.f.v === 'sleep')) {
+          slept = true;
           yield Math.max(0, Math.min(600, num(s.e.args.length ? ev(s.e.args[0]) : 1)));
           fuel.left = FUEL;
           continue;
@@ -726,10 +735,11 @@ function* run(prog, world) {
         if (r) return r;
       } else if (s.k === 'while') {
         while (truth(ev(s.c))) {
+          slept = false;
           const r = yield* exec(s.body);
           if (isObj(r)) return r;
           if (r === 'break') break;
-          yield 0; // while 은 한 틱에 한 바퀴 (sleep 을 잊어도 게임이 안 멈춘다)
+          if (!slept) yield 0; // while 은 한 틱에 한 바퀴 (sleep 을 잊어도 게임이 안 멈춘다)
           fuel.left = FUEL;
         }
       } else if (s.k === 'for') {

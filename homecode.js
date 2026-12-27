@@ -3,7 +3,7 @@ const { INF, ScriptError, show } = require('./shared/script');
 const { W, H, TOP, BOARD } = require('./shared/room');
 const TRICK = require('./trick');
 const Gun = require('./shared/gun');
-const { freezeRoot, effectRoot, holdShot } = require('./runner');
+const { tagAttrs, freezeRoot, effectRoot, holdShot } = require('./runner');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const id = (name) => (String(name).trim().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '') || '이름없음').replace(/^(\d)/, '_$1');
 const GUN = { dmg: 1, cd: 420, count: 1, spread: 0.1, speed: 520, r: 7 };
@@ -67,6 +67,7 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
           size: field('크기 (배). 맞는 범위도 같이', q, 'size', 0.3, 6, SIZES),
           look: lookOf(q),
           say: sayOf(() => `p:${q.id}`),
+          ...tagAttrs(() => w.tags[`p:${q.id}`], (t) => (w.tags[`p:${q.id}`] = t)),
         },
       };
     };
@@ -94,6 +95,7 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
         ...moveOf(b, 70),
         look: lookOf(b),
         say: sayOf(() => 'b'),
+        ...tagAttrs(() => b.tag, (t) => (b.tag = t)),
       },
     };
     const hide = (attrs) => Object.fromEntries(Object.entries(attrs).map(([k, a]) => [k, { ...a, hide: true }]));
@@ -119,6 +121,7 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
           size: field('크기 (배)', u, 'size', 0.3, 6, SIZES),
           ...moveOf(u, 20),
           say: sayOf(() => `u:${u.id}`),
+          ...tagAttrs(() => u.tag, (t) => (u.tag = t)),
         },
       };
     };

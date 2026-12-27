@@ -13,7 +13,7 @@ import Roll, { type Perk } from '@/shared/roll';
 import Script from '@/shared/script';
 import Gun, { type Gun as GunSpec } from '@/shared/gun';
 import { createEffects } from '@/lib/effects';
-import { drawBubble, drawLook, drawSummon, bindKeys, bindText, keyChar, type Bind, type Bubbles } from '@/lib/looks';
+import { type Tags, drawTag, drawBubble, drawLook, drawSummon, bindKeys, bindText, keyChar, type Bind, type Bubbles } from '@/lib/looks';
 import { drawHomeSlot } from '@/lib/homeFx';
 import CodePane, { type CodeOut } from '@/components/CodePane';
 import { BULLET_COLORS, dashPips, bone, kkMark, skeletonArt, robotArt, toyBlock, devTag, ball, slotIcon, PROOF, drawProof, wheel, wheelRot, ROLL_VIEW, bigNum,
@@ -165,6 +165,7 @@ type PartyState = {
   // x, y, r, kind(0 쫓아옴 1 튕김 2 부숴야 하는 것 3 암산 숫자), 체력%, id, 모양, 남은 시간
   minions: [number, number, number, number, number, number, string, number][];
   sleds?: number[][]; // 우리 편 산타: x, y, vx, vy, id
+  tags?: Tags; // 머리 위 글상자
   tr?: { flip?: boolean; dark?: boolean; ice?: boolean; zoom: number; size: number; speed: number; look?: string; dance?: boolean }; // 코드 창의 장난 (trick.js)
   allies?: (number[] & { 11?: string | number })[]; // 해골 부하: x, y, vx, vy, 대왕인지, id, 돌격 중인지
   // x, y, r, vx, vy, 피해, 모양, 색
@@ -1296,8 +1297,9 @@ export default function PartyPage() {
       if (stateRef.current?.tr?.flip) Object.assign(mouse, { x: W - mouse.x, y: H - mouse.y }); // 화면이 거꾸로일 때
     };
     const effects = createEffects();
+    let tagsNow: Tags | undefined; // 머리 위 글상자
     const bubbles: Bubbles = new Map(); // say() 로 띄운 말풍선
-    const bubble = (ctx: Ctx, key: string, x: number, y: number) => drawBubble(bubbles, ctx, key, x, y);
+    const bubble = (ctx: Ctx, key: string, x: number, y: number) => drawBubble(bubbles, ctx, key, x, y - drawTag(tagsNow, ctx, key, x, y));
     const slide = { x: 0, y: 0 }; // 빙판에서 미끄러지는 속도
     let night: HTMLCanvasElement | null = null;
     // 카메라: 내 캐릭터(또는 관전 중인 친구)를 가운데에 두고, 맵 밖은 보이지 않게
@@ -3317,6 +3319,7 @@ export default function PartyPage() {
       const c = canvasRef.current;
       const ctx = c?.getContext('2d');
       const s = stateRef.current;
+      tagsNow = s?.tags;
 
       if (c && ctx) {
         if (c.width !== W * dpr) {

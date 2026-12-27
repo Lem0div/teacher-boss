@@ -1,13 +1,14 @@
 // 홈 교실의 놀이(미니게임, 보스, PVP 상태) 그리기. 규칙은 서버의 home.js
 import { BASIC_ICON, BOSS_BOX, INK, bossArt, drawArt, drawDrop, iconArt, spiky, txt } from './art';
 import { createEffects } from './effects';
-import { drawBubble, drawLook, drawSummon, type Bubbles } from './looks';
+import { type Tags, drawTag, drawBubble, drawLook, drawSummon, type Bubbles } from './looks';
 import { sfx } from './sound';
 import Room from '@/shared/room';
 
 type Ctx = CanvasRenderingContext2D;
 export type HomeState = {
   pvp: boolean;
+  tags?: Tags; // 머리 위 글상자
   dark?: boolean;
   ice?: boolean;
   size?: boolean;
@@ -337,11 +338,12 @@ export function createHomeWorld() {
     rings = rings.filter((r) => r.t < 0.4);
     ctx.globalAlpha = 1;
     effects.draw(ctx);
-    for (const key of bubbles.keys()) {
+    for (const key of new Set([...Object.keys(st?.tags || {}), ...bubbles.keys()])) {
       const [kind, id] = [key[0], key.slice(2)];
       const at2 = kind === 'b' ? (st?.boss ? { x: boss.x, y: boss.y - 120 * (st.boss.size || 1) } : undefined) : kind === 'u' ? units.get(Number(id)) : posOf(id);
-      if (at2) drawBubble(bubbles, ctx, key, at2.x, at2.y - (kind === 'b' ? 0 : 74));
-      else if (performance.now() - bubbles.get(key)!.at > 3200) bubbles.delete(key);
+      const y2 = at2 ? at2.y - (kind === 'b' ? 0 : 74) : 0;
+      if (at2) drawBubble(bubbles, ctx, key, at2.x, y2 - drawTag(st?.tags, ctx, key, at2.x, y2));
+      else if (bubbles.has(key) && performance.now() - bubbles.get(key)!.at > 3200) bubbles.delete(key);
     }
     for (const f of floats) {
       f.t += dt;

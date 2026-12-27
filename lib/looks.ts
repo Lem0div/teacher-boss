@@ -1,5 +1,5 @@
 // 코드 창으로 부르거나 바꾼 모습. 전투 화면과 교실이 같이 쓴다
-import { BOSS_BOX, INK, PLAYER_BOX, bossArt, drawArt, drawMinion, playerArt, robotArt, skeletonArt, txt } from './art';
+import { BOSS_BOX, INK, PLAYER_BOX, bossArt, drawArt, drawMinion, font, playerArt, robotArt, skeletonArt, txt } from './art';
 
 type Ctx = CanvasRenderingContext2D;
 const PS = 0.95; // 플레이어 그림 배율
@@ -45,6 +45,28 @@ export const drawLook = (ctx: Ctx, look: string, x: number, y: number, r: number
 };
 
 // say() 로 띄운 말풍선
+// 머리 위 글상자 [글, 색, 크기]. y 는 아래쪽 끝. 그린 높이를 돌려준다. \n 이라고 쓰면 줄이 바뀐다
+export type Tags = Record<string, [string, string, number]>;
+export const drawTag = (tags: Tags | undefined, ctx: Ctx, key: string, x: number, y: number) => {
+  const t = tags?.[key];
+  if (!t) return 0;
+  const lines = t[0].split('\\n').slice(0, 4);
+  const size = 22 * t[2];
+  ctx.save();
+  ctx.font = font(size, 'title');
+  const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 20 * t[2];
+  const h = lines.length * size * 1.25 + 10 * t[2];
+  ctx.beginPath();
+  ctx.roundRect(x - w / 2, y - h, w, h, 8 * t[2]);
+  ctx.fillStyle = 'rgba(255,253,247,0.95)';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  ctx.restore();
+  lines.forEach((l, i) => txt(ctx, l, x, y - h + 5 * t[2] + size * (0.98 + i * 1.25), size, t[1], 'center', undefined, 'title'));
+  return h + 4;
+};
 export type Bubbles = Map<string, { text: string; at: number }>;
 export const drawBubble = (bubbles: Bubbles, ctx: Ctx, key: string, x: number, y: number) => {
   const b = bubbles.get(key);
