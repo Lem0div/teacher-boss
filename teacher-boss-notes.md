@@ -377,6 +377,13 @@ lib/socket.ts
 - 코드를 돌리는 부분은 `runner.js` 로 빼서 전투와 교실이 같이 쓴다. 바꾼 모습과 말풍선 그리기는 `lib/looks.ts`
 - 함수와 스킬은 새 판이 시작되거나 교실을 나가면 지워진다. PVP서버의 코드 보스는 함수만 되고 스킬 키는 안 된다
 
+## 71. 68차: 함수 올리기와 받기 (export, import)
+
+- `export 불꽃` 으로 올리고 다음 판이나 교실에서 `import 불꽃` 으로 받는다. `export function 불꽃():` 처럼 만들면서 올릴 수도 있다
+- 그 함수가 쓰는 다른 함수와 변수도 같이 올라간다. 스킬이면 키와 쿨타임도 기억해서, 그 키가 비어 있으면 자동으로 다시 들어간다
+- `import` 만 치면 목록, `import *` 는 전부, `import 불꽃 as 폭죽` 은 이름 바꿔 받기, `unexport 불꽃` 은 지우기. 같은 이름으로 또 올리면 새것으로 바뀐다. 100개까지
+- 저장은 `share.js`: DATABASE_URL 이 있으면 Postgres 의 `code_functions` 표, 없으면 `data/functions.json`
+
 ## 5. 직업 (공부 테마 6종)
 
 | 직업 (역할) | 체력 | 이동 | 기본 / Q / E | R 궁극기 |

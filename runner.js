@@ -1,9 +1,11 @@
 // 코드 창에서 친 코드를 돌리는 부분. 전투(devtool.js)와 교실(homecode.js)이 같이 쓴다
 //   world(ctx, p, now) -> { roots, vars, print },  ctx 는 파티나 교실
-const { INF, ScriptError, parse, run } = require('./shared/script');
+const SHARE = require('./share');
+const { INF, ScriptError, namesIn, parse, run } = require('./shared/script');
 const MAX_TEXT = 3000;
 const MAX_JOBS = 5; // 동시에 도는 코드 수 (스킬은 따로 센다)
 const MAX_SKILLS = 8;
+const MAX_SHARE = 30000; // export 하나의 크기 (글자)
 const TAKEN = { W: '이동', A: '이동', S: '이동', D: '이동', R: '코드 창' };
 
 module.exports = ({ world, ready, push, awake }) => {
@@ -18,7 +20,7 @@ module.exports = ({ world, ready, push, awake }) => {
     if (p.said++ < 25) push(ctx, ['cout', p.id, String(msg).slice(0, 300), bad ? 1 : 0]);
   }
   function step(ctx, p, job, now) {
-    job.world.refresh = () => Object.assign(job.world, world(ctx, p, now), { stale: false });
+    job.world.refresh = () => Object.assign(job.world, world(ctx, p, now), { stale: false, share: (how, names, put) => share(p, job.world, how, names, put) });
     job.world.refresh(); // 보스나 탄이 바뀌었을 수 있으니 매번 새로
     p.again = job.ran; // 두 번째 틱부터
     job.ran = true;
@@ -32,6 +34,75 @@ module.exports = ({ world, ready, push, awake }) => {
       if (!(e instanceof ScriptError)) console.error('코드 창 오류', e.message);
     }
   }
+  // ---------- export / import ----------
+  const plainValue = (v) => v === null || ['number', 'string', 'boolean'].includes(typeof v);
+  // 함수 하나와 그 함수가 쓰는 내 함수, 변수까지
+  function pack(p, name) {
+    const vars = {};
+    const todo = [name];
+    while (todo.length) {
+      const k = todo.pop();
+      const v = p.vars.get(k);
+      if (Object.hasOwn(vars, k) || v === undefined) continue;
+      if (plainValue(v)) vars[k] = v;
+      else if (v.fn) {
+        const bad = v.fn.params.find((q) => q.def !== undefined && !plainValue(q.def));
+        if (bad) throw new ScriptError('TypeError', `${k}( ) 의 ${bad.v} 기본값이 숫자나 글자가 아니라서 못 올려요`);
+        vars[k] = { fn: v.fn };
+        todo.push(...namesIn(v.fn.body));
+      }
+    }
+    return vars;
+  }
+  function share(p, w, how, names, put) {
+    const list = SHARE.names();
+    const none = (k) => new ScriptError('NameError', `올려 둔 것 중에 ${k} 이(가) 없어요. ${list.length ? `있는 것: ${list.slice(0, 20).join(', ')}` : '아직 아무것도 없어요. export 불꽃 으로 올려요'}`);
+    if (how === 'export') {
+      if (!names.length) throw new ScriptError('SyntaxError', 'export 불꽃 처럼 올릴 함수 이름을 써요');
+      const all = names.some((q) => q.v === '*') ? [...p.vars].filter(([, v]) => v && v.fn).map(([k]) => k) : names.map((q) => q.v);
+      for (const k of all) {
+        const f = p.vars.get(k);
+        if (!f || !f.fn) throw new ScriptError('NameError', `${k} 은(는) 내가 만든 함수가 아니에요. function ${k}(): 으로 먼저 만들어요`);
+        if (!SHARE.has(k) && SHARE.size() >= SHARE.MAX) throw new ScriptError('MemoryError', `${SHARE.MAX}개까지만 올릴 수 있어요. unexport 로 지워요`);
+        const bind = [...p.binds].find(([, s]) => s.fn.name === k);
+        const text = JSON.stringify({ vars: pack(p, k), key: bind && bind[0], cd: bind && bind[1].cd });
+        if (text.length > MAX_SHARE) throw new ScriptError('MemoryError', `${k} 이(가) 너무 길어서 못 올려요`);
+        const old = SHARE.has(k);
+        SHARE.set(k, JSON.parse(text));
+        w.print(`${k} ${old ? '새로 고침' : '올림'}! 다음 판에서도 import ${k} 로 받아요`);
+      }
+      return;
+    }
+    if (!names.length) return w.print(list.length ? `올려 둔 것: ${list.join(', ')}` : '아직 아무것도 없어요. export 불꽃 으로 올려요');
+    if (how === 'unexport') {
+      for (const { v } of names) {
+        if (!SHARE.has(v)) throw none(v);
+        SHARE.set(v, null);
+        w.print(`${v} 을(를) 올린 곳에서 지웠어요`);
+      }
+      return;
+    }
+    for (const { v, as } of names.some((q) => q.v === '*') ? list.map((k) => ({ v: k, as: k })) : names) {
+      const got = SHARE.get(v);
+      if (!got) throw none(v);
+      const more = [];
+      let main = null;
+      for (const [k, x] of Object.entries(structuredClone(got.vars))) {
+        const to = k === v ? as : k;
+        const f = x && x.fn ? { name: to, attrs: {}, fn: x.fn } : x;
+        put(to, f);
+        if (k === v && as !== v && namesIn(x.fn.body).has(v)) put(v, { ...f, name: v }); // 자기를 다시 부르는 함수
+        if (k === v) main = f;
+        else more.push(k);
+      }
+      // 스킬로 쓰던 것이면 그 키가 비어 있을 때 다시 넣는다
+      const used = got.key && p.binds.get(got.key);
+      const bind = got.key && w.roots.skill && (!used || used.fn.name === as) && (used || p.binds.size < MAX_SKILLS);
+      if (bind) p.binds.set(got.key, { fn: main, cd: got.cd, at: 0 });
+      w.print(`${as} 받음! ${bind ? `${got.key} 를 누르면 나가요` : `${as}() 로 써요`}${more.length ? ` (같이 받은 것: ${more.join(', ')})` : ''}`);
+    }
+  }
+
   function launch(ctx, p, prog, text, now) {
     p.jobs = p.jobs.filter((j) => j.text !== text); // 똑같은 코드가 이미 돌고 있으면 새로 갈아 끼운다
     const w = {};
@@ -125,7 +196,12 @@ module.exports = ({ world, ready, push, awake }) => {
       );
     const { roots } = world(ctx, p, now);
     const mine = [...p.vars].filter(([k, v]) => v && v.fn && !Object.hasOwn(roots, k)).map(([k, v]) => [k, { d: '내가 만든 함수', fn: true, top: true, noarg: !v.fn.params.length }]);
-    return { ...Object.fromEntries(mine), ...tree(roots) };
+    const io = {
+      export: { d: '함수 올려 두기. export 불꽃', word: true, vals: mine.map(([k]) => [k, '내가 만든 함수']) },
+      import: { d: '올려 둔 함수 받기. import 불꽃', word: true, vals: SHARE.names().map((k) => [k, '올려 둔 함수']) },
+      unexport: { d: '올려 둔 함수 지우기', word: true, vals: SHARE.names().map((k) => [k, '올려 둔 함수']) },
+    };
+    return { ...Object.fromEntries(mine), ...tree(roots), ...io };
   }
   return { reset, say, code, press, binds, update, info, skillRoot };
 };

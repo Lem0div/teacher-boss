@@ -2,8 +2,8 @@
 //   parse(글) -> 문장 목록,  run(문장, 세계) -> 제너레이터 (yield 초 = 그만큼 쉬기),  complete(글, 목록) -> 자동추천
 const INF = 1e15;
 const NAME = /^[\p{L}_][\p{L}\p{N}_]*/u;
-const KEYWORDS = ['if', 'elif', 'else', 'for', 'in', 'while', 'and', 'or', 'not', 'True', 'False', 'None', 'pass', 'break', 'continue', 'inf', 'def', 'function', 'return', 'global'];
-const LATER = ['class', 'import', 'from', 'try', 'except', 'with', 'lambda', 'del', 'yield', 'raise', 'async'];
+const KEYWORDS = ['if', 'elif', 'else', 'for', 'in', 'while', 'and', 'or', 'not', 'True', 'False', 'None', 'pass', 'break', 'continue', 'inf', 'def', 'function', 'return', 'global', 'export', 'import', 'unexport'];
+const LATER = ['class', 'from', 'try', 'except', 'with', 'lambda', 'del', 'yield', 'raise', 'async'];
 const OPS = ['**', '//', '+=', '-=', '*=', '/=', '==', '!=', '<=', '>=', '+', '-', '*', '/', '%', '=', '<', '>', '(', ')', ',', ':', '.', ';'];
 
 class ScriptError extends Error {
@@ -74,7 +74,13 @@ function braces(text) {
   return lines.join('\n');
 }
 function parse(source) {
-  const text = braces(source)
+  // import { 불꽃 } from "아무거나" 와 from 아무거나 import 불꽃 도 import 불꽃 으로 읽는다
+  const plain = source
+    .replace(/^([ \t]*)(import|export)[ \t]*\{([^{}]*)\}/gm, (_, a, w, names) => `${a}${w} ${names.replace(/\s+/g, ' ').replace(/,\s*$/, '').trim()}`)
+    .replace(/^([ \t]*)from +\S+ +import\b/gm, '$1import')
+    .replace(/^([ \t]*import\b[^\n;]*?) +from +("[^"\n]*"|'[^'\n]*'|\S+)/gm, '$1')
+    .replace(/^([ \t]*export) +default\b/gm, '$1');
+  const text = braces(plain)
     .replace(/^( *)(?:let|const|var) +(?=\S)/gm, '$1')
     .replace(/^( *)else +if\b/gm, '$1elif')
     .replace(/^( *)([\p{L}_][\p{L}\p{N}_]*) *= *function *\(/gmu, '$1function $2(');
@@ -83,7 +89,9 @@ function parse(source) {
     const toks = lex(raw);
     const ind = /^ */.exec(raw)[0].length;
     // a = 1; b = 2 처럼 한 줄에 여러 개. if 나 for 로 시작하는 줄은 : 뒤에서 나눈다
-    const list = toks.length && ['if', 'elif', 'else', 'for', 'while', 'def', 'function', 'skill'].includes(toks[0][1]) ? [toks] : split(toks);
+    const makes = (q) => !!q && (['def', 'function'].includes(q[1]) || q[1] === 'skill');
+    const whole = toks.length && (['if', 'elif', 'else', 'for', 'while', 'def', 'function'].includes(toks[0][1]) || (toks[0][1] === 'skill' && toks[1] && toks[1][1] !== '(') || (toks[0][1] === 'export' && makes(toks[1])));
+    const list = whole ? [toks] : split(toks);
     for (const q of list) lines.push({ ind, toks: q });
   }
   let n = 0;
@@ -218,6 +226,35 @@ function parse(source) {
       if (open) need(')', ') 가 없어요');
       return { k: 'skill', v: v[1], args, body: body(true) }; // 키를 안 쓰면 빈 키에 알아서
     }
+    // export 불꽃 / export function 불꽃(): / import 불꽃 as 폭죽 / unexport 불꽃
+    if (at('export') && toks[1] && ['def', 'function', 'skill'].includes(toks[1][1]) && toks[1][0] !== 'str') {
+      const made = statement({ toks: toks.slice(1) }, ind);
+      if (made.k !== 'def' && made.k !== 'skill') syntax('export function 불꽃(): 처럼 써요');
+      return { k: 'share', how: 'export', made, names: [{ v: made.v, as: made.v }] };
+    }
+    for (const how of ['export', 'import', 'unexport'])
+      if (eat(how)) {
+        const open = eat('(');
+        const names = [];
+        while (i < toks.length && !at(')')) {
+          const q = toks[i++];
+          if (q[0] !== 'name' && q[0] !== 'str' && q[1] !== '*') syntax(`${how} 뒤에는 함수 이름을 써요`);
+          const v = q[0] === 'str' ? q[1].slice(1, -1) : q[1];
+          const item = { v, as: v };
+          if (eat('(')) need(')', `${how} ${v} 처럼 이름만 써요`);
+          if (toks[i] && toks[i][1] === 'as') {
+            const to = toks[i + 1];
+            if (how !== 'import' || !to || to[0] !== 'name') syntax('import 불꽃 as 폭죽 처럼 써요');
+            item.as = to[1];
+            i += 2;
+          }
+          names.push(item);
+          if (!eat(',')) break;
+        }
+        if (open) need(')', ') 가 없어요');
+        end();
+        return { k: 'share', how, names };
+      }
     if (eat('return')) {
       const s = { k: 'return', e: i < toks.length ? expr() : null };
       end();
@@ -495,6 +532,17 @@ function* run(prog, world) {
           if (isObj(r)) return r;
           if (r === 'break') break;
         }
+      } else if (s.k === 'share') {
+        if (s.made) yield* exec([s.made]);
+        if (!world.share) throw new ScriptError('NameError', `여기서는 ${s.how} 를 못 써요`);
+        // 받은 것은 함수 안에서 import 해도 바깥에 둔다
+        const old = scope;
+        scope = null;
+        try {
+          world.share(s.how, s.names, (v, x) => assign({ k: 'name', v }, x));
+        } finally {
+          scope = old;
+        }
       } else if (s.k === 'def') {
         make(s);
         if (!scope && world.print) world.print(`${s.v} 저장! ${s.v}() 로 부르거나 skill("F", ${s.v}) 로 키에 넣어요`);
@@ -570,7 +618,7 @@ function complete(text, schema) {
     const r = rank(name, q.d);
     if (r) out.push({ r, name: q.fn ? `${name}( )` : name, d: q.d || '', v: q.v, del: word.length, put: fill });
   };
-  const fillOf = (name, q) => name + (q.fn ? (q.noarg ? '()' : '(') : q.attrs ? '.' : start && !q.ro && q.v !== undefined ? ' = ' : '');
+  const fillOf = (name, q) => name + (q.word ? ' ' : q.fn ? (q.noarg ? '()' : '(') : q.attrs ? '.' : start && !q.ro && q.v !== undefined ? ' = ' : '');
 
   // 점 뒤: 그 안에 있는 것들
   if (parts.length) {
@@ -583,6 +631,8 @@ function complete(text, schema) {
     if (target) for (const [v, d] of target.vals || []) if (!word || v.startsWith(word) || (v[0] === '"' && v.slice(1).startsWith(word))) out.push({ r: 0, name: v, d, del: word.length, put: v });
     const f = /([\p{L}_][\p{L}\p{N}_.]*)\(\s*$/u.exec(before);
     if (f) for (const [v, d] of find(f[1].split('.'))?.vals || []) if (!word || (v[0] === '"' && v.slice(1).startsWith(word))) out.push({ r: 0, name: v, d, del: word.length, put: `${v})` });
+    const io = /^\s*(export|import|unexport)\s+(?:.*,\s*)?$/.exec(before);
+    if (io) return (own(roots, io[1])?.vals || []).filter(([v]) => v.startsWith(word)).map(([v, d]) => ({ r: 0, name: v, d, del: word.length, put: v }));
     if (/^\s*(delete|del)\s+$/.test(before)) for (const [v, d] of own(roots, 'delete')?.vals || []) if (v.startsWith(word)) out.push({ r: 0, name: v, d, del: word.length, put: v });
     if (word || start || out.length) for (const [k, q] of Object.entries(roots)) if (!(start && !word && q.fn && !q.top)) add(k, q, fillOf(k, q));
     if (word) for (const [k, d] of Object.entries(FNS)) add(k, { d, fn: true, noarg: false }, k + '(');
@@ -602,4 +652,14 @@ function complete(text, schema) {
   return out.sort((a, b) => a.r - b.r).slice(0, 80);
 }
 
-module.exports = { INF, ScriptError, lex, parse, run, show, complete };
+// 문장 안에 나오는 이름 전부
+function namesIn(o, out = new Set()) {
+  if (Array.isArray(o)) for (const q of o) namesIn(q, out);
+  else if (o && typeof o === 'object') {
+    if (o.k === 'name') out.add(o.v);
+    for (const q of Object.values(o)) if (q && typeof q === 'object') namesIn(q, out);
+  }
+  return out;
+}
+
+module.exports = { namesIn, INF, ScriptError, lex, parse, run, show, complete };

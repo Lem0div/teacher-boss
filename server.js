@@ -16,6 +16,7 @@ const DT = TICK_MS / 1000;
 app.prepare().then(() => {
   // 순위표에도 히든 이름은 "개발자" 로
   const leaders = () => LB.all().map((e) => ({ ...e, players: e.players.map((p) => ({ ...p, name: G.shownName(p.name) })) }));
+  require('./share').load(); // 코드 창에서 export 한 함수
   LB.load(); // 기다리지 않음: DB 가 느려도 게임은 바로 켜진다
   const httpServer = createServer((req, res) => handle(req, res));
   const io = new Server(httpServer);
