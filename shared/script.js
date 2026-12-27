@@ -365,7 +365,7 @@ function* run(prog, world) {
       if (r.done) return r.value;
       if (r.value > 0) {
         it.return();
-        throw new ScriptError('RuntimeError', `sleep 이 있는 함수는 ${f.name}() 처럼 한 줄에 따로 불러요`);
+        throw new ScriptError('RuntimeError', `wait 이 있는 함수는 ${f.name}() 처럼 한 줄에 따로 불러요`);
       }
     }
     it.return();
@@ -458,7 +458,7 @@ function* run(prog, world) {
       }
       if (s.k === 'expr') {
         // sleep(초) 는 문장으로만
-        if (s.e.k === 'call' && s.e.f.k === 'name' && s.e.f.v === 'sleep') {
+        if (s.e.k === 'call' && s.e.f.k === 'name' && (s.e.f.v === 'wait' || s.e.f.v === 'sleep')) {
           yield Math.max(0, Math.min(600, num(s.e.args.length ? ev(s.e.args[0]) : 1)));
           fuel.left = FUEL;
           continue;
@@ -529,7 +529,7 @@ const SNIPS = [
   ['for i in range(10):', '10번 반복'],
   ['while True:', '계속 반복 (stop() 으로 끄기)'],
 ];
-const FNS = { print: '글자 띄우기', sleep: '몇 초 쉬기', range: '숫자 줄 세우기', random: '아무 숫자. random(1, 10)', sin: '사인 (각도는 0~360)', cos: '코사인 (각도는 0~360)', round: '반올림', min: '작은 쪽', max: '큰 쪽', abs: '음수를 양수로', len: '몇 개인지' };
+const FNS = { print: '글자 띄우기', wait: '몇 초 기다리기. wait(2) 는 2초 뒤에 다음 줄', sleep: 'wait 와 같다', range: '숫자 줄 세우기', random: '아무 숫자. random(1, 10)', sin: '사인 (각도는 0~360)', cos: '코사인 (각도는 0~360)', round: '반올림', min: '작은 쪽', max: '큰 쪽', abs: '음수를 양수로', len: '몇 개인지' };
 function complete(text, schema) {
   const lines = text.split('\n');
   const line = lines[lines.length - 1];
