@@ -1,6 +1,6 @@
 // 코드 창의 export / import: 올려 둔 함수를 저장하는 곳. 판이 끝나거나 서버를 다시 켜도 남는다
 // 저장 위치는 leaderboard.js 와 같다 (DATABASE_URL 이 있으면 Postgres, 없으면 파일)
-//   하나 = { vars: { 이름: { fn } 또는 값 }, key, cd }   vars 에는 그 함수가 쓰는 다른 함수와 변수도 들어 있다
+//   하나 = { vars: { 이름: { fn } 또는 값 } }   vars 에는 그 함수가 쓰는 다른 함수와 변수도 들어 있다
 const fs = require('fs');
 const path = require('path');
 const MAX = 100;

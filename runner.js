@@ -167,8 +167,7 @@ module.exports = ({ world, ready, push, awake }) => {
         const f = p.vars.get(k);
         if (!f || !f.fn) throw new ScriptError('NameError', `${k} 은(는) 내가 만든 함수가 아니에요. function ${k}(): 으로 먼저 만들어요`);
         if (!SHARE.has(k) && SHARE.size() >= SHARE.MAX) throw new ScriptError('MemoryError', `${SHARE.MAX}개까지만 올릴 수 있어요. unexport 로 지워요`);
-        const bind = [...p.binds].find(([, s]) => s.fn.name === k);
-        const text = JSON.stringify({ vars: pack(p, k), key: bind && bind[0], cd: bind && bind[1].cd });
+        const text = JSON.stringify({ vars: pack(p, k) });
         if (text.length > MAX_SHARE) throw new ScriptError('MemoryError', `${k} 이(가) 너무 길어서 못 올려요`);
         const old = SHARE.has(k);
         SHARE.set(k, JSON.parse(text));
@@ -189,20 +188,15 @@ module.exports = ({ world, ready, push, awake }) => {
       const got = SHARE.get(v);
       if (!got) throw none(v);
       const more = [];
-      let main = null;
       for (const [k, x] of Object.entries(structuredClone(got.vars))) {
         const to = k === v ? as : k;
         const f = x && x.fn ? { name: to, attrs: {}, fn: x.fn } : unpackList(x);
         put(to, f);
         if (k === v && as !== v && namesIn(x.fn.body).has(v)) put(v, { ...f, name: v }); // 자기를 다시 부르는 함수
-        if (k === v) main = f;
-        else more.push(k);
+        if (k !== v) more.push(k);
       }
-      // 스킬로 쓰던 것이면 그 키가 비어 있을 때 다시 넣는다
-      const used = got.key && p.binds.get(got.key);
-      const bind = got.key && w.roots.skill && (!used || used.fn.name === as) && (used || p.binds.size < MAX_SKILLS);
-      if (bind) p.binds.set(got.key, { fn: main, cd: got.cd, at: 0 });
-      w.print(`${as} 받음! ${bind ? `${got.key} 를 누르면 나가요` : `${as}() 로 써요`}${more.length ? ` (같이 받은 것: ${more.join(', ')})` : ''}`);
+      // 키에는 넣지 않는다. 전에 올린 것에 key 가 남아 있어도 안 쓴다
+      w.print(`${as} 받음! ${as}() 로 쓰거나 skill("F", ${as}) 로 키에 넣어요${more.length ? ` (같이 받은 것: ${more.join(', ')})` : ''}`);
     }
   }
 

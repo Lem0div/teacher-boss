@@ -380,7 +380,7 @@ lib/socket.ts
 ## 71. 68차: 함수 올리기와 받기 (export, import)
 
 - `export 불꽃` 으로 올리고 다음 판이나 교실에서 `import 불꽃` 으로 받는다. `export function 불꽃():` 처럼 만들면서 올릴 수도 있다
-- 그 함수가 쓰는 다른 함수와 변수도 같이 올라간다. 스킬이면 키와 쿨타임도 기억해서, 그 키가 비어 있으면 자동으로 다시 들어간다
+- 그 함수가 쓰는 다른 함수와 변수도 같이 올라간다. import 는 `skill` 로 만든 것도 함수로만 준다. 키에는 `skill("F", 불꽃)` 으로 직접 넣는다 (73차)
 - `import` 만 치면 목록, `import *` 는 전부, `import 불꽃 as 폭죽` 은 이름 바꿔 받기, `unexport 불꽃` 은 지우기. 같은 이름으로 또 올리면 새것으로 바뀐다. 100개까지
 - 저장은 `share.js`: DATABASE_URL 이 있으면 Postgres 의 `code_functions` 표, 없으면 `data/functions.json`
 
