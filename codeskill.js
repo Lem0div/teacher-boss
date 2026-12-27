@@ -152,5 +152,5 @@ module.exports = ({ C, SHOT, jobIndex, hitMinion, dealDamage, vulnerable, bomb }
     if (party.boss) drones(party, p, now);
     if (p.casts.length) p.casts = p.casts.filter((c) => party.boss && step(party, p, c, now, dt));
   }
-  return { LIST, cast, update, count };
+  return { LIST, area, cast, update, count };
 };

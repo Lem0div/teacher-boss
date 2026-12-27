@@ -2253,3 +2253,40 @@ b {
 .dev-tag {
   white-space: nowrap;
 }
+
+/* 교실의 코드 창: 오른쪽 칸을 덮어서 교실이 다 보이게 */
+.side > .codepane {
+  inset: 0;
+  z-index: 6;
+  width: auto;
+  min-width: 0;
+}
+@media (max-width: 860px), (pointer: coarse) and (max-height: 500px) {
+  /* 세로 화면: 교실 아래쪽에 붙는 창 */
+  .side > .codepane {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 30;
+    height: 46dvh;
+    border-radius: 12px 12px 0 0;
+  }
+}
+.home-menu .two .it:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.cp-run {
+  flex: none;
+  margin: 0 12px 8px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: #4dff9a;
+  color: #16211d;
+  font: 700 14px/1.2 inherit;
+  cursor: pointer;
+}
+.cp-run small {
+  margin-left: 6px;
+  opacity: 0.7;
+}

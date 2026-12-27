@@ -1,9 +1,7 @@
 // 빌더의 코드 창 (R, 언제나). 여기 적힌 것만 읽고 바꿀 수 있다. 말은 shared/script.js 가 해석한다
-const { INF, ScriptError, parse, run, show } = require('./shared/script');
+const { INF, ScriptError, show } = require('./shared/script');
 const Gun = require('./shared/gun');
 const TRICK = require('./trick');
-const MAX_TEXT = 3000;
-const MAX_JOBS = 5; // 동시에 도는 코드 수
 const MAX_SHOTS = 300;
 // PVP 에서 도전자 팀이 같이 쓰는 막는 기술: 빌더는 버그발생, 네크로맨서는 해골 무효화, kk킬러는 룰렛 부수기. 특수 보스는 평소 tough 배, 버그 중에는 weak 배로 아프다
 const BUG = { first: 10, secs: 8, cd: 20, tough: { builder: 0.25, necro: 0.4, kk: 0.4 }, weak: 3 };
@@ -13,11 +11,7 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
   const reset = (p) => {
     p.mod = { damage: 1, speed: 1 };
     p.gun = null;
-    p.vars = new Map();
-    p.jobs = []; // 도는 중인 코드 { it, at }
-    p.coding = false; // 창을 연 동안은 무적 (움직일 수가 없어서)
-    p.codeAt = 0;
-    p.codeN = 0;
+    RUN.reset(p);
     p.ctl = null; // PVP 코드 보스가 조종하는 중 { mode, until }
     TRICK.resetPlayer(p);
     p.ctlFree = 0; // 이때까지는 다시 조종 못 한다
@@ -240,6 +234,7 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
         damage: field('주는 데미지 (배)', q.mod, 'damage', 0, INF, [...MULS, ['inf', '무한 (한 방)']], (v) => pierce(v)),
         speed: field('이동 속도 (배)', q.mod, 'speed', 0.1, 6, [['1', '원래대로'], ['2', '2배'], ['6', '제일 빠르게']]),
         invincible: { d: '무적 (초)', vals: SECS, get: () => Math.max(0, (q.invUntil - now) / 1000), set: (v) => (q.invUntil = now + clamp(v, 0, 1e6) * 1000) },
+        angle: read('마우스 쪽 각도 (0~360)', () => ((((q.shootAngle ?? 0) * 180) / Math.PI) + 360) % 360),
         x: { d: '가로 위치 (0~1600)', vals: [['800', '가운데']], get: () => q.x, set: (v) => tele(q, v, q.y) },
         y: { d: '세로 위치 (0~1200)', vals: [['600', '가운데']], get: () => q.y, set: (v) => tele(q, q.x, v) },
         size: field('크기 (배). 맞는 범위도 같이', q, 'size', 0.3, 6, SIZES),
@@ -514,16 +509,59 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
         if (clears[o.name] && !p.again) print(`${o.name} 삭제됨`);
       },
     };
+    // ---------- 스킬 재료: 직접 만든 스킬에서 쓰기 좋은 것 ----------
+    roots.skill = skillRoot(p, (t) => print(t));
+    roots.shoot = {
+      d: '총알 한 발. shoot(각도, 데미지, 속도, 크기). 0도가 마우스 쪽', top: true, vals: [['0', '마우스 쪽으로'], ['30, 5', '30도 옆으로, 데미지 5'], ['0, 10, 900, 20', '크고 빠르게']],
+      call: (deg = 0, dmg = 2, speed = 600, r = 9) => {
+        if (![deg, dmg, speed, r].every((v) => typeof v === 'number')) throw new ScriptError('TypeError', 'shoot(30, 5) 처럼 숫자를 넣어요');
+        if (p.state !== 'alive' || party.shots.length >= MAX_SHOTS) return;
+        pierce(dmg);
+        const a = (p.shootAngle ?? -Math.PI / 2) + (deg * Math.PI) / 180;
+        const v = clamp(speed, 50, 3000);
+        SUMMON.shot(party, p, p.x, p.y, a, clamp(dmg, 0, INF), v, clamp(r, 2, 60));
+      },
+    };
+    roots.boom = {
+      d: '폭발 일으키기. boom(가로, 세로, 데미지, 크기)', top: true, vals: [['enemy.x, enemy.y', '선생님 자리'], ['me.x, me.y, 5, 200', '내 둘레']],
+      call: (x = b.x, y = b.y, dmg = 5, r = 120) => {
+        if (![x, y, dmg, r].every((v) => typeof v === 'number')) throw new ScriptError('TypeError', 'boom(enemy.x, enemy.y, 5) 처럼 숫자를 넣어요');
+        if (p.state !== 'alive') return;
+        pierce(dmg);
+        const size = clamp(r, 20, 500);
+        party.bullets = party.bullets.filter((q) => Math.hypot(q.x - x, q.y - y) > size + q.r);
+        MORE.area(party, p, x, y, size, clamp(dmg, 0, INF), now);
+        party.events.push(['cboom', Math.round(x), Math.round(y), Math.round(size)]);
+      },
+    };
+    roots.blink = {
+      d: '마우스 쪽으로 순간 이동. blink(거리)', top: true, vals: [['200', ''], ['500', '멀리'], ['-200', '뒤로']],
+      call: (n = 200) => {
+        if (typeof n !== 'number') throw new ScriptError('TypeError', 'blink(200) 처럼 거리를 넣어요');
+        if (p.state !== 'alive') return;
+        const [x, y, a] = [p.x, p.y, p.shootAngle ?? -Math.PI / 2];
+        tele(p, x + Math.cos(a) * n, y + Math.sin(a) * n);
+        party.events.push(['warp', Math.round(x), Math.round(y), Math.round(p.x), Math.round(p.y)]);
+      },
+    };
+    roots.title = { d: '화면 가운데 큰 글자', top: true, vals: [['"불꽃!"', '']], call: (v = '') => void (party.events.filter((e) => e[0] === 'ctitle').length < 3 && party.events.push(['ctitle', show(v).slice(0, 20)])) };
     // ---------- 장난 ----------
     const thing = (o, how) => {
       if (!o || !o.pos) throw new ScriptError('TypeError', `${o && o.name ? o.name : show(o === undefined ? null : o)} 은(는) 안 돼요. ${how} 처럼 써요`);
       return o;
     };
     roots.control = {
-      d: '직접 조종하기. 끝내려면 Q 나 control()', top: true,
+      d: '직접 조종하기. 끝내려면 Q 나 control()', top: true, words: 'new',
       vals: [['enemy', '선생님을 조종'], ...Object.keys(roots.team.attrs).filter((k) => roots.team.attrs[k].pos !== p).map((k) => [`team.${k}`, '친구를 조종 (30초)']), ...Object.keys(named).filter((k) => !named[k].hide).map((k) => [`summon.${k}`, named[k].d])],
       call: (o) => {
         if (o === undefined || o === null || (o.pos && o.pos === p)) return void TRICK.release(party, p);
+        if (typeof o === 'string') {
+          // control(수학), control("철수") 처럼 이름만 써도 찾는다
+          const k = SUMMON.find(o);
+          const at = named[id(o)] || (k && named[k.id]) || roots.team.attrs[id(o)] || (k && k.name === party.teacher.name ? boss : null);
+          if (!at) throw new ScriptError('NameError', `${o} 이(가) 없어요. control(enemy), control(summon.수학), control(team.철수) 처럼 써요`);
+          o = at;
+        }
         thing(o, 'control(enemy)');
         if (p.state !== 'alive') return;
         if (party.show) throw new ScriptError('RuntimeError', '선생님의 특별 능력이 끝난 다음에 해요');
@@ -601,65 +639,14 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
         },
       };
     const print = (msg) => say(party, p, String(msg).slice(0, 300), 0);
+    for (const k of ['summon', 'robot', 'titan', 'explode', 'delete']) if (roots[k]) roots[k].renew = true;
     return { roots, vars: p.vars, print };
   }
 
-  // 한 틱에 너무 많이 찍으면 뒤는 버린다
-  function say(party, p, msg, bad) {
-    if (p.sayAt !== party.now) {
-      p.sayAt = party.now;
-      p.said = 0;
-    }
-    if (p.said++ < 25) party.events.push(['cout', p.id, msg, bad ? 1 : 0]);
-  }
-
-  function step(party, p, job, now) {
-    Object.assign(job.world, world(party, p, now)); // 보스나 탄이 바뀌었을 수 있으니 매번 새로
-    p.again = job.ran; // 두 번째 틱부터
-    job.ran = true;
-    try {
-      const r = job.it.next();
-      if (r.done) job.dead = true;
-      else job.at = now + r.value * 1000;
-    } catch (e) {
-      job.dead = true;
-      say(party, p, e instanceof ScriptError ? e.message : 'RuntimeError: 실행하다가 멈췄어요', 1);
-      if (!(e instanceof ScriptError)) console.error('코드 창 오류', e.message);
-    }
-  }
-
   const ready = (party, p) => !!p && (party.pvp ? party.kind === 'builder' && p === party.bossP && !bugged(party) : !!p.job.build) && party.status === 'playing' && !!party.boss && !(party.boss.intro > 0);
-
-  function code(party, p, text, now) {
-    if (!ready(party, p) || typeof text !== 'string' || text.length > MAX_TEXT) return false;
-    // 1초에 20줄까지. 넘으면 버렸다고 알려준다
-    if (now - p.codeAt > 1000) {
-      p.codeAt = now;
-      p.codeN = 0;
-    }
-    if (++p.codeN > 20) {
-      if (p.codeN === 21) say(party, p, '너무 빨라요! 조금 있다가 다시 쳐요', 1);
-      return false;
-    }
-    if (p.state !== 'alive' && !party.pvp) say(party, p, '지금 쓰러져 있어서 스킬이나 소환은 안 나가요', 1);
-    let prog;
-    try {
-      prog = parse(text);
-    } catch (e) {
-      say(party, p, e instanceof ScriptError ? e.message : 'SyntaxError: 읽을 수 없어요', 1);
-      return true;
-    }
-    // 똑같은 코드가 이미 돌고 있으면 새로 갈아 끼운다
-    p.jobs = p.jobs.filter((j) => j.text !== text);
-    const w = {};
-    const job = { text, world: w, it: run(prog, w), at: now };
-    step(party, p, job, now);
-    p.jobs = p.jobs.filter((j) => !j.dead);
-    if (job.dead) return true;
-    if (p.jobs.length >= MAX_JOBS) say(party, p, `한 번에 ${MAX_JOBS}개까지만 돌릴 수 있어요. stop() 으로 꺼요`, 1);
-    else p.jobs.push(job);
-    return true;
-  }
+  const RUN = require('./runner')({ world, ready, push: (party, e) => party.events.push(e), awake: (party, p) => !!party.pvp || p.state === 'alive' });
+  const { code, info, press, binds, skillRoot } = RUN;
+  const say = (party, p, msg, bad) => RUN.say(party, p, msg, bad, party.now);
 
   function update(party, now) {
     if (party.bug.on && party.bt >= party.bug.until && party.boss) {
@@ -670,30 +657,10 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
     for (const p of party.pvp ? (party.kind === 'builder' && party.bossP ? [party.bossP] : []) : party.players.values()) {
       if (!party.pvp && !p.job.build) continue;
       if (p.coding && !party.pvp && p.state === 'alive') p.invUntil = Math.max(p.invUntil, now + 120);
-      if (!p.jobs.length) continue;
-      for (const j of [...p.jobs]) if (!j.dead && now >= j.at && party.boss) step(party, p, j, now);
-      p.jobs = p.jobs.filter((j) => !j.dead);
+      if (party.boss) RUN.update(party, p, now);
     }
   }
 
-  // 자동추천 목록 (지금 값 포함)
-  function info(party, p, now) {
-    if (!ready(party, p)) return null;
-    const val = (v) => (typeof v === 'number' ? (Math.abs(v) >= INF ? 'inf' : Math.round(v * 100) / 100) : v);
-    const tree = (attrs, blank) =>
-      Object.fromEntries(
-        Object.entries(attrs).filter(([, a]) => !a.hide).map(([k, a]) => {
-          const e = { d: a.d };
-          if (a.vals) e.vals = a.vals;
-          if (a.call) Object.assign(e, { fn: true, noarg: a.noarg, top: a.top });
-          if (a.get) Object.assign(e, { v: blank ? 0 : val(a.get()), ro: !a.set || undefined });
-          if (a.attrs) e.attrs = tree(a.attrs);
-          if (a.item) e.item = tree(a.item(a.probe || (k === 'team' ? p : {})).attrs, true);
-          return [k, e];
-        })
-      );
-    return tree(world(party, p, now).roots);
-  }
   const open = (party, p, on) => (p.coding = !!on && ready(party, p));
-  return { reset, resetParty, code, update, info, open, path, steer, bug, bugged, bugView, wound };
+  return { reset, resetParty, code, press, binds, update, info, open, path, steer, bug, bugged, bugView, wound };
 };

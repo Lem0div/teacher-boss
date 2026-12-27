@@ -2997,6 +2997,7 @@ function snapshot(party, now) {
       look: p.look || undefined,
       drv: TRICK.driveView(p) || undefined, // 내가 직접 조종하는 것
       ctl: p.ctl ? p.ctl.mode : undefined, // 코드 보스가 움직이는 중
+      binds: DEV.binds(p, now), // 직접 만든 스킬: 키, 이름, 남은 쿨타임, 쿨타임
       jobs: p.jobs.length || undefined, // 코드 창에서 돌고 있는 코드 수
       pets: p.pets || undefined,
       emp: NECRO.power(p, now) > 1 ? Math.max(1, p.empUntil - now) : undefined,
@@ -3077,6 +3078,7 @@ const PVP = require('./pvp')({ shownName, C, M, enlarge, teacherOf, sanitizeInpu
 const coder = (party, id) => party && (party.players.get(id) || (party.bossP && party.bossP.id === id ? party.bossP : null));
 
 module.exports = {
+  SUMMON,
   freeName,
   createPvp: PVP.create,
   moveTo,
@@ -3128,6 +3130,7 @@ module.exports = {
   skill,
   // 빌더의 코드 창
   code: (party, id, text, now) => !!party && DEV.code(party, coder(party, id), text, now),
+  codeKey: (party, id, k, now) => !!party && !party.pvp && !!party.players.get(id) && DEV.press(party, party.players.get(id), k, now),
   codeInfo: (party, id, now) => (party ? DEV.info(party, coder(party, id), now) : null),
   codeOpen: (party, id, on) => !!coder(party, id) && DEV.open(party, coder(party, id), on),
   bossPower: (party, id, key) => PVP.power(party, id, key),

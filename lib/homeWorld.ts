@@ -1,5 +1,6 @@
 // 홈 교실의 놀이(미니게임, 보스, PVP 상태) 그리기. 규칙은 서버의 home.js
 import { BASIC_ICON, BOSS_BOX, INK, bossArt, drawArt, drawDrop, iconArt, spiky, txt } from './art';
+import { drawBubble, drawLook, drawSummon, type Bubbles } from './looks';
 import { sfx } from './sound';
 import Room from '@/shared/room';
 
@@ -10,7 +11,12 @@ export type HomeState = {
   ice?: boolean;
   size?: boolean;
   ball?: [number, number, number, number, number]; // x, y, 왼쪽 팀 점수, 오른쪽 팀 점수, 빠르기
-  boss: { id: string; name: string; color: string; x: number; y: number; hp: number } | null;
+  boss: { id: string; name: string; color: string; x: number; y: number; hp: number; size?: number; look?: string } | null;
+  units?: [number, number, number, number, string, number, number][]; // 소환한 것: id, x, y, 크기, 모습, 적인지, 체력(%)
+  flip?: boolean;
+  dance?: boolean;
+  still?: boolean; // 시간 정지
+  speed?: number;
   game: { k: string; name: string; ready: number; left: number; it: string; over: boolean; stars: [number, number, number, number][]; red?: boolean; tiles?: string; who?: string[]; chairs?: [number, number, number][]; hot?: number } | null;
   shots: [number, number, number, number, number, number, string, string][];
   ev: (string | number)[][];
@@ -30,9 +36,13 @@ export function createHomeWorld() {
   let floats: Float[] = [];
   const boss = { x: 0, y: 0, init: false };
   const ball = { x: 0, y: 0, rot: 0, init: false };
+  const bubbles: Bubbles = new Map();
+  const units = new Map<number, { x: number; y: number }>();
+  let rays: { x: number; y: number; a: number; w: number; t: number }[] = [];
+  let rings: { x: number; y: number; r: number; color: string; t: number }[] = [];
   let night: HTMLCanvasElement | null = null;
 
-  function recv(s: HomeState, me: string, burst: Burst) {
+  function recv(s: HomeState, me: string, burst: Burst, posOf: (id: string) => { x: number; y: number } | undefined, out: (text: string, bad: boolean) => void, driving: () => void) {
     st = s;
     at = performance.now();
     if (!s.boss) boss.init = false;
@@ -78,6 +88,35 @@ export function createHomeWorld() {
       } else if (k === 'kick') {
         burst(Number(a), Number(b), 6, ['#ffffff', '#e8dcc4'], 160);
         sfx('pop', 1.4, 0.5);
+      } else if (k === 'cout') {
+        if (a === me) out(String(b), !!c);
+      } else if (k === 'bub') {
+        bubbles.set(String(a), { text: String(b), at: performance.now() });
+        sfx('pop', 1.3, 0.6);
+      } else if (k === 'drv') {
+        sfx('ult');
+        if (a === me) driving();
+      } else if (k === 'cast') {
+        const p = posOf(String(a));
+        if (p) {
+          float(p.x, p.y - 70, `${b}!`, '#2fbf71', 30);
+          rings.push({ x: p.x, y: p.y, r: 60, color: '#4dff9a', t: 0 });
+        }
+        sfx('skill', 1.2, a === me ? 1 : 0.4);
+      } else if (k === 'cboom') {
+        const color = d ? '#3dbf6e' : '#ff9f1c';
+        if (rings.length < 60) rings.push({ x: Number(a), y: Number(b), r: Number(c), color, t: 0 });
+        burst(Number(a), Number(b), 14, [color, '#ffd84d', '#ffffff'], 300);
+        sfx(d ? 'pop' : 'boom', 1.1, 0.45);
+      } else if (k === 'ray') {
+        if (rays.length < 60) rays.push({ x: Number(a), y: Number(b), a: Number(c), w: Number(d), t: 0 });
+        sfx('laser', 1.2, 0.3);
+      } else if (k === 'warp') {
+        for (const [x1, y1] of [[Number(a), Number(b)], [Number(c), Number(d)]]) burst(x1, y1, 24, ['#b388ff', '#4dff9a', '#ffffff'], 300);
+        sfx('dash', 0.7);
+      } else if (k === 'rew') {
+        banner = { text: '되감기!', sub: '', color: '#4cc9f0', t: 1.4 };
+        sfx('ult', 0.6);
       } else if (k === 'fw') {
         const c2 = TILE_COLORS[Math.floor(Math.random() * 6)];
         burst(Number(a), Number(b), 34, [c2, '#ffffff', '#ffd84d'], 420);
@@ -144,19 +183,35 @@ export function createHomeWorld() {
     }
     if (st.ball) goals(ctx);
     for (const [x, y, big, id] of st.game?.stars || []) drawArt(ctx, iconArt('star'), x, y + Math.sin(t * 4 + id) * 3, 12, 12, { scale: big ? 2.6 : 1.7, rot: Math.sin(t * 2 + id) * 0.25 });
+    const seen = new Set<number>();
+    const ku = 1 - Math.exp(-dt * 16);
+    for (const [id, x, y, r, look, foe, hp] of st.units || []) {
+      seen.add(id);
+      const u = units.get(id) || { x, y };
+      units.set(id, u);
+      if (Math.hypot(x - u.x, y - u.y) > 260) Object.assign(u, { x, y });
+      u.x += (x - u.x) * ku;
+      u.y += (y - u.y) * ku;
+      drawSummon(ctx, look, u.x, u.y, r * 1.3, st.still ? id : t, id, foe && st.pvp ? hp / 100 : 1, !foe);
+      if (st.dance) txt(ctx, '♪', u.x + 26, u.y - 40 - Math.abs(Math.sin(t * 6 + id)) * 14, 30, '#ff6b9a', 'center', '#fff', 'title', 6);
+    }
+    for (const id of units.keys()) if (!seen.has(id)) units.delete(id);
     const b = st.boss;
     if (!b) return;
+    const z = b.size || 1;
     if (!boss.init) Object.assign(boss, { x: b.x, y: b.y, init: true });
     const k = 1 - Math.exp(-dt * 14);
     boss.x += (b.x - boss.x) * k;
     boss.y += (b.y - boss.y) * k;
     ctx.beginPath();
-    ctx.ellipse(boss.x, boss.y + 70, 62, 16, 0, 0, Math.PI * 2);
+    ctx.ellipse(boss.x, boss.y + 70 * z, 62 * z, 16 * z, 0, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(43,34,51,0.2)';
     ctx.fill();
-    drawArt(ctx, bossArt(b.id, b.color, st.pvp ? 1 : 0), boss.x, boss.y + Math.sin(t * 5) * 4, BOSS_BOX.cx, BOSS_BOX.cy, { scale: 1.5, rot: Math.sin(t * 5) * 0.03 });
-    txt(ctx, b.name, boss.x, boss.y - 104, 25, b.color, 'center', '#fff', 'title', 7);
-    if (st.pvp) bar(ctx, boss.x, boss.y - 94, 130, b.hp, RED);
+    const sway = Math.sin(t * (st.dance ? 9 : 5)) * (st.dance ? 0.35 : 0.03);
+    if (b.look) drawLook(ctx, b.look, boss.x, boss.y, 60 * z, t, sway);
+    else drawArt(ctx, bossArt(b.id, b.color, st.pvp ? 1 : 0), boss.x, boss.y + Math.sin(t * 5) * 4, BOSS_BOX.cx, BOSS_BOX.cy, { scale: 1.5 * z, rot: sway });
+    txt(ctx, b.name, boss.x, boss.y - 104 * z, 25, b.color, 'center', '#fff', 'title', 7);
+    if (st.pvp) bar(ctx, boss.x, boss.y - 104 * z + 10, 130, b.hp, RED);
   }
   function goals(ctx: Ctx) {
     for (const [x, color] of [[0, '#4c9bff'], [W - 26, RED]] as const) {
@@ -210,7 +265,7 @@ export function createHomeWorld() {
   // 사람 한 명에 덧붙이는 것
   function person(ctx: Ctx, p: { id: string; hp?: number; pts?: number }, x: number, y: number, t: number) {
     if (!st) return;
-    if (st.pvp && p.hp != null) bar(ctx, x, y + 34, 56, p.hp / 5, '#3dbf6e');
+    if (st.pvp && p.hp != null) bar(ctx, x, y + 34, 56, p.hp, '#3dbf6e');
     if (p.pts) txt(ctx, st.pvp ? `${p.pts}킬` : st.game?.k === 'paint' ? `${p.pts}칸` : `별 ${p.pts}`, x, y + 64, 21, '#e09a00', 'center', '#fff', 'title', 6);
     if (st.game?.it === p.id && !st.game.over) {
       const bomb = st.game.k === 'bomb';
@@ -230,10 +285,10 @@ export function createHomeWorld() {
     }
   }
   // 여기까지는 세계 좌표, hud 와 dark 는 화면 좌표
-  function over(ctx: Ctx, t: number, dt: number) {
+  function over(ctx: Ctx, t: number, dt: number, posOf: (id: string) => { x: number; y: number } | undefined) {
     if (st) {
       drawBall(ctx, dt);
-      const age = Math.min(0.1, (performance.now() - at) / 1000);
+      const age = st.still ? 0 : Math.min(0.1, (performance.now() - at) / 1000) * (st.speed || 1);
       for (const [x, y, vx, vy, r, who, job] of st.shots) {
         const px = x + vx * age;
         const py = y + vy * age;
@@ -248,6 +303,41 @@ export function createHomeWorld() {
           ctx.stroke();
         } else drawArt(ctx, iconArt(BASIC_ICON[job] || 'star'), px, py, 12, 12, { scale: r / 6.5, rot: Math.atan2(vy, vx) + Math.PI / 4 });
       }
+    }
+    for (const r of rays) {
+      r.t += dt;
+      const f = Math.max(0, 1 - r.t / 0.25);
+      for (const [w, color] of [[r.w * 2, '#4dff9a'], [r.w, '#ffffff']] as const) {
+        ctx.globalAlpha = f;
+        ctx.lineWidth = w * f + 1;
+        ctx.strokeStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(r.x + Math.cos(r.a) * 24, r.y + Math.sin(r.a) * 24);
+        ctx.lineTo(r.x + Math.cos(r.a) * 1800, r.y + Math.sin(r.a) * 1800);
+        ctx.stroke();
+      }
+    }
+    rays = rays.filter((r) => r.t < 0.25);
+    for (const r of rings) {
+      r.t += dt;
+      const f = Math.min(1, r.t / 0.4);
+      ctx.globalAlpha = (1 - f) * 0.45;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.r * (0.4 + 0.6 * f), 0, Math.PI * 2);
+      ctx.fillStyle = r.color;
+      ctx.fill();
+      ctx.globalAlpha = 1 - f;
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = r.color;
+      ctx.stroke();
+    }
+    rings = rings.filter((r) => r.t < 0.4);
+    ctx.globalAlpha = 1;
+    for (const key of bubbles.keys()) {
+      const [kind, id] = [key[0], key.slice(2)];
+      const at2 = kind === 'b' ? (st?.boss ? { x: boss.x, y: boss.y - 120 * (st.boss.size || 1) } : undefined) : kind === 'u' ? units.get(Number(id)) : posOf(id);
+      if (at2) drawBubble(bubbles, ctx, key, at2.x, at2.y - (kind === 'b' ? 0 : 74));
+      else if (performance.now() - bubbles.get(key)!.at > 3200) bubbles.delete(key);
     }
     for (const f of floats) {
       f.t += dt;
@@ -304,5 +394,6 @@ export function createHomeWorld() {
       ctx.globalAlpha = 1;
     }
   }
-  return { recv, under, person, over, dark, hud, state: () => st, reset: () => (st = null) };
+  const note = (x: number, y: number, text: string, bad: boolean) => void (floats.length < 60 && floats.push({ x, y, text: text.slice(0, 40), color: bad ? RED : INK, size: 22, t: 0 }));
+  return { note, recv, under, person, over, dark, hud, state: () => st, reset: () => (st = null) };
 }

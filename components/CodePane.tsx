@@ -116,7 +116,15 @@ export default function CodePane({ socket, outRef, jobs, game, boss, onClose }: 
       const line = before.split('\n').pop() || '';
       const pad = /^ */.exec(line)![0];
       // 파이썬처럼: 콜론으로 끝나면 이어 쓰고, 여러 줄이면 빈 줄에서 Enter 를 쳐야 실행
-      if (/:\s*(#.*)?$/.test(line)) put(before + '\n' + pad + '    ' + text.slice(caret), caret + 1 + pad.length + 4);
+      // 여는 { 가 남았거나 함수 첫 줄이면 아직 덜 쓴 것
+      const plain = text.replace(/"[^"\n]*"|'[^'\n]*'|#.*/g, '');
+      const left = plain.split('{').length - plain.split('}').length;
+      const head = !text.includes('\n') && !text.includes('{') && /^(def|function|skill) +[^("]+(\([^)]*\))?\s*$/.test(line);
+      if (left > 0 || (left === 0 && /\}\s*$/.test(plain) && caret === text.length)) {
+        if (!left) return send();
+        const more = /\{\s*$/.test(line) ? '    ' : '';
+        put(before + '\n' + pad + more + text.slice(caret), caret + 1 + pad.length + more.length);
+      } else if (head || /:\s*(#.*)?$/.test(line)) put(before + '\n' + pad + '    ' + text.slice(caret), caret + 1 + pad.length + 4);
       else if (e.shiftKey || (text.includes('\n') && line.trim())) put(before + '\n' + pad + text.slice(caret), caret + 1 + pad.length);
       else send();
     } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.shiftKey) {
@@ -211,6 +219,11 @@ export default function CodePane({ socket, outRef, jobs, game, boss, onClose }: 
           />
         </div>
       </div>
+      {lines > 1 && (
+        <button className="cp-run" onMouseDown={(e) => e.preventDefault()} onClick={send}>
+          ▶ 저장하고 실행 <small>빈 줄에서 Enter</small>
+        </button>
+      )}
       <ul className="cp-hints" ref={list}>
         {hints.map((h, i) => (
           <li key={h.name + i} className={i === Math.max(0, sel) ? (sel >= 0 ? 'on pick' : 'on') : ''} onMouseDown={(e) => (e.preventDefault(), accept(h))}>

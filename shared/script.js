@@ -2,8 +2,8 @@
 //   parse(글) -> 문장 목록,  run(문장, 세계) -> 제너레이터 (yield 초 = 그만큼 쉬기),  complete(글, 목록) -> 자동추천
 const INF = 1e15;
 const NAME = /^[\p{L}_][\p{L}\p{N}_]*/u;
-const KEYWORDS = ['if', 'elif', 'else', 'for', 'in', 'while', 'and', 'or', 'not', 'True', 'False', 'None', 'pass', 'break', 'continue', 'inf'];
-const LATER = ['def', 'class', 'import', 'from', 'return', 'try', 'except', 'with', 'lambda', 'del', 'global', 'yield', 'raise', 'async'];
+const KEYWORDS = ['if', 'elif', 'else', 'for', 'in', 'while', 'and', 'or', 'not', 'True', 'False', 'None', 'pass', 'break', 'continue', 'inf', 'def', 'function', 'return', 'global'];
+const LATER = ['class', 'import', 'from', 'try', 'except', 'with', 'lambda', 'del', 'yield', 'raise', 'async'];
 const OPS = ['**', '//', '+=', '-=', '*=', '/=', '==', '!=', '<=', '>=', '+', '-', '*', '/', '%', '=', '<', '>', '(', ')', ',', ':', '.', ';'];
 
 class ScriptError extends Error {
@@ -47,13 +47,43 @@ const split = (toks) => {
   for (const t of toks) t[0] === 'op' && t[1] === ';' ? out.push([]) : out[out.length - 1].push(t);
   return out.filter((q) => q.length);
 };
-function parse(text) {
+// function 불꽃() { nova(1); } 처럼 중괄호로 쓴 것을 들여쓰기로 바꾼다
+function braces(text) {
+  if (!/[{}]/.test(text.replace(/"[^"\n]*"|'[^'\n]*'|#.*/g, ''))) return text;
+  const lines = [];
+  let line = '';
+  let depth = 0;
+  const flush = () => {
+    if (line.trim()) lines.push('    '.repeat(depth) + line.trim());
+    line = '';
+  };
+  for (const [m] of text.matchAll(/"[^"\n]*"|'[^'\n]*'|#.*|[\s\S]/g)) {
+    if (m === '{') {
+      line = line.replace(/[\s:]*$/, ':');
+      flush();
+      depth++;
+    } else if (m === '}') {
+      flush();
+      if (/:$/.test(lines[lines.length - 1] || '')) lines.push('    '.repeat(depth) + 'pass');
+      if (--depth < 0) syntax('} 가 하나 더 많아요');
+    } else if (m === '\n' || (m === ';' && depth)) flush();
+    else line += m[0] === '#' ? '' : m;
+  }
+  if (depth) syntax('} 로 닫아야 해요');
+  flush();
+  return lines.join('\n');
+}
+function parse(source) {
+  const text = braces(source)
+    .replace(/^( *)(?:let|const|var) +(?=\S)/gm, '$1')
+    .replace(/^( *)else +if\b/gm, '$1elif')
+    .replace(/^( *)([\p{L}_][\p{L}\p{N}_]*) *= *function *\(/gmu, '$1function $2(');
   const lines = [];
   for (const raw of text.replace(/\t/g, '    ').split('\n')) {
     const toks = lex(raw);
     const ind = /^ */.exec(raw)[0].length;
     // a = 1; b = 2 처럼 한 줄에 여러 개. if 나 for 로 시작하는 줄은 : 뒤에서 나눈다
-    const list = toks.length && ['if', 'elif', 'else', 'for', 'while'].includes(toks[0][1]) ? [toks] : split(toks);
+    const list = toks.length && ['if', 'elif', 'else', 'for', 'while', 'def', 'function', 'skill'].includes(toks[0][1]) ? [toks] : split(toks);
     for (const q of list) lines.push({ ind, toks: q });
   }
   let n = 0;
@@ -124,8 +154,11 @@ function parse(text) {
       }
     }
     // 콜론 뒤: 같은 줄에 이어 쓰거나, 다음 줄부터 들여쓰기
-    const body = () => {
-      need(':', '줄 끝에 : 가 없어요');
+    const body = (loose) => {
+      const colon = eat(':');
+      const more = n < lines.length && i >= toks.length;
+      if (!colon && !(more && lines[n].ind > ind)) syntax('줄 끝에 : 가 없어요'); // 다음 줄이 들여 써 있으면 : 는 빠져도 된다
+      if (loose && more && lines[n].ind === ind) return block(ind); // 함수 다음 줄을 안 들여 썼으면 나머지를 전부 함수로
       if (i < toks.length) {
         const rest = split(toks.slice(i));
         i = toks.length;
@@ -154,6 +187,51 @@ function parse(text) {
       if (!v || v[0] !== 'name') syntax('for 뒤에 이름이 없어요');
       need('in', "for 에 'in' 이 없어요");
       return { k: 'for', v: v[1], it: expr(), body: body() };
+    }
+    // def 불꽃(n=3): 과 function 불꽃(n=3):
+    if (eat('def') || eat('function')) {
+      if (at('skill') && toks[i + 1] && toks[i + 1][0] === 'name') i++; // function skill 불꽃():
+      const v = toks[i++];
+      if (!v || v[0] !== 'name') syntax('def 뒤에 함수 이름이 없어요');
+      const open = eat('(');
+      const params = [];
+      while (open && !at(')')) {
+        const q = toks[i++];
+        if (!q || q[0] !== 'name') syntax('괄호 안에는 이름을 써요');
+        params.push({ v: q[1], e: eat('=') ? expr() : null });
+        if (!eat(',')) break;
+      }
+      if (open) need(')', ') 가 없어요');
+      return { k: 'def', v: v[1], params, body: body(true) };
+    }
+    // skill 불꽃("F", 3): 은 함수를 만들어서 바로 키에 넣는다
+    if (at('skill') && toks[1] && (toks[1][0] === 'name' || toks[1][1] === 'def' || toks[1][1] === 'function')) {
+      i++;
+      if (!eat('def')) eat('function');
+      const v = toks[i++];
+      if (!v || v[0] !== 'name') syntax('skill 불꽃("F"): 처럼 스킬 이름을 써요');
+      const open = eat('(');
+      const args = [];
+      if (open && !at(')'))
+        do args.push(expr());
+        while (eat(','));
+      if (open) need(')', ') 가 없어요');
+      return { k: 'skill', v: v[1], args, body: body(true) }; // 키를 안 쓰면 빈 키에 알아서
+    }
+    if (eat('return')) {
+      const s = { k: 'return', e: i < toks.length ? expr() : null };
+      end();
+      return s;
+    }
+    if (eat('global')) {
+      const vs = [];
+      do {
+        const q = toks[i++];
+        if (!q || q[0] !== 'name') syntax('global 뒤에 이름이 없어요');
+        vs.push(q[1]);
+      } while (eat(','));
+      end();
+      return { k: 'global', vs };
     }
     for (const w of ['pass', 'break', 'continue'])
       if (eat(w)) {
@@ -217,6 +295,14 @@ function near(word, list) {
 
 function* run(prog, world) {
   const fuel = { left: FUEL };
+  // 방금 부르거나 지운 것이 같은 줄에서 바로 보이게
+  const rootOf = (k) => {
+    if (world.stale && world.refresh) world.refresh();
+    return own(world.roots, k);
+  };
+  let scope = null; // 함수 안에서 만든 변수 { vars, globals }
+  let deep = 0;
+  const varsOf = (k) => (scope && scope.vars.has(k) ? scope.vars : world.vars.has(k) ? world.vars : null);
   const spend = (n) => (fuel.left -= n);
   const fns = {
     abs: (a) => Math.abs(num(a)),
@@ -224,7 +310,9 @@ function* run(prog, world) {
     max: (...a) => Math.max(...a.map(num)),
     round: (a) => Math.round(num(a)),
     int: (a) => Math.trunc(num(a)),
-    random: () => Math.random(),
+    random: (a, b) => (a === undefined ? Math.random() : b === undefined ? Math.random() * num(a) : num(a) + Math.random() * (num(b) - num(a))),
+    sin: (a) => Math.sin((num(a) * Math.PI) / 180), // 각도는 도(0~360)로
+    cos: (a) => Math.cos((num(a) * Math.PI) / 180),
     len: (a) => (typeof a === 'string' ? a.length : itemsOf(a).length),
     range: (a, b, c = 1) => {
       const [from, to] = b === undefined ? [0, num(a)] : [num(a), num(b)];
@@ -244,14 +332,61 @@ function* run(prog, world) {
     if (!a) throw new ScriptError('AttributeError', `${o.name} 에 ${name} 이(가) 없어요.${near(name, Object.keys(o.attrs || {}).filter((k) => !o.attrs[k].hide))}`);
     return a;
   };
+  // 만든 함수 부르기. 줄 하나로 부르면 안에서 sleep 도 된다
+  const fnOf = (f) => {
+    const v = f.k === 'val' ? f.v : f.k === 'name' && varsOf(f.v) ? varsOf(f.v).get(f.v) : null;
+    return v && v.fn ? v : null;
+  };
+  function* callFn(f, args) {
+    if (deep >= 30) throw new ScriptError('RecursionError', `${f.name} 이(가) 자기를 너무 많이 불러요`);
+    const { params, body } = f.fn;
+    if (args.length > params.length) throw new ScriptError('TypeError', `${f.name}( ) 에는 ${params.length}개까지만 넣어요`);
+    const vars = new Map();
+    params.forEach((q, i) => {
+      if (i >= args.length && q.def === undefined) throw new ScriptError('TypeError', `${f.name}( ) 에 ${q.v} 이(가) 빠졌어요`);
+      vars.set(q.v, i < args.length ? args[i] : q.def);
+    });
+    const old = scope;
+    scope = { vars, globals: new Set() };
+    deep++;
+    try {
+      const r = yield* exec(body);
+      return isObj(r) ? r.ret : null;
+    } finally {
+      scope = old;
+      deep--;
+    }
+  }
+  // 계산 중간에 부른 함수는 기다릴 수 없다
+  function callNow(f, args) {
+    const it = callFn(f, args);
+    for (let i = 0; i < 40; i++) {
+      const r = it.next();
+      if (r.done) return r.value;
+      if (r.value > 0) {
+        it.return();
+        throw new ScriptError('RuntimeError', `sleep 이 있는 함수는 ${f.name}() 처럼 한 줄에 따로 불러요`);
+      }
+    }
+    it.return();
+    throw new ScriptError('RuntimeError', `${f.name}( ) 이(가) 너무 오래 걸려요`);
+  }
+  // skill("F", 여기): 함수 이름, 불꽃(), "불꽃", nova, nova(5) 다 된다
+  const asFn = (q) => {
+    const mine = fnOf(q.k === 'call' ? q.f : q.k === 'val' && typeof q.v === 'string' ? { k: 'name', v: q.v } : q);
+    if (mine && !(q.k === 'call' && q.args.length)) return mine;
+    const call = q.k === 'call' ? q : q.k === 'name' && (rootOf(q.v) || {}).call ? { k: 'call', f: q, args: [] } : null;
+    if (!call) return ev(q);
+    return { name: call.f.k === 'name' ? call.f.v : call.f.v || '스킬', attrs: {}, fn: { params: [], body: [{ k: 'expr', e: call }] } };
+  };
   function ev(e) {
     spend(1);
     switch (e.k) {
       case 'val':
         return e.v;
       case 'name': {
-        if (world.vars.has(e.v)) return world.vars.get(e.v);
-        const r = own(world.roots, e.v);
+        if (varsOf(e.v)) return varsOf(e.v).get(e.v);
+        const r = rootOf(e.v);
         if (r) return r.get ? r.get() : r;
         if (own(fns, e.v)) throw new ScriptError('TypeError', `${e.v}() 처럼 괄호를 붙여요`);
         throw new ScriptError('NameError', `${e.v} 이(가) 뭔지 몰라요.${near(e.v, [...Object.keys(world.roots), ...Object.keys(fns), ...world.vars.keys()])}`);
@@ -263,12 +398,15 @@ function* run(prog, world) {
       }
       case 'call': {
         const args = () => e.args.map(ev);
+        const mine = fnOf(e.f);
+        if (mine) return callNow(mine, args());
         if (e.f.k === 'name' && own(fns, e.f.v)) return fns[e.f.v](...args());
-        const f = e.f.k === 'attr' ? attrOf(ev(e.f.o), e.f.v) : e.f.k === 'name' ? own(world.roots, e.f.v) || ev(e.f) : null;
+        const f = e.f.k === 'attr' ? attrOf(ev(e.f.o), e.f.v) : e.f.k === 'name' ? rootOf(e.f.v) || ev(e.f) : null;
         if (!f || !f.call) throw new ScriptError('TypeError', '부를 수 있는 것이 아니에요');
         spend(20);
         // summon(수학, ally) 처럼 따옴표를 빼먹어도 글자로 읽는다
-        const v = f.call(...(f.words ? e.args.map((q) => (q.k === 'name' && !world.vars.has(q.v) ? q.v : ev(q))) : args()));
+        const v = f.call(...(f.words === 'skill' ? e.args.map((q, n) => (n === 1 ? asFn(q) : q.k === 'name' && !varsOf(q.v) ? q.v : ev(q))) : f.words ? e.args.map((q) => (q.k === 'name' && !varsOf(q.v) && !(f.words === 'new' && rootOf(q.v)) ? q.v : ev(q))) : args()));
+        if (f.renew) world.stale = true;
         return v === undefined ? null : v;
       }
       case 'neg':
@@ -295,15 +433,22 @@ function* run(prog, world) {
     if (to.k === 'attr') {
       const a = attrOf(ev(to.o), to.v);
       if (!a.set) throw new ScriptError('AttributeError', `${to.v} 은(는) 바꿀 수 없어요`);
+      if (a.renew) world.stale = true;
       return a.set(typeof v === 'boolean' || (a.text && typeof v === 'string') ? v : num(v));
     }
-    const r = own(world.roots, to.v);
+    const r = rootOf(to.v);
     if (r && r.set) return r.set(num(v));
-    if (r || own(fns, to.v)) throw new ScriptError('TypeError', `${to.v} 은(는) 이미 있는 이름이에요`);
-    if (!world.vars.has(to.v) && world.vars.size >= 100) throw new ScriptError('MemoryError', '변수가 너무 많아요');
-    world.vars.set(to.v, v);
+    if (r || own(fns, to.v)) throw new ScriptError('TypeError', `${to.v} 은(는) 이미 있는 이름이에요. 다른 이름으로 지어요`);
+    const vars = scope && !scope.globals.has(to.v) ? scope.vars : world.vars;
+    if (!vars.has(to.v) && vars.size >= 100) throw new ScriptError('MemoryError', '변수가 너무 많아요');
+    vars.set(to.v, v);
   };
-  // 돌려주는 값: 'break' | 'continue' | undefined
+  const make = (s) => {
+    const f = { name: s.v, attrs: {}, fn: { params: (s.params || []).map((q) => ({ v: q.v, def: q.e ? ev(q.e) : undefined })), body: s.body } };
+    assign({ k: 'name', v: s.v }, f);
+    return f;
+  };
+  // 돌려주는 값: 'break' | 'continue' | { ret } | undefined
   function* exec(list) {
     for (const s of list) {
       spend(1);
@@ -318,7 +463,8 @@ function* run(prog, world) {
           fuel.left = FUEL;
           continue;
         }
-        const v = ev(s.e);
+        const f = s.e.k === 'call' && fnOf(s.e.f);
+        const v = f ? yield* callFn(f, s.e.args.map(ev)) : ev(s.e);
         if (v !== null && s.e.k !== 'call') world.print(isObj(v) ? describe(v) : show(v));
         else if (v !== null) world.print(show(v));
       } else if (s.k === 'set') {
@@ -330,6 +476,7 @@ function* run(prog, world) {
       } else if (s.k === 'while') {
         while (ev(s.c)) {
           const r = yield* exec(s.body);
+          if (isObj(r)) return r;
           if (r === 'break') break;
           yield 0; // while 은 한 틱에 한 바퀴 (sleep 을 잊어도 게임이 안 멈춘다)
           fuel.left = FUEL;
@@ -345,9 +492,21 @@ function* run(prog, world) {
           }
           assign({ k: 'name', v: s.v }, o.range ? o.range[0] + i * o.range[2] : list2[i]);
           const r = yield* exec(s.body);
+          if (isObj(r)) return r;
           if (r === 'break') break;
         }
-      } else if (s.k !== 'pass') return s.k;
+      } else if (s.k === 'def') {
+        make(s);
+        if (!scope && world.print) world.print(`${s.v} 저장! ${s.v}() 로 부르거나 skill("F", ${s.v}) 로 키에 넣어요`);
+      }
+      else if (s.k === 'skill') {
+        const root = rootOf('skill');
+        if (!root) throw new ScriptError('NameError', '여기서는 skill 을 못 써요');
+        const [key, cd] = s.args.map((q) => (q.k === 'name' && !varsOf(q.v) ? q.v : ev(q)));
+        root.call(key, make(s), cd === undefined ? undefined : cd);
+      } else if (s.k === 'global') s.vs.forEach((v) => scope && scope.globals.add(v));
+      else if (s.k === 'return') return { ret: s.e ? ev(s.e) : null };
+      else if (s.k !== 'pass') return s.k;
     }
   }
   yield* exec(prog);
@@ -364,10 +523,13 @@ const describe = (o) =>
 // ---------- 자동추천 ----------
 // 목록(schema) = { 이름: { d 설명, v 지금 값, ro 못 바꿈, fn 함수, vals [추천 값], attrs, item } }. 화면에서 부른다
 const SNIPS = [
+  ['skill 불꽃("F", 3):', 'F 를 누르면 나가는 스킬 만들기 (쿨타임 3초)'],
+  ['def 불꽃():', '함수 만들기. 불꽃() 으로 부른다'],
+  ['function 불꽃():', '함수 만들기 (def 와 같다)'],
   ['for i in range(10):', '10번 반복'],
   ['while True:', '계속 반복 (stop() 으로 끄기)'],
 ];
-const FNS = { print: '글자 띄우기', sleep: '몇 초 쉬기', range: '숫자 줄 세우기', random: '0~1 아무 숫자', round: '반올림', min: '작은 쪽', max: '큰 쪽', abs: '음수를 양수로', len: '몇 개인지' };
+const FNS = { print: '글자 띄우기', sleep: '몇 초 쉬기', range: '숫자 줄 세우기', random: '아무 숫자. random(1, 10)', sin: '사인 (각도는 0~360)', cos: '코사인 (각도는 0~360)', round: '반올림', min: '작은 쪽', max: '큰 쪽', abs: '음수를 양수로', len: '몇 개인지' };
 function complete(text, schema) {
   const lines = text.split('\n');
   const line = lines[lines.length - 1];
@@ -423,7 +585,7 @@ function complete(text, schema) {
     if (f) for (const [v, d] of find(f[1].split('.'))?.vals || []) if (!word || (v[0] === '"' && v.slice(1).startsWith(word))) out.push({ r: 0, name: v, d, del: word.length, put: `${v})` });
     if (/^\s*(delete|del)\s+$/.test(before)) for (const [v, d] of own(roots, 'delete')?.vals || []) if (v.startsWith(word)) out.push({ r: 0, name: v, d, del: word.length, put: v });
     if (word || start || out.length) for (const [k, q] of Object.entries(roots)) if (!(start && !word && q.fn && !q.top)) add(k, q, fillOf(k, q));
-    if (word) for (const [k, d] of Object.entries(FNS)) add(k, { d, fn: true, noarg: k === 'random' }, k === 'random' ? 'random()' : k + '(');
+    if (word) for (const [k, d] of Object.entries(FNS)) add(k, { d, fn: true, noarg: false }, k + '(');
     if (start) {
       const boss = Object.keys(schema.enemy?.attrs || {})[0];
       // '체력' 처럼 설명으로 찾으면 안쪽까지 뒤져서 me.hp, enemy.….hp 를 보여준다

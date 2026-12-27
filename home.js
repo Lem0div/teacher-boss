@@ -2,6 +2,10 @@
 const { W, H, TOP, BOARD, GOAL, TILE, FINISH } = require('./shared/room');
 const R = 16;
 const HP = 5;
+const TRICK = require('./trick');
+const M = require('./shared/movement');
+const MAX_UNITS = 40; // 따로 돌아다니는 소환수. 넘으면 합쳐져서 세진다
+const UNIT = { teacher: { r: 40, hp: 40, speed: 130, every: 1.5 }, hero: { r: 18, hp: 15, speed: 170, every: 0.8 }, small: { r: 18, hp: 6, speed: 120 }, big: { r: 40, hp: 40, speed: 100 } };
 const SAFE_X = 1000; // 오른쪽 PVP 문 앞에는 다시 태어나지 않게
 const FIGHT = { shotCd: 420, speed: 520, back: 2200, inv: 1500, touch: 700, life: 2.2 };
 const BALL = { r: 26, drag: 0.9, max: 900 };
@@ -29,12 +33,12 @@ const PRANKS = {
 const COLS = Math.floor(W / TILE);
 const ROWS = Math.floor((H - TOP) / TILE);
 
-module.exports = ({ jobFor, teacherOf, shownName }) => {
-  const fresh = () => ({ pvp: false, boss: null, game: null, ball: null, dark: false, ice: false, size: false, party: 0, partyAt: 0, shots: [], ev: [], id: 0, was: false });
+module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
+  const fresh = () => ({ pvp: false, boss: null, game: null, ball: null, dark: false, ice: false, size: false, party: 0, partyAt: 0, units: [], flip: false, speed: 1, freeze: 0, dance: 0, later: [], past: [], pastAt: 0, shots: [], ev: [], id: 0, was: false });
   let w = fresh();
 
   const canUse = (p) => !!p && p.job === 'builder' && jobFor('builder', p.name).id === 'builder';
-  const enter = (p) => Object.assign(p, { hp: HP, dead: 0, inv: 0, ep: 0, aim: null, shotAt: 0, kills: 0, out: false, pts: 0, size: w.size ? rollSize() : 1 });
+  const enter = (p) => Object.assign(p, { hp: HP, dead: 0, inv: 0, ep: 0, aim: null, shotAt: 0, kills: 0, out: false, pts: 0, size: w.size ? rollSize() : 1, look: '', spd: 1, power: 1, max: HP, gun: null, input: {}, ctl: null, drive: null, invUntil: 0, dinvUntil: 0, dashLeft: 0, moveT: 0 }) && CODE.reset(p);
   const rollSize = () => (Math.random() < 0.5 ? rand(0.5, 0.75) : rand(1.5, 2.4));
   const radius = (p) => R * (p.size || 1);
   const place = (p, x = rand(60, SAFE_X), y = rand(TOP + 40, H - 100)) => {
@@ -55,7 +59,8 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
     const people = [...lobby.values()];
     if (cmd === 'delete') {
       const b = w.boss;
-      for (const q of people) Object.assign(q, { dead: 0, hp: HP, out: false, size: 1 });
+      for (const q of people) Object.assign(q, { dead: 0, hp: HP, max: HP, out: false, size: 1, look: '', spd: 1, power: 1, gun: null });
+      for (const q of people) TRICK.release(stage(lobby), q);
       clear();
       w.ev.push(['del', Math.round(b ? b.x : W / 2), Math.round(b ? b.y : 600)]);
       say('딜리트!', '전부 지워졌다', '#4dff9a');
@@ -66,7 +71,7 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
       if (!t || t.dummy) return false;
       if (w.game) w.game = null;
       const hp = BOSS.hp + BOSS.hpEach * people.length;
-      w.boss = { id: t.id, name: t.name, color: t.color, x: W / 2, y: 420, tx: W / 2, ty: 480, hp, max: hp, cd: 2, n: 0 };
+      w.boss = { id: t.id, name: t.name, color: t.color, x: W / 2, y: 420, tx: W / 2, ty: 480, hp, max: hp, cd: 2, n: 0, vx: 0, vy: 0, size: 1, power: 1, spd: 1, attack: true, look: '', mv: null };
       w.ev.push(['boom', W / 2, 420]);
       say(`${t.name} 등장!`, w.pvp ? '모두를 공격한다!' : 'PVP 상태를 켜면 싸울 수 있다', t.color);
       return true;
@@ -75,7 +80,7 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
       w.pvp = !w.pvp;
       w.game = null;
       w.shots = [];
-      for (const q of people) Object.assign(q, { hp: HP, dead: 0, kills: 0, out: false, inv: now + 2000 });
+      for (const q of people) Object.assign(q, { hp: HP, max: HP, dead: 0, kills: 0, out: false, inv: now + 2000 });
       if (w.boss) w.boss.hp = w.boss.max;
       say(w.pvp ? 'PVP 상태!' : 'PVP 끝', w.pvp ? '서로 싸워라! 쓰러져도 계속 다시 나온다' : '다시 평화로운 교실', w.pvp ? '#e8475f' : '#3dbf6e');
       return true;
@@ -106,6 +111,7 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
       }
       w.pvp = false;
       w.boss = null;
+      w.units = [];
       w.ball = null;
       w.shots = [];
       for (const q of people) Object.assign(q, { hp: HP, dead: 0, out: false, pts: 0 });
@@ -130,7 +136,7 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
 
   // ---------- PVP ----------
   function hurt(p, dmg, by, lobby, now) {
-    if (!w.pvp || p.dead || now < p.inv) return false;
+    if (!w.pvp || p.dead || now < p.inv || p.drive || p.coding || dmg <= 0) return false;
     p.hp -= dmg;
     w.ev.push(['hit', p.id, Math.round(p.x), Math.round(p.y), dmg]);
     if (p.hp > 0) return true;
@@ -138,12 +144,12 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
     p.dead = now + FIGHT.back;
     const q = lobby.get(by);
     if (q && q !== p) q.kills++;
-    w.ev.push(['ko', p.id, Math.round(p.x), Math.round(p.y), q ? shownName(q.name) : by === 'boss' && w.boss ? w.boss.name : '', shownName(p.name)]);
+    w.ev.push(['ko', p.id, Math.round(p.x), Math.round(p.y), q ? shownName(q.name) : by === 'boss' && w.boss ? w.boss.name : (w.units.find((u) => `u${u.id}` === by) || { s: { name: '' } }).s.name, shownName(p.name)]);
     return true;
   }
   function hurtBoss(dmg) {
     const b = w.boss;
-    if (!b || !w.pvp) return;
+    if (!b || !w.pvp || dmg <= 0) return;
     b.hp -= dmg;
     w.ev.push(['bhit', Math.round(b.x + rand(-20, 20)), Math.round(b.y - 30), dmg]);
     if (b.hp > 0) return;
@@ -152,8 +158,9 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
     w.boss = null;
     w.shots = w.shots.filter((s) => s.by !== 'boss');
   }
+  const powerOf = (lobby, by, dmg) => dmg * ((lobby.get(by) || {}).power ?? 1);
   const shoot = (by, x, y, a, o = {}) =>
-    w.shots.length < 400 && w.shots.push({ id: ++w.id, by, x: x + Math.cos(a) * 22, y: y + Math.sin(a) * 22, vx: Math.cos(a) * (o.speed || FIGHT.speed), vy: Math.sin(a) * (o.speed || FIGHT.speed), r: o.r || 7, dmg: o.dmg || 1, job: o.job || '', life: o.life || FIGHT.life });
+    w.shots.length < 400 && w.shots.push({ id: ++w.id, home: o.home || false, by, x: x + Math.cos(a) * 22, y: y + Math.sin(a) * 22, vx: Math.cos(a) * (o.speed || FIGHT.speed), vy: Math.sin(a) * (o.speed || FIGHT.speed), r: o.r || 7, dmg: o.dmg ?? 1, job: o.job || '', life: o.life || FIGHT.life });
   // 홈 스킬이 PVP 에서 하는 일. 직업 스킬의 종류만 보고 단순하게
   function skill(lobby, p, key, ang, now) {
     if (!w.pvp || p.dead) return;
@@ -177,41 +184,65 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
 
   function stepBoss(lobby, dt, now) {
     const b = w.boss;
+    b.x = clamp(b.x + b.vx * dt, 70, W - 70);
+    b.y = clamp(b.y + b.vy * dt, TOP + 30, H - 70);
+    b.vx *= Math.exp(-dt * 4);
+    b.vy *= Math.exp(-dt * 4);
     const foes = w.pvp ? [...lobby.values()].filter((p) => !p.dead) : [];
     const near = foes.sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y))[0];
-    if (near) [b.tx, b.ty] = [near.x, near.y];
+    const to = TRICK.unitGoal(stage(lobby), b);
+    const driver = b.mv && b.mv.mode === 'drive' && lobby.get(b.mv.id);
+    if (to) [b.tx, b.ty] = to;
+    else if (near) [b.tx, b.ty] = [near.x, near.y];
     else if (Math.hypot(b.tx - b.x, b.ty - b.y) < 12) [b.tx, b.ty] = [rand(100, SAFE_X), rand(TOP + 60, H - 140)];
     const d = Math.hypot(b.tx - b.x, b.ty - b.y);
-    const sp = near ? BOSS.chase : BOSS.speed;
-    if (d > (near ? 80 : 4)) {
+    const sp = driver ? 330 : (near || to ? BOSS.chase : BOSS.speed) * b.spd;
+    if (d > (near && !to ? 80 : 4)) {
       b.x = clamp(b.x + ((b.tx - b.x) / d) * sp * dt, 70, W - 70);
       b.y = clamp(b.y + ((b.ty - b.y) / d) * sp * dt, TOP + 30, H - 70);
     }
-    if (!near) return;
+    if (!w.pvp || !b.attack) return;
     for (const p of foes)
-      if (Math.hypot(p.x - b.x, p.y - b.y) < BOSS.r + radius(p) && now > (p.touchAt || 0)) {
+      if (Math.hypot(p.x - b.x, p.y - b.y) < BOSS.r * b.size + radius(p) && p !== driver && now > (p.touchAt || 0)) {
         p.touchAt = now + FIGHT.touch;
-        hurt(p, 1, 'boss', lobby, now);
+        hurt(p, b.power, 'boss', lobby, now);
       }
     b.cd -= dt;
     if (b.cd > 0) return;
-    b.cd = BOSS.cd;
-    const a = Math.atan2(near.y - b.y, near.x - b.x);
-    const o = { speed: 290, r: 11, life: 5 };
-    if (++b.n % 3) for (let i = -2; i <= 2; i++) shoot('boss', b.x, b.y, a + i * 0.24, o);
+    if (!near && !driver) return;
+    b.cd = driver ? 0.7 : BOSS.cd;
+    const a = driver ? driver.aim ?? 0 : Math.atan2(near.y - b.y, near.x - b.x); // 조종 중이면 마우스 쪽으로 쏜다
+    const o = { speed: 290, r: 11, life: 5, dmg: b.power };
+    if (++b.n % 3 || driver) for (let i = -2; i <= 2; i++) shoot('boss', b.x, b.y, a + i * 0.24, o);
     else for (let i = 0; i < 16; i++) shoot('boss', b.x, b.y, a + (i / 16) * Math.PI * 2, { ...o, speed: 210 });
   }
   function stepShots(lobby, dt, now) {
     for (const s of w.shots) {
+      if (s.home) {
+        const t = nearFoe(lobby, s, s.by);
+        if (t) {
+          const v = Math.hypot(s.vx, s.vy);
+          const a = Math.atan2(t.y - s.y, t.x - s.x);
+          const k = Math.min(1, dt * 5);
+          s.vx += (Math.cos(a) * v - s.vx) * k;
+          s.vy += (Math.sin(a) * v - s.vy) * k;
+        }
+      }
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       s.life -= dt;
       if (s.x < 6 || s.x > W - 6 || s.y < BOARD + 4 || s.y > H - 6) s.life = 0;
       if (s.life <= 0) continue;
       const b = w.boss;
-      if (s.by !== 'boss' && b && Math.hypot(b.x - s.x, b.y - s.y) < BOSS.r + s.r) {
+      if (s.by !== 'boss' && b && Math.hypot(b.x - s.x, b.y - s.y) < BOSS.r * b.size + s.r && s.by[0] !== 'u') {
         s.life = 0;
-        hurtBoss(s.dmg);
+        hurtBoss(powerOf(lobby, s.by, s.dmg));
+        continue;
+      }
+      const u = s.by !== 'boss' && s.by[0] !== 'u' && w.units.find((q) => q.side === 'enemy' && !q.dead && Math.hypot(q.x - s.x, q.y - s.y) < q.r * q.size + s.r);
+      if (u) {
+        s.life = 0;
+        hurtUnit(u, powerOf(lobby, s.by, s.dmg));
         continue;
       }
       if (w.ball && Math.hypot(w.ball.x - s.x, w.ball.y - s.y) < BALL.r + s.r) {
@@ -224,12 +255,161 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
       for (const p of lobby.values())
         if (p.id !== s.by && !p.dead && Math.hypot(p.x - s.x, p.y - s.y) < radius(p) + s.r) {
           s.life = 0;
-          hurt(p, s.dmg, s.by, lobby, now);
+          hurt(p, powerOf(lobby, s.by, s.dmg), s.by, lobby, now);
           break;
         }
     }
     w.shots = w.shots.filter((s) => s.life > 0);
   }
+
+  // ---------- 코드 창 ----------
+  // trick.js 가 쓰는 모양으로 본 교실
+  const stage = (lobby) => ({ players: lobby, boss: w.boss, bt: w.t || 0, events: w.ev });
+  function hurtUnit(u, dmg) {
+    if (!w.pvp || u.side !== 'enemy' || dmg <= 0) return;
+    u.hp -= dmg;
+    w.ev.push(['bhit', Math.round(u.x), Math.round(u.y - 20), Math.round(dmg * 10) / 10]);
+    if (u.hp > 0) return;
+    u.dead = true;
+    w.ev.push(['del', Math.round(u.x), Math.round(u.y)]);
+  }
+  // o 에서 제일 가까운 상대 (by 와 그 사람의 소환수는 빼고)
+  function nearFoe(lobby, o, by) {
+    const list = [...[...lobby.values()].filter((p) => p.id !== by && !p.dead), ...(w.boss ? [w.boss] : []), ...w.units.filter((u) => u.side === 'enemy' && !u.dead)];
+    return list.reduce((m, q) => (!m || Math.hypot(q.x - o.x, q.y - o.y) < Math.hypot(m.x - o.x, m.y - o.y) ? q : m), null);
+  }
+  function area(lobby, p, x, y, r, dmg, now) {
+    for (const q of lobby.values()) if (q !== p && Math.hypot(q.x - x, q.y - y) < r + radius(q)) hurt(q, dmg * p.power, p.id, lobby, now);
+    for (const u of w.units) if (!u.dead && Math.hypot(u.x - x, u.y - y) < r + u.r) hurtUnit(u, dmg * p.power);
+    if (w.boss && Math.hypot(w.boss.x - x, w.boss.y - y) < r + BOSS.r * w.boss.size) hurtBoss(dmg * p.power);
+    if (w.ball) {
+      const d = Math.hypot(w.ball.x - x, w.ball.y - y) || 1;
+      if (d < r + BALL.r) Object.assign(w.ball, { vx: w.ball.vx + ((w.ball.x - x) / d) * 600, vy: w.ball.vy + ((w.ball.y - y) / d) * 600, last: p.id });
+    }
+  }
+  function ray(lobby, p, a, dmg, width, now) {
+    for (const q of lobby.values()) if (q !== p && onRay(p, a, q, radius(q) + width)) hurt(q, dmg * p.power, p.id, lobby, now);
+    for (const u of w.units) if (!u.dead && onRay(p, a, u, u.r + width)) hurtUnit(u, dmg * p.power);
+    if (w.boss && onRay(p, a, w.boss, BOSS.r * w.boss.size + width)) hurtBoss(dmg * p.power);
+  }
+  function spawn(p, s, side, n) {
+    if (!(n >= 1)) return;
+    const t = UNIT[s.type];
+    const same = w.units.filter((u) => !u.dead && u.s === s && u.side === side && u.owner === p.id);
+    for (; n > 0 && w.units.length < MAX_UNITS && same.length < 15; n--) {
+      const u = { id: ++w.id, s, side, owner: p.id, n: 1, x: clamp(p.x + rand(-160, 160), 40, W - 40), y: clamp(p.y + rand(-160, 160), TOP + 10, H - 40), vx: 0, vy: 0, tx: 0, ty: 0, r: t.r, hp: t.hp, max: t.hp, size: 1, power: 1, spd: s.still ? 0 : 1, cd: rand(0.3, 1.2), mv: null, touch: 0, dead: false };
+      [u.tx, u.ty] = [u.x, u.y];
+      w.units.push(u);
+      same.push(u);
+      if (w.ev.length < 60) w.ev.push(['cboom', Math.round(u.x), Math.round(u.y), u.r, side === 'ally' ? 1 : 0]);
+    }
+    // 남은 수는 합쳐서 세진다
+    if (n > 0 && same.length) for (const u of same) {
+      const add = Math.min(1e12, n / same.length);
+      Object.assign(u, { n: u.n + add, power: u.power + add * 0.2, hp: u.hp + add * t.hp, max: u.max + add * t.hp });
+    }
+  }
+  function stepUnits(lobby, dt, now) {
+    for (const u of w.units) {
+      if (u.dead) continue;
+      const t = UNIT[u.s.type];
+      const to = TRICK.unitGoal(stage(lobby), u);
+      const driver = u.mv && u.mv.mode === 'drive' && lobby.get(u.mv.id);
+      const foes = !w.pvp ? [] : [...[...lobby.values()].filter((p) => !p.dead && (u.side === 'enemy' || p.id !== u.owner)), ...(u.side === 'ally' ? [...(w.boss ? [w.boss] : []), ...w.units.filter((q) => q.side === 'enemy' && !q.dead)] : [])];
+      const foe = foes.reduce((m, q) => (!m || Math.hypot(q.x - u.x, q.y - u.y) < Math.hypot(m.x - u.x, m.y - u.y) ? q : m), null);
+      const own = lobby.get(u.owner);
+      if (to) [u.tx, u.ty] = to;
+      else if (foe) {
+        const d = Math.hypot(foe.x - u.x, foe.y - u.y) || 1;
+        const keep = u.s.style ? 200 : 0; // 쏘는 녀석은 거리를 둔다
+        [u.tx, u.ty] = d > keep ? [foe.x, foe.y] : [u.x + (foe.y - u.y) / d * 60 * (u.id % 2 ? 1 : -1), u.y - (foe.x - u.x) / d * 60 * (u.id % 2 ? 1 : -1)];
+      } else if (Math.hypot(u.tx - u.x, u.ty - u.y) < 14) [u.tx, u.ty] = u.side === 'ally' && own && Math.random() < 0.5 ? [own.x + rand(-140, 140), own.y + rand(-140, 140)] : [rand(60, SAFE_X), rand(TOP + 20, H - 60)];
+      const d = Math.hypot(u.tx - u.x, u.ty - u.y);
+      const sp = driver ? 330 : Math.min(d * 6, (foe || (to && u.mv) ? 1.5 : 1) * t.speed * u.spd);
+      const k = Math.min(1, dt * 6);
+      u.vx += ((d > 3 ? (u.tx - u.x) / d : 0) * sp - u.vx) * k;
+      u.vy += ((d > 3 ? (u.ty - u.y) / d : 0) * sp - u.vy) * k;
+      u.x = clamp(u.x + u.vx * dt, u.r, W - u.r);
+      u.y = clamp(u.y + u.vy * dt, TOP, H - u.r);
+      if (!w.pvp) continue;
+      const by = u.side === 'ally' ? u.owner : `u${u.id}`;
+      for (const q of foes) {
+        if (now < u.touch || q === driver || Math.hypot(q.x - u.x, q.y - u.y) > u.r * u.size + (q.s ? q.r * q.size : q === w.boss ? BOSS.r * q.size : radius(q))) continue;
+        u.touch = now + 700;
+        if (q === w.boss) hurtBoss(u.power);
+        else if (q.s) hurtUnit(q, u.power);
+        else hurt(q, u.power, by, lobby, now);
+      }
+      u.cd -= dt;
+      if (u.cd > 0 || !u.s.style || !(foe || driver)) continue;
+      u.cd = driver ? 0.45 : t.every;
+      const a = driver ? driver.aim ?? 0 : Math.atan2(foe.y - u.y, foe.x - u.x);
+      const st = u.s.style;
+      const n = Math.min(8, st.n);
+      for (let i = 0; i < n; i++) shoot(by, u.x, u.y, st.ring && !driver ? a + (i / n) * Math.PI * 2 : a + (i - (n - 1) / 2) * (st.spread || 0.2), { speed: 280, r: 8, life: 4, dmg: u.power * 0.5, job: u.side === 'ally' ? own && own.job : '' });
+    }
+    w.units = w.units.filter((u) => !u.dead);
+  }
+  function rewind(lobby, s, now) {
+    const at = w.past.findLast((q) => q.at <= now - s * 1000) || w.past[0];
+    if (!at) return;
+    for (const [id, x, y, hp] of at.p) {
+      const p = lobby.get(id);
+      if (!p || p.dead) continue;
+      place(p, x, y);
+      p.hp = Math.max(1, hp);
+    }
+    if (at.b && w.boss) Object.assign(w.boss, { x: at.b[0], y: at.b[1], tx: at.b[0], ty: at.b[1], hp: at.b[2] });
+    for (const [id, x, y] of at.u) {
+      const u = w.units.find((q) => q.id === id);
+      if (u) Object.assign(u, { x, y, tx: x, ty: y });
+    }
+    w.shots = [];
+    w.past = w.past.filter((q) => q.at <= at.at);
+  }
+  // 코드, 직접 조종, 되감기 기록
+  function stepCode(lobby, dt, now) {
+    w.t = (w.t || 0) + dt;
+    if (now > w.pastAt) {
+      w.pastAt = now + 250;
+      w.past.push({ at: now, p: [...lobby.values()].map((p) => [p.id, p.x, p.y, p.hp]), b: w.boss && [w.boss.x, w.boss.y, w.boss.hp], u: w.units.map((u) => [u.id, u.x, u.y]) });
+      if (w.past.length > 40) w.past.shift();
+    }
+    const due = w.later.filter((q) => now >= q.at);
+    w.later = w.later.filter((q) => now < q.at);
+    for (const q of due) q.fn();
+    for (const p of lobby.values()) {
+      if (canUse(p)) CODE.update(lobby, p, now);
+      const d = p.drive;
+      if (d) {
+        const lost = d.k === 'p' ? d.o.dead || lobby.get(d.o.id) !== d.o || !d.o.ctl : d.k === 'b' ? d.o !== w.boss : d.o !== w.ball && (d.o.dead || !w.units.includes(d.o));
+        if (lost || p.dead || !canUse(p) || now >= d.until) TRICK.release(stage(lobby), p);
+        else if (d.k !== 'p') d.o.mv = { mode: 'drive', id: p.id };
+      }
+      // 조종하던 사람이 나갔으면 풀어 준다
+      if (p.ctl && !(lobby.get(p.ctl.by) || {}).drive) {
+        p.ctl = null;
+        p.ep++;
+      }
+      const by = p.ctl && p.ctl.by !== p.id && lobby.get(p.ctl.by);
+      if (by && !p.dead) {
+        M.step(p, by.input, dt, p.spd);
+        p.x = clamp(p.x, 10, W - 10);
+        p.y = clamp(p.y, TOP, H - 10);
+      }
+    }
+    const b = w.ball;
+    const by = b && b.mv && lobby.get(b.mv.id);
+    const dir = by && M.inputDir(by.input);
+    if (dir) {
+      b.vx += (dir.x * 420 - b.vx) * Math.min(1, dt * 5);
+      b.vy += (dir.y * 420 - b.vy) * Math.min(1, dt * 5);
+    }
+  }
+  const CODE = require('./homecode')({ SUMMON, shownName, teacherOf, api: { w: () => w, HP, GAMES, canUse: (p) => canUse(p), stage: (l) => stage(l), command, shoot, area, ray, spawn, rewind, near: (lobby, p) => nearFoe(lobby, p, p.id) } });
+  const input = (p, keys) => (p.input = sanitizeInput(keys));
+  // 조종 중의 SPACE 와 Q
+  const drive = (lobby, p, k, now) => p.drive && (k === 'stop' ? TRICK.release(stage(lobby), p) : TRICK.lunge(stage(lobby), p, now));
 
   // ---------- 미니게임 ----------
   function finish(names, sub) {
@@ -471,9 +651,12 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
 
   function update(lobby, now, dt) {
     if (!lobby.size) {
-      if (w.pvp || w.boss || w.game || w.ball || w.dark || w.ice || w.size) w = fresh();
+      if (w.pvp || w.boss || w.game || w.ball || w.dark || w.ice || w.size || w.units.length || w.flip || w.speed !== 1) w = fresh();
       return;
     }
+    stepCode(lobby, dt, now);
+    if (now < w.freeze) return;
+    dt *= w.speed;
     if (w.party > 0) {
       w.party -= dt;
       w.partyAt -= dt;
@@ -486,22 +669,26 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
     if (w.pvp)
       for (const p of lobby.values()) {
         if (p.dead && now >= p.dead) {
-          Object.assign(p, { dead: 0, hp: HP, inv: now + FIGHT.inv });
+          Object.assign(p, { dead: 0, hp: p.max || HP, inv: now + FIGHT.inv });
           place(p);
         }
-        if (!p.dead && p.aim != null && now - p.shotAt >= FIGHT.shotCd) {
+        const g = p.gun;
+        if (!p.dead && !p.drive && p.aim != null && now - p.shotAt >= (g ? g.cd : FIGHT.shotCd)) {
           p.shotAt = now;
-          shoot(p.id, p.x, p.y, p.aim, { job: p.job });
+          const n = g ? Math.floor(g.count) : 1;
+          for (let i = 0; i < n; i++) shoot(p.id, p.x, p.y, p.aim + (i - (n - 1) / 2) * (g ? g.spread : 0), { job: p.job, ...(g && { dmg: g.dmg, speed: g.speed, r: g.r }) });
         }
       }
     if (w.ball) stepBall(lobby, dt);
+    if (w.units.length) stepUnits(lobby, dt, now);
     if (w.boss) stepBoss(lobby, dt, now);
     if (w.shots.length) stepShots(lobby, dt, now);
   }
 
   // 화면에 보낼 것. 아무 일도 없으면 null (방금 끝났을 때는 한 번 더 보내서 지운다)
-  function view() {
-    const on = w.pvp || !!w.boss || !!w.game || !!w.ball || w.dark || w.ice || w.size || w.ev.length > 0;
+  function view(now = Date.now()) {
+    w.now = now;
+    const on = w.pvp || !!w.boss || !!w.game || !!w.ball || w.dark || w.ice || w.size || w.flip || w.units.length > 0 || w.dance > w.now || w.freeze > w.now || w.ev.length > 0;
     if (!on && !w.was) return null;
     w.was = on;
     const g = w.game;
@@ -511,10 +698,15 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
       dark: w.dark || undefined,
       ice: w.ice || undefined,
       size: w.size || undefined,
+      flip: w.flip || undefined,
+      dance: w.dance > now || undefined,
+      still: w.freeze > now || undefined,
+      speed: w.speed !== 1 ? w.speed : undefined,
+      units: w.units.length ? w.units.map((u) => [u.id, Math.round(u.x), Math.round(u.y), Math.round(u.r * u.size), u.s.look, u.side === 'enemy' ? 1 : 0, Math.round((u.hp / u.max) * 100)]) : undefined,
       ball: w.ball ? [Math.round(w.ball.x), Math.round(w.ball.y), w.ball.a, w.ball.b, Math.round(Math.hypot(w.ball.vx, w.ball.vy))] : undefined,
-      boss: b && { id: b.id, name: b.name, color: b.color, x: Math.round(b.x), y: Math.round(b.y), hp: b.hp / b.max },
+      boss: b && { id: b.id, name: b.name, color: b.color, x: Math.round(b.x), y: Math.round(b.y), hp: b.hp / b.max, size: b.size !== 1 ? b.size : undefined, look: b.look || undefined },
       game: g && { k: g.k, name: GAMES[g.k].name, ready: g.t < 0 ? Math.ceil(-g.t) : 0, left: Math.ceil(g.left), it: g.it, over: g.over > 0, red: g.red || undefined, tiles: g.tiles && g.tiles.join(''), who: g.who, chairs: g.chairs && g.chairs.map((c) => [Math.round(c.x), Math.round(c.y), c.by ? 1 : 0]), hot: g.fuse != null ? Math.min(3, Math.floor(g.fuse / 3)) : undefined, stars: g.stars.map((s) => [Math.round(s.x), Math.round(s.y), s.big ? 1 : 0, s.id]) },
-      shots: w.shots.map((s) => [Math.round(s.x), Math.round(s.y), Math.round(s.vx), Math.round(s.vy), s.r, s.by === 'boss' ? 1 : s.by === 'chalk' ? 2 : 0, s.job, s.by]),
+      shots: w.shots.map((s) => [Math.round(s.x), Math.round(s.y), Math.round(s.vx), Math.round(s.vy), s.r, s.by === 'boss' || s.by[0] === 'u' ? 1 : s.by === 'chalk' ? 2 : 0, s.job, s.by]),
       ev: w.ev,
     };
     w.ev = [];
@@ -523,7 +715,13 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
   // 사람마다 덧붙일 것
   const extra = (p, now) => ({
     ep: p.ep || undefined,
-    hp: w.pvp ? p.hp : undefined,
+    hp: w.pvp ? Math.min(1, p.hp / (p.max || HP)) : undefined,
+    look: p.look || undefined,
+    spd: p.spd !== 1 ? p.spd : undefined,
+    ctl: p.ctl ? (p.drive ? 2 : 1) : undefined,
+    drv: p.drive ? [p.drive.k, p.drive.k === 'p' || p.drive.o.s ? p.drive.o.id : p.drive.k === 'u' ? 'ball' : 0, p.drive.name] : undefined,
+    binds: canUse(p) ? CODE.binds(p, now) : undefined,
+    jobs: (p.jobs && p.jobs.length) || undefined,
     dead: w.pvp && p.dead ? Math.max(1, p.dead - now) : undefined,
     inv: w.pvp && now < p.inv ? 1 : undefined,
     out: (w.game && p.out) || undefined,
@@ -536,5 +734,5 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
     if (w.game && !GAMES[w.game.k].late) p.out = true;
     w.was = true;
   };
-  return { join, command, skill, update, view, extra, canUse, max: HP };
+  return { CODE, input, drive, join, command, skill, update, view, extra, canUse, max: HP };
 };

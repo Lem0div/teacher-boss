@@ -177,5 +177,7 @@ module.exports = ({ C, SHOT, jobIndex, TEACHERS, JOBS, pushBullet, alivePlayers,
       });
     }
   }
-  return { FOE, VALS, KINDS, find, sideOf, summon, turn, remove, setPower, all, updateFoes, updateAllies };
+  // 코드 창의 shoot: 곧게 날아가는 총알 하나
+  const shot = (party, p, x, y, a, dmg, speed, r) => party.shots.push({ x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, dmg, r, kind: SHOT.skill, breaker: false, homing: false, ji: jobIndex(p.job), owner: p.id });
+  return { shot, FOE, VALS, KINDS, find, sideOf, summon, turn, remove, setPower, all, updateFoes, updateAllies };
 };

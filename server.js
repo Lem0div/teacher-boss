@@ -101,7 +101,7 @@ app.prepare().then(() => {
     // 홈 교실은 구경하는 곳이라 각자 화면의 위치를 그대로 쓴다
     socket.on('lobbyAt', (x, y, ep) => {
       const p = lobby.get(socket.id);
-      if (!p || p.dead || (ep || 0) !== p.ep || !Number.isFinite(x) || !Number.isFinite(y)) return;
+      if (!p || p.dead || p.ctl || (ep || 0) !== p.ep || !Number.isFinite(x) || !Number.isFinite(y)) return;
       p.x = Math.max(10, Math.min(Room.W - 10, x));
       p.y = Math.max(Room.TOP, Math.min(Room.H - 10, y));
     });
@@ -109,6 +109,15 @@ app.prepare().then(() => {
     socket.on('lobbyAim', (ang) => {
       const p = lobby.get(socket.id);
       if (p) p.aim = Number.isFinite(ang) ? ang : null;
+    });
+    // 교실의 코드 창: 조종할 때 쓰는 방향키, 돌진(dash), 끝내기(stop)
+    socket.on('lobbyKeys', (keys) => {
+      const p = lobby.get(socket.id);
+      if (p) Home.input(p, keys);
+    });
+    socket.on('lobbyDrive', (k) => {
+      const p = lobby.get(socket.id);
+      if (p) Home.drive(lobby, p, k, Date.now());
     });
     // 빌더의 R 메뉴
     socket.on('homeCmd', (cmd, arg) => Home.command(lobby, socket.id, String(cmd), String(arg || ''), Date.now()));
@@ -164,12 +173,27 @@ app.prepare().then(() => {
 
     // 빌더의 코드 창. 할 수 있는 일은 devtool.js 에 적힌 것뿐이다
     socket.on('bug', () => G.bug(partyOf(socket), socket.id, Date.now())); // PVP: 특수 보스를 막는 기술
-    socket.on('codeOpen', (on) => G.codeOpen(partyOf(socket), socket.id, !!on));
-    socket.on('code', (text) => G.code(partyOf(socket), socket.id, text, Date.now()));
+    socket.on('codeOpen', (on) => {
+      const p = lobby.get(socket.id);
+      if (p) p.coding = !!on && Home.canUse(p);
+      else G.codeOpen(partyOf(socket), socket.id, !!on);
+    });
+    // 직접 만든 스킬의 키
+    socket.on('codeKey', (k) => {
+      const p = lobby.get(socket.id);
+      if (p) Home.CODE.press(lobby, p, k, Date.now());
+      else G.codeKey(partyOf(socket), socket.id, k, Date.now());
+    });
+    socket.on('code', (text) => {
+      const p = lobby.get(socket.id);
+      if (p) Home.CODE.code(lobby, p, text, Date.now());
+      else G.code(partyOf(socket), socket.id, text, Date.now());
+    });
     socket.on('codeInfo', (cb) => {
       if (typeof cb !== 'function' || Date.now() - (socket.data.infoAt || 0) < 150) return;
       socket.data.infoAt = Date.now();
-      cb(G.codeInfo(partyOf(socket), socket.id, Date.now()));
+      const p = lobby.get(socket.id);
+      cb(p ? Home.CODE.info(lobby, p, Date.now()) : G.codeInfo(partyOf(socket), socket.id, Date.now()));
     });
 
     // PVP: 보스 하기, 보스 꾸미기(선생님 모습, 스킬 6개), 보스 조준과 스킬

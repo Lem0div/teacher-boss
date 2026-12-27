@@ -12,6 +12,8 @@ import Touch, { isTouch } from '@/components/Touch';
 import Roll, { type Perk } from '@/shared/roll';
 import Script from '@/shared/script';
 import Gun, { type Gun as GunSpec } from '@/shared/gun';
+import { drawBubble, drawLook, drawSummon, bindKeys, bindText, keyChar, type Bind, type Bubbles } from '@/lib/looks';
+import { drawHomeSlot } from '@/lib/homeFx';
 import CodePane, { type CodeOut } from '@/components/CodePane';
 import { BULLET_COLORS, dashPips, bone, kkMark, skeletonArt, robotArt, toyBlock, devTag, ball, slotIcon, PROOF, drawProof, wheel, wheelRot, ROLL_VIEW, bigNum,
   BASIC_ICON,
@@ -50,6 +52,7 @@ type PPlayer = {
   look?: string; // 코드로 바꾼 모습
   drv?: [string, string | number, string, number]; // 내가 직접 조종하는 것: 종류, id, 이름, 적인지
   jobs?: number; // 코드 창에서 돌고 있는 코드 수
+  binds?: Bind[]; // 직접 만든 스킬
   kk?: [number, number, number]; // 빌더가 코드로 돌린 룰렛: 데미지, 연사, 대시 배수
   bd?: [number]; // 빌더: 드론 수
   color: string;
@@ -278,6 +281,7 @@ export default function PartyPage() {
   const isPvp = PartyId === 'pvp';
   // 빌더의 코드 창 (R 로 열고 Ctrl+X 로 닫는다)
   const [codeOpen, setCodeOpen] = useState(false);
+  const [binds, setBinds] = useState(''); // 직접 만든 스킬 (휴대폰 버튼)
   const [codeJobs, setCodeJobs] = useState(0);
   const codeRef = useRef(false);
   const codeOut = useRef<CodeOut | null>(null);
@@ -798,6 +802,27 @@ export default function PartyPage() {
           sfx('ult');
           if (String(e[1]) === socket.id) setCodeOpen(false); // 바로 움직일 수 있게 창을 닫는다
           break;
+        case 'cast': {
+          // 직접 만든 스킬을 눌렀다
+          const p = playerOf(String(e[1]));
+          const mine = String(e[1]) === socket.id;
+          if (!p) break;
+          const [x, y] = mine ? [local.x, local.y] : [p.x, p.y];
+          floater(x, y - 78, `${e[2]}!`, '#4dff9a', 26, 1);
+          ring(x, y, 26, '#4dff9a', 0.35, 2.4, 6);
+          sfx('skill', 1.2, mine ? 1 : 0.4);
+          break;
+        }
+        case 'cboom':
+          ring(n(1), n(2), n(3) * 0.5, '#ff9f1c', 0.4, 2, 8);
+          boom(n(1), n(2), Math.min(120, n(3) * 0.6), '펑!', '#ff9f1c', 0.4);
+          burst(n(1), n(2), 18, ['#ffd84d', '#ff9f1c', '#4dff9a'], 340, 6, 0.5);
+          fx.shake = Math.max(fx.shake, 5);
+          sfx('boom', 1.1, 0.5);
+          break;
+        case 'ctitle':
+          bigText(String(e[1]), '', '#4dff9a', 1.1);
+          break;
         case 'warp':
           for (const [x, y] of [[n(1), n(2)], [n(3), n(4)]]) {
             burst(x, y, 26, ['#b388ff', '#4dff9a', '#ffffff'], 300, 6, 0.5);
@@ -1171,6 +1196,7 @@ export default function PartyPage() {
       wasPlaying = s.status === 'playing';
       const bossMe = s.pvp?.bossId === socket.id;
       if (bossMe && s.pvp?.bug?.[0]) setCodeOpen(false); // 버그가 나면 창이 꺼진다
+      setBinds(bossMe ? '' : bindText(s.players.find((p) => p.id === socket.id)?.binds));
       setCodeJobs((bossMe ? s.pvp?.jobs : s.players.find((p) => p.id === socket.id)?.jobs) || 0);
       setHostId(s.hostId);
       const key = s.players.map((p) => p.id + p.job + p.name).join('|');
@@ -1265,7 +1291,8 @@ export default function PartyPage() {
       mouse.y = ((e.clientY - r.top) / r.height) * H;
       if (stateRef.current?.tr?.flip) Object.assign(mouse, { x: W - mouse.x, y: H - mouse.y }); // 화면이 거꾸로일 때
     };
-    const bubbles = new Map<string, { text: string; at: number }>(); // say() 로 띄운 말풍선
+    const bubbles: Bubbles = new Map(); // say() 로 띄운 말풍선
+    const bubble = (ctx: Ctx, key: string, x: number, y: number) => drawBubble(bubbles, ctx, key, x, y);
     const slide = { x: 0, y: 0 }; // 빙판에서 미끄러지는 속도
     let night: HTMLCanvasElement | null = null;
     // 카메라: 내 캐릭터(또는 관전 중인 친구)를 가운데에 두고, 맵 밖은 보이지 않게
@@ -1463,6 +1490,14 @@ export default function PartyPage() {
           if (!e.repeat && !introOn()) socket.emit('bossPower', code[3].toLowerCase());
           return;
         }
+      }
+
+      // 직접 만든 스킬 (Q, E 에 넣었으면 원래 스킬 대신 나간다)
+      const own = keyChar(code);
+      if (own && !e.ctrlKey && !e.metaKey && !e.altKey && me?.binds?.some((q) => q[0] === own) && !(me.drv && own === 'Q')) {
+        e.preventDefault();
+        if (!e.repeat && !introOn() && me.state === 'alive' && s?.status === 'playing') socket.emit('codeKey', own);
+        return;
       }
 
       const sk = skillMap[code];
@@ -2923,61 +2958,6 @@ export default function PartyPage() {
 
     // summon 으로 부른 것. 아군은 초록, 적은 빨강 고리
     const SUMMON_R = (look: string) => (look[0] === 't' || look === 'm:skelking' || look === 'm:titan' ? 40 : 18);
-    const drawSummon = (ctx: Ctx, look: string, x: number, y: number, r: number, t: number, id: number, hpf: number, ally: boolean, big = 1) => {
-      const [kind, name, color] = look.split(':');
-      const col = ally ? '#3dbf6e' : '#ff4d6a';
-      const bob = Math.sin(t * 5 + id) * 2.5;
-      ctx.beginPath();
-      ctx.ellipse(x, y + r * 1.05, r * 1.15 * big, r * 0.42 * big, 0, 0, Math.PI * 2);
-      ctx.fillStyle = col + '38';
-      ctx.fill();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = col;
-      ctx.stroke();
-      if (kind === 't') drawArt(ctx, bossArt(name, color, ally ? 0 : 1), x, y + bob, BOSS_BOX.cx, BOSS_BOX.cy, { scale: (r / 40) * big, rot: Math.sin(t * 3 + id) * 0.05 });
-      else if (kind === 'p') drawArt(ctx, playerArt(name, color, Math.floor(t * 4 + id) % 2, true), x, y + bob, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: (r / 18) * PS * big });
-      else if (name === 'robot' || name === 'titan') drawArt(ctx, robotArt(Math.floor(t * 11 + id) % 8), x, y, 26, 28, { scale: (r / 18) * 0.95 * big });
-      else if (name === 'skel' || name === 'skelking') drawArt(ctx, skeletonArt(Math.floor(t * 11 + id) % 8, name === 'skelking', false), x, y, 20, 20, { scale: (r / 18) * 0.95 * big });
-      else drawMinion(ctx, name, x, y + bob, r * big, t, id, 1);
-      if (hpf < 1) {
-        ctx.fillStyle = INK;
-        ctx.fillRect(x - r - 1, y - r - 15, r * 2 + 2, 7);
-        ctx.fillStyle = col;
-        ctx.fillRect(x - r, y - r - 14, r * 2 * Math.max(0, hpf), 5);
-      }
-    };
-    // 코드로 바꾼 모습 그대로 그리기 (땅의 고리와 체력은 빼고)
-    const drawLook = (ctx: Ctx, look: string, x: number, y: number, r: number, t: number, rot: number) => {
-      const [kind, name, color] = look.split(':');
-      if (kind === 't') drawArt(ctx, bossArt(name, color, 0), x, y, BOSS_BOX.cx, BOSS_BOX.cy, { scale: r / 40, rot, shadow: true });
-      else if (kind === 'p') drawArt(ctx, playerArt(name, color, Math.floor(t * 6) % 2, true), x, y, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: (r / 18) * PS, rot, shadow: true });
-      else if (name === 'robot' || name === 'titan') drawArt(ctx, robotArt(Math.floor(t * 11) % 8), x, y, 26, 28, { scale: (r / 18) * 0.95, rot });
-      else if (name === 'skel' || name === 'skelking') drawArt(ctx, skeletonArt(Math.floor(t * 11) % 8, name === 'skelking', false), x, y, 20, 20, { scale: (r / 18) * 0.95, rot });
-      else drawMinion(ctx, name, x, y, r, t, 1, 1);
-    };
-    const bubble = (ctx: Ctx, key: string, x: number, y: number) => {
-      const b = bubbles.get(key);
-      if (!b) return;
-      const age = (performance.now() - b.at) / 1000;
-      if (age > 3.2) return void bubbles.delete(key);
-      const pop = Math.min(1, age * 7) * Math.min(1, (3.2 - age) * 5);
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.scale(pop, pop);
-      const w = Math.max(50, b.text.length * 20 + 26);
-      ctx.beginPath();
-      ctx.roundRect(-w / 2, -40, w, 36, 14);
-      ctx.moveTo(-8, -5);
-      ctx.lineTo(0, 9);
-      ctx.lineTo(9, -5);
-      ctx.lineWidth = 6;
-      ctx.strokeStyle = INK;
-      ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
-      txt(ctx, b.text, 0, -15, 20, INK, 'center', '', 'title');
-      ctx.restore();
-    };
     const drawBoss = (ctx: Ctx, s: PartyState, t: number, frozen: boolean) => {
       const b = s.boss;
       const tc = teacherRef.current;
@@ -4665,6 +4645,7 @@ export default function PartyPage() {
               } else txt(ctx, freeR ? '무제한!' : 'READY!', x + R / 2, yS - 14, 14, '#e09a00', 'center', INK, 'title', 4);
               x += R + gap;
               }
+              (myS.binds || []).forEach(([key, label, left, max], i) => drawHomeSlot(ctx, W - 218 + (i % 4) * 54, H - 184 - Math.floor(i / 4) * 68, key, 'build', label, left, max));
               const dk = myDash();
               drawSlot(ctx, x, yS + (R - S), S, 'SPACE', 'dash', '대시', dk.free ? 0 : Math.max(0, dashWait(nowMs) - (dk.max - 1) * dk.cd), dk.cd, '#4c9bff');
               if (dk.free || dk.max > 4) txt(ctx, dk.free ? '무제한!' : `${Math.max(0, dk.max - Math.ceil(dashWait(nowMs) / dk.cd))} / ${dk.max}`, x + S / 2, yS + (R - S) - 14, 14, '#4c9bff', 'center', INK, 'title', 4);
@@ -5097,7 +5078,7 @@ export default function PartyPage() {
             keys={
               isBoss
                 ? [...[1, 2, 3, 4, 5, 6].map((n) => ({ code: `Digit${n}`, label: String(n) })), ...(pvp?.kind ? [{ code: 'KeyQ', label: 'Q' }, { code: 'KeyE', label: 'E' }] : [])]
-                : [{ code: 'Space', label: '대시', big: true }, { code: 'KeyQ', label: 'Q' }, { code: 'KeyE', label: 'E' }, { code: 'KeyR', label: 'R' }, ...(pvp?.kind ? [{ code: 'KeyF', label: '막기' }] : [])]
+                : [{ code: 'Space', label: '대시', big: true }, { code: 'KeyQ', label: 'Q' }, { code: 'KeyE', label: 'E' }, { code: 'KeyR', label: 'R' }, ...(pvp?.kind ? [{ code: 'KeyF', label: '막기' }] : []), ...bindKeys(binds)]
             }
           />
         </>

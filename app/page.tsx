@@ -12,23 +12,26 @@ import { BASIC_ICON, slotIcon, BOSS_BOX, INK, PLAYER_BOX, bossArt, drawArt, pape
 import Touch, { isTouch } from '@/components/Touch';
 import { createHomeWorld, type HomeState } from '@/lib/homeWorld';
 import { HOME_CD, createHomeFx, drawHomeSlot, homeIcon, specOf, type SkillKey } from '@/lib/homeFx';
+import { bindKeys, bindText, drawLook, keyChar, type Bind } from '@/lib/looks';
+import CodePane, { type CodeOut } from '@/components/CodePane';
 import Movement from '@/shared/movement';
 import Room from '@/shared/room';
 import { BossSprite, DoodleBg, Icon, PlayerSprite } from '@/components/Art';
 import { DIFF_COLOR, sec, type Config, type Diff, type Job, type LeaderRow, type Meta, type Teacher } from '@/lib/types';
 
 // ep 부터는 교실 놀이(home.js): 자리를 옮긴 횟수, 체력, 다시 나올 때까지(ms), 무적, 탈락, 점수
-type LobbyPlayer = { id: string; name: string; dev?: boolean; x: number; y: number; color: string; job: string; ep?: number; hp?: number; dead?: number; inv?: number; out?: boolean; pts?: number; size?: number };
+type LobbyPlayer = { id: string; name: string; dev?: boolean; x: number; y: number; color: string; job: string; ep?: number; hp?: number; dead?: number; inv?: number; out?: boolean; pts?: number; size?: number; look?: string; spd?: number; ctl?: number; drv?: [string, string | number, string]; binds?: Bind[]; jobs?: number };
 // 빌더의 R 메뉴
 type HomeMenu = '' | 'main' | 'game' | 'boss' | 'prank';
 const MENU_TITLE: Record<string, string> = { main: '교실 메뉴', game: '미니게임', boss: '보스 소환', prank: '장난' };
 const HOME_MENU: [string, string, string][] = [
-  ['game', '미니게임', '다 같이 하는 짧은 놀이'],
-  ['boss', '보스 소환', '선생님을 교실로 부른다'],
-  ['pvp', 'PVP 상태', '서로 싸울 수 있다. 쓰러져도 계속 부활'],
-  ['ball', '축구', '공을 차서 골대에. 한 번 더 누르면 끝'],
-  ['prank', '장난', '불 끄기, 빙판, 크기 뽑기, 폭죽'],
-  ['delete', '딜리트', '지금 켜진 것을 전부 지운다'],
+  ['game', '미니게임', '다 같이 하는 놀이'],
+  ['boss', '보스 소환', '선생님 부르기'],
+  ['pvp', 'PVP 상태', '서로 싸우기, 계속 부활'],
+  ['ball', '축구', '공을 차서 골대에'],
+  ['prank', '장난', '불 끄기, 빙판, 폭죽'],
+  ['delete', '딜리트', '켜진 것 전부 지우기'],
+  ['code', '코드', '소환, 조종, 스킬 만들기'],
 ];
 const HOME_GAMES: [string, string, string][] = [
   ['dodge', '분필 피하기', '끝까지 남으면 승리'],
@@ -497,6 +500,12 @@ export default function LobbyPage() {
   const [leaders, setLeaders] = useState<LeaderRow[]>([]);
 
   const [menu, setMenu] = useState<HomeMenu>('');
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [codeJobs, setCodeJobs] = useState(0);
+  const [binds, setBinds] = useState(''); // 직접 만든 스킬 (휴대폰 버튼)
+  const codeRef = useRef(false);
+  codeRef.current = codeOpen;
+  const codeOut = useRef<CodeOut | null>(null);
   const menuRef = useRef<HomeMenu>('');
   menuRef.current = menu;
   const [homeOn, setHomeOn] = useState(''); // 지금 켜진 것들 (메뉴에 표시)
@@ -566,11 +575,17 @@ export default function LobbyPage() {
       });
     });
     let gone = false;
+    let sentKeys = '';
+    const spot = (id: string) => (id === socket.id ? my : playersRef.current.find((p) => p.id === id));
     socket.on('lobbyState', (list: LobbyPlayer[]) => {
       playersRef.current = list;
       const me = list.find((p) => p.id === socket.id);
       if (me && (!my.init || (me.ep || 0) !== my.ep)) Object.assign(my, { x: me.x, y: me.y, init: true, ep: me.ep || 0, dashLeft: 0 });
-      const busy = world.state()?.pvp || world.state()?.game || world.state()?.ball; // 노는 중에는 PVP서버 문이 안 열린다
+      if (me?.ctl && my.init && (me.ctl === 1 || !me.drv)) Object.assign(my, { sx: me.x, sy: me.y }); // 조종당하는 중에는 서버가 옮긴다
+      setCodeJobs(me?.jobs || 0);
+      setBinds(bindText(me?.binds));
+      if (!me?.drv) sentKeys = '';
+      const busy = me?.ctl || codeRef.current || world.state()?.pvp || world.state()?.game || world.state()?.ball; // 노는 중에는 PVP서버 문이 안 열린다
       if (!gone && !busy && my.init && Math.abs(my.x - Room.DOOR.x) < Room.DOOR.w / 2 && Math.abs(my.y - Room.DOOR.y) < Room.DOOR.h / 2) {
         gone = true;
         sfx('bell');
@@ -579,7 +594,7 @@ export default function LobbyPage() {
       }
     });
     socket.on('home', (s: HomeState) => {
-      world.recv(s, socket.id || '', fx.burst);
+      world.recv(s, socket.id || '', fx.burst, spot, (text, bad) => (codeOut.current ? codeOut.current(text, bad) : world.note(my.x, my.y - 70, text, bad)), () => setCodeOpen(false));
       setHomeOn([s.pvp && 'pvp', s.ball && 'ball', s.dark && 'dark', s.ice && 'ice', s.size && 'size'].filter(Boolean).join(' '));
     });
     socket.on('pvpCount', (n: number) => (pvpCountRef.current = n));
@@ -614,7 +629,8 @@ export default function LobbyPage() {
         sfx('pop', 1.2);
         return setMenu((m) => (m ? '' : 'main'));
       }
-      if (meNow()?.dead) return;
+      if (meNow()?.drv && key === 'q') return void socket.emit('lobbyDrive', 'stop'); // 직접 조종 끝내기
+      if (meNow()?.dead || meNow()?.ctl) return;
       if (!j || !my.init || now < ready[key]) return;
       ready[key] = now + HOME_CD[key];
       const ang = aim();
@@ -623,6 +639,8 @@ export default function LobbyPage() {
       socket.emit('lobbySkill', key, ang);
     };
     const dash = () => {
+      if (meNow()?.drv) return void socket.emit('lobbyDrive', 'dash');
+      if (meNow()?.ctl) return;
       const now = Date.now();
       if (!my.init || meNow()?.dead || my.dashLeft > 0 || my.dashFull - now > (Movement.DASH_MAX - 1) * HOME_DASH || !Movement.startDash(my, keys)) return;
       my.dashFull = Math.max(my.dashFull, now) + HOME_DASH;
@@ -634,11 +652,22 @@ export default function LobbyPage() {
       if (!r?.width) return;
       mouse.x = ((e.clientX - r.left) / r.width) * Room.W;
       mouse.y = ((e.clientY - r.top) / r.height) * Room.H;
+      if (world.state()?.flip) Object.assign(mouse, { x: Room.W - mouse.x, y: Room.H - mouse.y });
     };
     window.addEventListener('mousemove', onMouse);
 
     const onKey = (down: boolean) => (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      // 코드 창이 열려 있으면 Ctrl+X 만 받고 나머지는 전부 글자로 들어간다
+      if (codeRef.current) {
+        onBlur();
+        const area = document.querySelector<HTMLTextAreaElement>('.codepane textarea');
+        if (down && e.ctrlKey && e.code === 'KeyX') {
+          e.preventDefault();
+          setCodeOpen(false);
+        } else if (down && area && document.activeElement !== area && !e.ctrlKey && !e.metaKey) area.focus();
+        return;
+      }
       if (e.code === 'Space') {
         e.preventDefault();
         if (down && !e.repeat) dash();
@@ -646,8 +675,19 @@ export default function LobbyPage() {
       }
       if (down && menuRef.current) {
         const d = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
-        if (d) return pickMenu.current(Number(d[1]) - 1);
+        if (d) {
+          e.preventDefault(); // 코드 창이 바로 열려도 숫자가 안 써지게
+          return pickMenu.current(Number(d[1]) - 1);
+        }
         if (e.code === 'Escape') return setMenu(menuRef.current === 'main' ? '' : 'main');
+      }
+      // 직접 만든 스킬 (Q, E 에 넣었으면 원래 스킬 대신 나간다)
+      const own = keyChar(e.code);
+      const me = meNow();
+      if (own && !e.ctrlKey && !e.metaKey && !e.altKey && me?.binds?.some((q) => q[0] === own) && !(me.drv && own === 'Q')) {
+        e.preventDefault();
+        if (down && !e.repeat) socket.emit('codeKey', own);
+        return;
       }
       const sk = skillKeys[e.code];
       if (sk && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -679,7 +719,8 @@ export default function LobbyPage() {
       last = t;
       const k = 1 - Math.exp(-dt * 20);
       const s = t / 1000;
-      if (world.state()?.pvp && t - aimAt > 90) {
+      const self = meNow();
+      if ((world.state()?.pvp || self?.binds || self?.drv || codeRef.current) && t - aimAt > 90) {
         aimAt = t;
         if (isTouch()) {
           // 휴대폰: 제일 가까운 상대를 저절로 겨눈다
@@ -689,10 +730,21 @@ export default function LobbyPage() {
         }
         socket.emit('lobbyAim', Math.round(aim() * 100) / 100);
       }
-      if (my.init && !meNow()?.dead) {
+      if (self?.drv) {
+        const now = JSON.stringify(keys);
+        if (now !== sentKeys) {
+          sentKeys = now;
+          socket.emit('lobbyKeys', keys);
+        }
+      }
+      if (my.init && self?.ctl) {
+        my.x += (self.x - my.x) * k;
+        my.y += (self.y - my.y) * k;
+        my.dashLeft = 0;
+      } else if (my.init && !self?.dead) {
         const [ox, oy] = [my.x, my.y];
         const dashing = my.dashLeft > 0;
-        Movement.step(my, keys, dt, fx.hasty(socket.id || '') ? 1.4 : 1);
+        Movement.step(my, keys, dt, (fx.hasty(socket.id || '') ? 1.4 : 1) * (self?.spd || 1));
         if (world.state()?.ice && dt > 0) {
           const [vx, vy] = [(my.x - ox) / dt, (my.y - oy) / dt];
           const g = dashing ? 0.25 : 1 - Math.exp(-dt * 1.7);
@@ -724,6 +776,12 @@ export default function LobbyPage() {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         const sh = fx.shake();
         if (sh) ctx.translate((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
+        // 교실 뒤집기: 글자판(hud)과 스킬 칸은 그대로 둔다
+        ctx.save();
+        if (world.state()?.flip) {
+          ctx.translate(W, H);
+          ctx.rotate(Math.PI);
+        }
         ctx.drawImage(paper(W, H), 0, 0);
         // 게시판 + 선생님 사진
         ctx.fillStyle = '#e9d7b5';
@@ -846,7 +904,10 @@ export default function LobbyPage() {
             continue;
           }
           const alpha = p.out ? 0.3 : p.inv && Math.floor(s * 12) % 2 ? 0.45 : 1;
-          drawArt(ctx, playerArt(p.job, p.color, frame), r.x, ry, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 1.35 * big, rot: r.ang, shadow: true, alpha });
+          const spin = world.state()?.dance ? Math.sin(s * 9 + r.x) * 0.6 : 0;
+          if (p.look) drawLook(ctx, p.look, r.x, ry, 26 * big, s, spin || Math.sin(s * 5) * 0.05);
+          else drawArt(ctx, playerArt(p.job, p.color, spin ? 1 + (Math.floor(s * 8) % 2) : frame), r.x, ry, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 1.35 * big, rot: r.ang + spin, shadow: true, alpha });
+          if (p.ctl === 1) txt(ctx, '조종당하는 중', r.x, ry + 52 * big, 18, '#2fbf71', 'center', '#fff', 'title', 6);
           world.person(ctx, p, r.x, ry - (big - 1) * 24, s);
           const me = p.id === socket.id;
           if (p.dev) devTag(ctx, r.x, ry - 24 - 24 * big, 22, s);
@@ -866,9 +927,10 @@ export default function LobbyPage() {
           }
         }
         fx.draw(ctx, s, false, posOf, everyone, angOf);
-        world.over(ctx, s, dt);
+        world.over(ctx, s, dt, (id) => (id === socket.id ? my : renderPos.get(id)));
         ctx.restore();
         world.dark(ctx, everyone());
+        ctx.restore();
         world.hud(ctx, dt);
 
         // 스킬 칸
@@ -878,6 +940,8 @@ export default function LobbyPage() {
           const now = Date.now();
           (['q', 'e', 'r'] as const).forEach((k, i) => drawHomeSlot(ctx, W / 2 - 138 + i * 78, H - 68, k.toUpperCase(), j.build && k === 'r' ? 'build' : homeIcon(j, k), j.build && k === 'r' ? '교실 메뉴' : specOf(j, k).name, Math.max(0, ready[k] - now), HOME_CD[k]));
           drawHomeSlot(ctx, W / 2 + 96, H - 68, 'SPACE', 'dash', '대시', Math.max(0, my.dashFull - now - (Movement.DASH_MAX - 1) * HOME_DASH), HOME_DASH);
+          (self?.binds || []).forEach(([key, label, left, max], i) => drawHomeSlot(ctx, W / 2 + 168 + (i % 4) * 56, H - 68 - Math.floor(i / 4) * 68, key, 'build', label, left, max));
+          if (self?.drv) txt(ctx, `${self.drv[2]} 조종 중 · SPACE 돌진 · Q 끝내기`, W / 2, H - 100, 20, '#4dff9a', 'center', INK, 'title', 7);
           dashPips(ctx, W / 2 + 96 + 22, H - 68 - 20, Math.max(0, my.dashFull - now) / HOME_DASH, Movement.DASH_MAX, 0.8);
           ctx.globalAlpha = 1;
         }
@@ -903,13 +967,20 @@ export default function LobbyPage() {
     if (!it) return;
     sfx('pop');
     if (menu === 'main' && (it[0] === 'game' || it[0] === 'boss' || it[0] === 'prank')) return setMenu(it[0]);
+    if (menu === 'main' && it[0] === 'code') {
+      setMenu('');
+      return setCodeOpen(true);
+    }
     if (menu === 'main') socketRef.current?.emit('homeCmd', it[0]);
     else socketRef.current?.emit('homeCmd', menu, it[0]);
     setMenu('');
   };
 
   const pickJob = (id: string) => {
-    if (id !== 'builder') setMenu('');
+    if (id !== 'builder') {
+      setMenu('');
+      setCodeOpen(false);
+    }
     setJob(id);
     jobRef.current = id;
     localStorage.setItem('playerJob', id);
@@ -1041,7 +1112,7 @@ export default function LobbyPage() {
                       {MENU_TITLE[menu]}
                       <button onClick={() => setMenu(menu === 'main' ? '' : 'main')}>{menu === 'main' ? '닫기' : '뒤로'}</button>
                     </h4>
-                    <div className={menu === 'boss' || menu === 'game' ? 'two' : ''}>
+                    <div className={menu !== 'prank' ? 'two' : ''}>
                       {menuItems.map(([id, label, note], i) => (
                         <button key={id} className="it" onClick={() => pickMenu.current(i)}>
                           <i>{i + 1}</i>
@@ -1054,7 +1125,7 @@ export default function LobbyPage() {
                     </div>
                   </div>
                 )}
-                {!menu && (
+                {!menu && !codeOpen && (
                   <Touch
                     inside
                     keys={[
@@ -1062,6 +1133,7 @@ export default function LobbyPage() {
                       { code: 'KeyQ', label: 'Q' },
                       { code: 'KeyE', label: 'E' },
                       { code: 'KeyR', label: myJob?.build ? '메뉴' : 'R' },
+                      ...bindKeys(binds),
                     ]}
                   />
                 )}
@@ -1083,6 +1155,7 @@ export default function LobbyPage() {
           </div>
 
           <aside className="side">
+            {codeOpen && socketRef.current && <CodePane socket={socketRef.current} outRef={codeOut} jobs={codeJobs} game={-2} boss={false} onClose={() => setCodeOpen(false)} />}
             <nav className="tabs">
               {(
                 [
