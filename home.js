@@ -3,6 +3,7 @@ const { W, H, TOP, BOARD, GOAL, TILE, FINISH } = require('./shared/room');
 const R = 16;
 const HP = 5;
 const TRICK = require('./trick');
+const { thaw } = require('./runner');
 const M = require('./shared/movement');
 const MAX_UNITS = 40; // 따로 돌아다니는 소환수. 넘으면 합쳐져서 세진다
 const UNIT = { teacher: { r: 40, hp: 40, speed: 130, every: 1.5 }, hero: { r: 18, hp: 15, speed: 170, every: 0.8 }, small: { r: 18, hp: 6, speed: 120 }, big: { r: 40, hp: 40, speed: 100 } };
@@ -184,6 +185,7 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
 
   function stepBoss(lobby, dt, now) {
     const b = w.boss;
+    if (now < b.halt) return void (b.vx = b.vy = 0); // 코드 창의 freeze
     b.x = clamp(b.x + b.vx * dt, 70, W - 70);
     b.y = clamp(b.y + b.vy * dt, TOP + 30, H - 70);
     b.vx *= Math.exp(-dt * 4);
@@ -217,7 +219,9 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
     else for (let i = 0; i < 16; i++) shoot('boss', b.x, b.y, a + (i / 16) * Math.PI * 2, { ...o, speed: 210 });
   }
   function stepShots(lobby, dt, now) {
+    thaw(w.shots, now);
     for (const s of w.shots) {
+      if (s.hold) continue;
       if (s.home) {
         const t = nearFoe(lobby, s, s.by);
         if (t) {
@@ -312,6 +316,10 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
   function stepUnits(lobby, dt, now) {
     for (const u of w.units) {
       if (u.dead) continue;
+      if (now < u.halt) {
+        u.vx = u.vy = 0;
+        continue;
+      }
       const t = UNIT[u.s.type];
       const to = TRICK.unitGoal(stage(lobby), u);
       const driver = u.mv && u.mv.mode === 'drive' && lobby.get(u.mv.id);
@@ -367,6 +375,15 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
     w.shots = [];
     w.past = w.past.filter((q) => q.at <= at.at);
   }
+  // 사람을 얼리기 (최대 30초). 움직임과 대시만 막는다
+  function halt(lobby, p, s, now) {
+    if (p.dead) return;
+    if (p.drive) TRICK.release(stage(lobby), p);
+    const by = p.ctl && p.ctl.mode === 'drive' && lobby.get(p.ctl.by);
+    if (by && by.drive) TRICK.release(stage(lobby), by);
+    p.dashLeft = 0;
+    p.ctl = { mode: 'stop', until: now + Math.min(30, s) * 1000 };
+  }
   // 코드, 직접 조종, 되감기 기록
   function stepCode(lobby, dt, now) {
     w.t = (w.t || 0) + dt;
@@ -387,7 +404,7 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
         else if (d.k !== 'p') d.o.mv = { mode: 'drive', id: p.id };
       }
       // 조종하던 사람이 나갔으면 풀어 준다
-      if (p.ctl && !(lobby.get(p.ctl.by) || {}).drive) {
+      if (p.ctl && (p.ctl.mode === 'stop' ? now >= p.ctl.until || p.dead : !(lobby.get(p.ctl.by) || {}).drive)) {
         p.ctl = null;
         p.ep++;
       }
@@ -406,7 +423,7 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
       b.vy += (dir.y * 420 - b.vy) * Math.min(1, dt * 5);
     }
   }
-  const CODE = require('./homecode')({ SUMMON, shownName, teacherOf, api: { w: () => w, HP, GAMES, canUse: (p) => canUse(p), stage: (l) => stage(l), command, shoot, area, ray, spawn, rewind, near: (lobby, p) => nearFoe(lobby, p, p.id) } });
+  const CODE = require('./homecode')({ SUMMON, shownName, teacherOf, api: { w: () => w, halt, HP, GAMES, canUse: (p) => canUse(p), stage: (l) => stage(l), command, shoot, area, ray, spawn, rewind, near: (lobby, p) => nearFoe(lobby, p, p.id) } });
   const input = (p, keys) => (p.input = sanitizeInput(keys));
   // 조종 중의 SPACE 와 Q
   const drive = (lobby, p, k, now) => p.drive && (k === 'stop' ? TRICK.release(stage(lobby), p) : TRICK.lunge(stage(lobby), p, now));
@@ -600,8 +617,10 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
   };
 
   // 축구: 부딪히면 밀려나고, 벽에서 튕기고, 양쪽 골대에 들어가면 점수
-  function stepBall(lobby, dt) {
+  function stepBall(lobby, dt, now) {
     const b = w.ball;
+    thaw([b], now);
+    if (b.hold) return;
     if (b.wait > 0) {
       b.wait -= dt;
       if (b.wait <= 0) Object.assign(b, { x: W / 2, y: GOAL.y, vx: 0, vy: 0 });
@@ -650,6 +669,7 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
   }
 
   function update(lobby, now, dt) {
+    w.now = now;
     if (!lobby.size) {
       if (w.pvp || w.boss || w.game || w.ball || w.dark || w.ice || w.size || w.units.length || w.flip || w.speed !== 1) w = fresh();
       return;
@@ -679,7 +699,7 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
           for (let i = 0; i < n; i++) shoot(p.id, p.x, p.y, p.aim + (i - (n - 1) / 2) * (g ? g.spread : 0), { job: p.job, ...(g && { dmg: g.dmg, speed: g.speed, r: g.r }) });
         }
       }
-    if (w.ball) stepBall(lobby, dt);
+    if (w.ball) stepBall(lobby, dt, now);
     if (w.units.length) stepUnits(lobby, dt, now);
     if (w.boss) stepBoss(lobby, dt, now);
     if (w.shots.length) stepShots(lobby, dt, now);
@@ -718,7 +738,7 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
     hp: w.pvp ? Math.min(1, p.hp / (p.max || HP)) : undefined,
     look: p.look || undefined,
     spd: p.spd !== 1 ? p.spd : undefined,
-    ctl: p.ctl ? (p.drive ? 2 : 1) : undefined,
+    ctl: p.ctl ? (p.drive ? 2 : p.ctl.mode === 'stop' ? 3 : 1) : undefined,
     drv: p.drive ? [p.drive.k, p.drive.k === 'p' || p.drive.o.s ? p.drive.o.id : p.drive.k === 'u' ? 'ball' : 0, p.drive.name] : undefined,
     binds: canUse(p) ? CODE.binds(p, now) : undefined,
     jobs: (p.jobs && p.jobs.length) || undefined,

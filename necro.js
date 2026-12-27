@@ -110,6 +110,10 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable, isAuto }) => {
         a.dead = true;
         continue;
       }
+      if (party.bt < a.halt) {
+        a.vx = a.vy = 0; // 코드 창의 freeze
+        continue;
+      }
       // 목표: 부숴야 하는 것 → 가까운 부하 → 선생님. 선생님을 못 때릴 때는 주인 곁을 지킨다
       let t = bomb || pick.get(p.id);
       if (t && t.dead) t = null;

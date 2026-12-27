@@ -907,6 +907,7 @@ export default function LobbyPage() {
           const spin = world.state()?.dance ? Math.sin(s * 9 + r.x) * 0.6 : 0;
           if (p.look) drawLook(ctx, p.look, r.x, ry, 26 * big, s, spin || Math.sin(s * 5) * 0.05);
           else drawArt(ctx, playerArt(p.job, p.color, spin ? 1 + (Math.floor(s * 8) % 2) : frame), r.x, ry, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 1.35 * big, rot: r.ang + spin, shadow: true, alpha });
+          if (p.ctl === 3) txt(ctx, '얼어붙었다!', r.x, ry + 52 * big, 18, '#2f9fe0', 'center', '#fff', 'title', 6);
           if (p.ctl === 1) txt(ctx, '조종당하는 중', r.x, ry + 52 * big, 18, '#2fbf71', 'center', '#fff', 'title', 6);
           world.person(ctx, p, r.x, ry - (big - 1) * 24, s);
           const me = p.id === socket.id;

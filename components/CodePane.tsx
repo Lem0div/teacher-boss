@@ -119,8 +119,10 @@ export default function CodePane({ socket, outRef, jobs, game, boss, onClose }: 
       // 여는 { 가 남았거나 함수 첫 줄이면 아직 덜 쓴 것
       const plain = text.replace(/"[^"\n]*"|'[^'\n]*'|#.*/g, '');
       const left = plain.split('{').length - plain.split('}').length;
+      const open = plain.split('[').length > plain.split(']').length; // 리스트를 덜 닫았다
       const head = !text.includes('\n') && !text.includes('{') && /^(?:export +)?(def|function|skill) +[^("]+(\([^)]*\))?\s*$/.test(line);
-      if (left > 0 || (left === 0 && /\}\s*$/.test(plain) && caret === text.length)) {
+      if (open) put(before + '\n' + pad + text.slice(caret), caret + 1 + pad.length);
+      else if (left > 0 || (left === 0 && /\}\s*$/.test(plain) && caret === text.length)) {
         if (!left) return send();
         const more = /\{\s*$/.test(line) ? '    ' : '';
         put(before + '\n' + pad + more + text.slice(caret), caret + 1 + pad.length + more.length);

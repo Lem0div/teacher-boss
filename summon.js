@@ -126,6 +126,10 @@ module.exports = ({ C, SHOT, jobIndex, TEACHERS, JOBS, pushBullet, alivePlayers,
     if (!alive.length) return;
     for (const u of party.minions) {
       if (u.kind !== FOE || u.dead) continue;
+      if (party.bt < u.halt) {
+        u.vx = u.vy = 0;
+        continue;
+      }
       const t = TYPE[u.s.type];
       const p = near(alive, u);
       const d = Math.hypot(p.x - u.x, p.y - u.y) || 1;
@@ -163,7 +167,7 @@ module.exports = ({ C, SHOT, jobIndex, TEACHERS, JOBS, pushBullet, alivePlayers,
   // 아군: 움직이고 붙어서 때리는 것은 necro.js 가 하고, 여기서는 쏘기만
   function updateAllies(party) {
     for (const u of party.allies) {
-      if (!u.s || !u.s.style || party.bt < u.fireAt) continue;
+      if (!u.s || !u.s.style || party.bt < u.fireAt || party.bt < u.halt) continue;
       const p = party.players.get(u.owner);
       const m = near(party.minions.filter((o) => !o.dead && o.kind !== 3), u);
       const boss = vulnerable(party) && party.boss;

@@ -384,6 +384,21 @@ lib/socket.ts
 - `import` 만 치면 목록, `import *` 는 전부, `import 불꽃 as 폭죽` 은 이름 바꿔 받기, `unexport 불꽃` 은 지우기. 같은 이름으로 또 올리면 새것으로 바뀐다. 100개까지
 - 저장은 `share.js`: DATABASE_URL 이 있으면 Postgres 의 `code_functions` 표, 없으면 `data/functions.json`
 
+## 72. 69차: 얼리기 freeze(대상, 초), 리스트와 arrange
+
+- `freeze(enemy, 2)` 는 선생님을 2초 멈춘다. 하던 점프와 돌진도 끊기고 새 공격도 안 한다. `freeze(수학, 2)` 처럼 이름만 써도 된다. 초를 안 쓰면 2초, 0 이면 바로 풀린다
+- 대상: `enemy`, `me`, `team`, `team.철수`, `summons`, `summon.수학`, `bullets`, `minions`, 교실의 `ball`, `game`(사람 빼고 전부)
+- 사람은 이동과 대시만 막히고 공격은 나간다. 최대 30초. 전투에서 언 선생님은 기절과 같아서 데미지를 더 받는다
+- `stop()` 은 그대로 돌고 있는 코드 끄기, `wait(초)` 는 코드가 기다리기
+
+### 리스트와 arrange
+
+- `a = [3, 1, 2]`, `a[0]`, `a[-1]`, `a[0] = 5`, `a[1:3]`, `del a[0]`, `3 in a`, `for x in a:`, `[1] + [2]`, `len(a)`, 여러 줄에 걸쳐 써도 된다. 최대 1000개
+- `arrange(a)` 는 작은 것부터(글자는 가나다순) 그 리스트를 바로 바꾼다. `arrange(a, "desc")` 는 큰 것부터. `sorted(a)` 는 원래 것을 두고 새로 만든다
+- `arrange(team, "hp")`, `arrange(summons, "x")` 처럼 기준을 주면 사람과 소환수도 줄 세운 리스트로 준다
+- `append remove pop insert index count reverse shuffle clear length`, 함수는 `list sum pick shuffle`
+- `friends = [team.철수, me]` 를 `freeze(friends, 2)` 로 한꺼번에 얼릴 수 있다. 숫자와 글자만 든 리스트는 export 할 때 같이 올라간다
+
 ## 5. 직업 (공부 테마 6종)
 
 | 직업 (역할) | 체력 | 이동 | 기본 / Q / E | R 궁극기 |

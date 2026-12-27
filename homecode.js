@@ -3,6 +3,7 @@ const { INF, ScriptError, show } = require('./shared/script');
 const { W, H, TOP, BOARD } = require('./shared/room');
 const TRICK = require('./trick');
 const Gun = require('./shared/gun');
+const { freezeRoot, holdShot } = require('./runner');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const id = (name) => (String(name).trim().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '') || '이름없음').replace(/^(\d)/, '_$1');
 const GUN = { dmg: 1, cd: 420, count: 1, spread: 0.1, speed: 520, r: 7 };
@@ -54,7 +55,7 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
     const player = (q, name) => {
       const put = (x, y) => { [q.x, q.y] = inside(x, y); q.ep++; };
       return {
-        name, pos: q, put, drive: { k: 'p', o: q, name: q === p ? '나' : shownName(q.name) },
+        name, halt: (s) => api.halt(lobby, q, s, w.now), pos: q, put, drive: { k: 'p', o: q, name: q === p ? '나' : shownName(q.name) },
         attrs: {
           hp: { d: '체력 (PVP 상태에서)', vals: [['5', ''], ['100', ''], ['inf', '무한']], get: () => q.hp, set: (v) => { if (q.dead) throw new ScriptError('ValueError', `${name} 은(는) 지금 쓰러져 있어요`); q.hp = clamp(v, 1, INF); q.max = Math.max(q.max || api.HP, q.hp); } },
           damage: field('주는 데미지 (배)', q, 'power', 0, INF, [['1', '원래대로'], ['2', '2배'], ['inf', '한 방']]),
@@ -80,7 +81,7 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
     // ---------- 선생님 ----------
     const b = w.boss;
     const boss = b && {
-      name: id(b.name), pos: b, drive: { k: 'b', o: b, name: b.name },
+      name: id(b.name), halt: (s) => (b.halt = w.now + s * 1000), pos: b, drive: { k: 'b', o: b, name: b.name },
       del: () => { w.ev.push(['del', Math.round(b.x), Math.round(b.y)]); w.boss = null; },
       put: (x, y) => { [b.x, b.y] = inside(x, y, 70); [b.tx, b.ty] = [b.x, b.y]; },
       attrs: {
@@ -106,7 +107,7 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
     const unit = (u) => {
       const put = (x, y) => ([u.x, u.y] = inside(x, y, 20));
       return {
-        name: 'summon', pos: u, put, drive: { k: 'u', o: u, get name() { return u.s.name; } },
+        name: 'summon', halt: (s) => (u.halt = w.now + s * 1000), pos: u, put, drive: { k: 'u', o: u, get name() { return u.s.name; } },
         del: () => { w.ev.push(['del', Math.round(u.x), Math.round(u.y)]); u.dead = true; },
         attrs: {
           name: read('누구인지', () => u.s.name),
@@ -148,7 +149,7 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
 
     // ---------- 축구공 ----------
     const ball = w.ball && {
-      name: 'ball', pos: w.ball, drive: { k: 'u', o: w.ball, name: '축구공' },
+      name: 'ball', halt: (s) => holdShot(w.ball, w.now + s * 1000), pos: w.ball, drive: { k: 'u', o: w.ball, name: '축구공' },
       put: (x, y) => Object.assign(w.ball, { x: clamp(x, 26, W - 26), y: clamp(y, BOARD + 26, H - 26) }),
       attrs: { ...xy(w.ball, (x, y) => ball.put(x, y)), vx: field('가로 속도', w.ball, 'vx', -900, 900), vy: field('세로 속도', w.ball, 'vy', -900, 900) },
     };
@@ -159,7 +160,7 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
     const GAMES = Object.entries(api.GAMES).map(([k, g]) => [k, g.name]);
     const gunOf = () => p.gun || (p.gun = { ...GUN });
     const part = (d, k, vals, mul = 1) => ({ d, vals, get: () => (p.gun || GUN)[k] / mul, set: (v) => (gunOf()[k] = clamp(v, ...Gun.LIMIT[k]) * mul) });
-    const bullet = (q) => ({ name: 'bullet', del: () => { q.life = 0; }, attrs: { x: field('가로 위치', q, 'x', 0, W), y: field('세로 위치', q, 'y', 0, H), vx: field('가로 속도', q, 'vx', -3000, 3000), vy: field('세로 속도', q, 'vy', -3000, 3000), size: field('크기', q, 'r', 1, 200) } });
+    const bullet = (q) => ({ name: 'bullet', halt: (s) => holdShot(q, w.now + s * 1000), del: () => { q.life = 0; }, attrs: { x: field('가로 위치', q, 'x', 0, W), y: field('세로 위치', q, 'y', 0, H), vx: field('가로 속도', q, 'vx', -3000, 3000), vy: field('세로 속도', q, 'vy', -3000, 3000), size: field('크기', q, 'r', 1, 200) } });
 
     const roots = {
       skill: RUN.skillRoot(p, print),
@@ -228,7 +229,7 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
           ice: flag('빙판 바닥', 'ice'),
           flip: flag('교실 거꾸로 뒤집기', 'flip'),
           speed: field('총알과 소환수 빠르기 (배)', w, 'speed', 0.1, 4, [['0.3', '느린 화면'], ['1', '원래대로'], ['2', '2배']]),
-          freeze: { d: '시간 정지 (초). 사람은 움직인다', vals: [['3', ''], ['10', '']], get: () => Math.max(0, (w.freeze - now) / 1000), set: (v) => (w.freeze = now + clamp(v, 0, 1e5) * 1000) },
+          freeze: { d: '시간 정지 (초). 사람은 움직인다', vals: [['3', ''], ['10', '']], get: () => Math.max(0, (w.freeze - now) / 1000), set: (v) => (w.freeze = w.now + clamp(v, 0, 1e5) * 1000) },
         },
       },
       print: { d: '글자 띄우기', call: (...a) => print(a.map(show).join(' ')) },
@@ -270,6 +271,15 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
       dance: { d: '다 같이 춤추기 (초)', top: true, vals: [['5', ''], ['20', '']], call: (v = 5) => { w.dance = now + clamp(typeof v === 'number' ? v : 5, 0, 60) * 1000; } },
     });
 
+    const named2 = (o) => {
+      const k = SUMMON.find(o);
+      return named[id(o)] || (k && named[k.id]) || team[id(o)] || (k && b && k.id === b.id ? boss : null);
+    };
+    roots.freeze = freezeRoot(
+      [['enemy, 2', '교실의 선생님을 2초'], ['team, 2', '모두'], ...Object.keys(team).filter((k) => team[k].pos !== p).map((k) => [`team.${k}, 2`, '친구']), ['summons, 2', '소환한 것 전부'], ['bullets, 2', '날아다니는 탄'], ['ball, 2', '축구공'], ['game, 2', '사람 빼고 전부']],
+      named2,
+      (s) => (w.freeze = w.now + s * 1000)
+    );
     // ---------- 장난 ----------
     const thing = (o, how) => {
       if (!o || !o.pos) throw new ScriptError('TypeError', `${o && o.name ? o.name : show(o === undefined ? null : o)} 은(는) ${o && o.miss ? '아직 없어요' : '안 돼요'}. ${how} 처럼 써요`);
@@ -282,8 +292,7 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
       call: (o) => {
         if (o === undefined || o === null || (o.pos && o.pos === p)) return void TRICK.release(api.stage(lobby), p);
         if (typeof o === 'string') {
-          const k = SUMMON.find(o);
-          const at = named[id(o)] || (k && named[k.id]) || team[id(o)] || (k && b && k.id === b.id ? boss : null);
+          const at = named2(o);
           if (!at) throw new ScriptError('NameError', `${o} 이(가) 없어요. control(enemy), control(summon.수학), control(team.철수) 처럼 써요`);
           o = at;
         }

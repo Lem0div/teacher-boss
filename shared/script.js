@@ -4,7 +4,7 @@ const INF = 1e15;
 const NAME = /^[\p{L}_][\p{L}\p{N}_]*/u;
 const KEYWORDS = ['if', 'elif', 'else', 'for', 'in', 'while', 'and', 'or', 'not', 'True', 'False', 'None', 'pass', 'break', 'continue', 'inf', 'def', 'function', 'return', 'global', 'export', 'import', 'unexport'];
 const LATER = ['class', 'from', 'try', 'except', 'with', 'lambda', 'del', 'yield', 'raise', 'async'];
-const OPS = ['**', '//', '+=', '-=', '*=', '/=', '==', '!=', '<=', '>=', '+', '-', '*', '/', '%', '=', '<', '>', '(', ')', ',', ':', '.', ';'];
+const OPS = ['**', '//', '+=', '-=', '*=', '/=', '==', '!=', '<=', '>=', '+', '-', '*', '/', '%', '=', '<', '>', '(', ')', ',', ':', '.', ';', '[', ']'];
 
 class ScriptError extends Error {
   constructor(kind, msg) {
@@ -73,9 +73,19 @@ function braces(text) {
   flush();
   return lines.join('\n');
 }
+// 리스트를 여러 줄에 걸쳐 써도 된다: [ ] 안의 줄바꿈은 없는 셈
+function joined(text) {
+  let depth = 0;
+  return text.replace(/"[^"\n]*"|'[^'\n]*'|#.*|[\[\]\n]/g, (m) => {
+    if (m === '[') depth++;
+    else if (m === ']') depth = Math.max(0, depth - 1);
+    else if (depth && (m === '\n' || m[0] === '#')) return ' ';
+    return m;
+  });
+}
 function parse(source) {
   // import { 불꽃 } from "아무거나" 와 from 아무거나 import 불꽃 도 import 불꽃 으로 읽는다
-  const plain = source
+  const plain = joined(source)
     .replace(/^([ \t]*)(import|export)[ \t]*\{([^{}]*)\}/gm, (_, a, w, names) => `${a}${w} ${names.replace(/\s+/g, ' ').replace(/,\s*$/, '').trim()}`)
     .replace(/^([ \t]*)from +\S+ +import\b/gm, '$1import')
     .replace(/^([ \t]*import\b[^\n;]*?) +from +("[^"\n]*"|'[^'\n]*'|\S+)/gm, '$1')
@@ -128,7 +138,13 @@ function parse(source) {
       }
     };
     const sum = chain(chain(unary, ['*', '/', '//', '%']), ['+', '-']);
-    const cmp = chain(sum, ['==', '!=', '<', '>', '<=', '>=']);
+    const cmp0 = chain(sum, ['==', '!=', '<', '>', '<=', '>=', 'in']);
+    const cmp = () => {
+      const a = cmp0();
+      if (!at('not') || !toks[i + 1] || toks[i + 1][1] !== 'in') return a;
+      i += 2;
+      return { k: 'not', a: { k: 'bin', op: 'in', a, b: sum() } };
+    };
     const not = () => (eat('not') ? { k: 'not', a: not() } : cmp());
     const expr = chain(chain(not, ['and']), ['or']);
     function atom() {
@@ -136,10 +152,18 @@ function parse(source) {
       if (!t) return syntax('뒤에 뭔가 더 있어야 해요');
       let e;
       if (t[0] === 'num') return { k: 'val', v: Math.min(INF, Number(t[1])) };
-      if (t[0] === 'str') return { k: 'val', v: t[1].slice(1, -1) };
-      if (t[1] === '(') {
+      if (t[0] === 'str') e = { k: 'val', v: t[1].slice(1, -1) };
+      else if (t[1] === '(') {
         e = expr();
         need(')', ') 가 없어요');
+      } else if (t[1] === '[') {
+        const items = [];
+        while (!at(']')) {
+          items.push(expr());
+          if (!eat(',')) break;
+        }
+        need(']', '리스트가 ] 로 안 닫혔어요. [1, 2, 3] 처럼 써요');
+        e = { k: 'list', items };
       } else if (t[1] === 'True' || t[1] === 'False') return { k: 'val', v: t[1] === 'True' };
       else if (t[1] === 'None') return { k: 'val', v: null };
       else if (t[1] === 'inf') return { k: 'val', v: INF };
@@ -151,6 +175,11 @@ function parse(source) {
           const q = toks[i++];
           if (!q || (q[0] !== 'name' && q[0] !== 'key')) syntax('점(.) 뒤에 이름이 없어요');
           e = { k: 'attr', o: e, v: q[1] };
+        } else if (eat('[')) {
+          const from = at(':') ? null : expr();
+          if (eat(':')) e = { k: 'cut', o: e, a: from, b: at(']') ? null : expr() };
+          else e = { k: 'index', o: e, i: from };
+          need(']', '] 가 없어요. a[0] 처럼 써요');
         } else if (eat('(')) {
           const args = [];
           if (!at(')'))
@@ -282,13 +311,14 @@ function parse(source) {
       if (at('(') && toks[2] && toks[2][1] === ')') i += 2;
       else if (i < toks.length) args.push(expr());
       end();
-      return { k: 'expr', e: { k: 'call', f: { k: 'name', v: 'delete' }, args } };
+      const e = { k: 'call', f: { k: 'name', v: 'delete' }, args };
+      return { k: 'expr', e: args[0] && args[0].k === 'index' ? { k: 'drop', o: args[0].o, i: args[0].i, e } : e }; // del a[0]
     }
     const e = expr();
     const op = ['=', '+=', '-=', '*=', '/='].find((o) => at(o));
     if (op) {
       i++;
-      if (e.k !== 'name' && e.k !== 'attr') syntax('= 왼쪽에는 이름이 와야 해요');
+      if (e.k !== 'name' && e.k !== 'attr' && e.k !== 'index') syntax('= 왼쪽에는 이름이 와야 해요');
       const s = { k: 'set', to: e, op, e: expr() };
       end();
       return s;
@@ -312,7 +342,122 @@ const num = (v) => {
   return v;
 };
 const fix = (v) => (Number.isFinite(v) ? Math.max(-INF, Math.min(INF, v)) : v > 0 ? INF : v < 0 ? -INF : 0);
-const show = (v) => (v === null || v === undefined ? 'None' : v === true ? 'True' : v === false ? 'False' : isObj(v) ? `<${v.name}>` : typeof v === 'number' ? (Math.abs(v) >= INF ? (v < 0 ? '-inf' : 'inf') : String(Math.round(v * 1000) / 1000)) : v);
+// ---------- 리스트 ----------
+const MAX_LIST = 1000;
+const isList = (v) => isObj(v) && Array.isArray(v.list);
+const truth = (v) => (isList(v) ? v.list.length > 0 : !!v);
+const showList = (v) => {
+  let left = 60; // 길거나 겹겹이 들어 있어도 여기까지만
+  const go = (o, deep) => {
+    if (!isList(o)) return typeof o === 'string' ? `"${o}"` : show(o);
+    if (deep > 5) return '[...]';
+    const out = [];
+    for (const q of o.list) {
+      if (left-- <= 0) {
+        out.push('...');
+        break;
+      }
+      out.push(go(q, deep + 1));
+    }
+    return `[${out.join(', ')}]`;
+  };
+  return go(v, 0);
+};
+const same = (a, b, deep = 0) => {
+  if (isList(a) && isList(b)) return a === b || (deep < 5 && a.list.length === b.list.length && a.list.every((q, i) => same(q, b.list[i], deep + 1)));
+  return a === b || (isObj(a) && isObj(b) && !!a.pos && a.pos === b.pos); // team.철수 는 꺼낼 때마다 새로 만들어진다
+};
+const downOf = (v) => {
+  if (v === undefined || v === false || v === null) return false;
+  if (v === true || ['desc', 'down', 'big', '큰순', '내림차순', '거꾸로'].includes(v)) return true;
+  if (['asc', 'up', 'small', '작은순', '오름차순'].includes(v)) return false;
+  return null;
+};
+// 정렬: 작은 것부터. 순서("desc")와 기준("hp")은 아무 순서로나. 원래 배열을 바꾼다
+function sortList(l, opts) {
+  let down = false;
+  let key = null;
+  for (const o of opts) {
+    const d = downOf(o);
+    if (d !== null) down = d;
+    else if (typeof o === 'string') key = o;
+    else throw new ScriptError('TypeError', 'arrange(a), arrange(a, "desc"), arrange(team, "hp") 처럼 써요');
+  }
+  const vals = l.map((q) => {
+    let v = q;
+    if (isObj(q) && !isList(q)) {
+      const k = key || 'hp';
+      const a = own(q.attrs, k);
+      if (!a || !a.get) throw new ScriptError('TypeError', `${q.name} 은(는) ${key ? `${key} 로` : '무엇으로'} 줄 세울지 몰라요. arrange(team, "hp") 처럼 써요`);
+      v = a.get();
+    }
+    if (typeof v === 'boolean') v = v ? 1 : 0;
+    if (typeof v !== 'number' && typeof v !== 'string') throw new ScriptError('TypeError', `${show(v)} 은(는) 줄 세울 수 없어요. 숫자나 글자만 돼요`);
+    return [v, q];
+  });
+  // 숫자가 먼저, 글자는 가나다순
+  vals.sort(([a], [b]) => (typeof a !== typeof b ? (typeof a === 'number' ? -1 : 1) : typeof a === 'number' ? a - b : a.localeCompare(b, 'ko')) * (down ? -1 : 1));
+  vals.forEach(([, q], i) => (l[i] = q));
+}
+const shuffled = (l) => {
+  for (let i = l.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [l[i], l[j]] = [l[j], l[i]];
+  }
+};
+const spot = (l, i, extra = 0) => {
+  const n = Math.trunc(num(i));
+  const at = n < 0 ? n + l.length : n;
+  if (at < 0 || at >= l.length + extra) throw new ScriptError('IndexError', l.length ? `${n}번은 없어요. ${l.length}개라서 0부터 ${l.length - 1}까지예요` : '비어 있어요');
+  return at;
+};
+const roomFor = (n) => {
+  if (n > MAX_LIST) throw new ScriptError('MemoryError', `리스트에는 ${MAX_LIST}개까지만 넣어요`);
+};
+const LIST = {
+  append: { d: '맨 뒤에 넣기. a.append(5)', call: (l, ...v) => (roomFor(l.length + v.length), void l.push(...v)) },
+  arrange: { d: '작은 것부터 줄 세우기. a.arrange("desc") 는 큰 것부터', call: (l, ...o) => sortList(l, o) },
+  pop: { d: '맨 뒤 것을 꺼내기. a.pop(0) 은 맨 앞', call: (l, i = -1) => l.splice(spot(l, i), 1)[0] },
+  remove: {
+    d: '그 값을 하나 지우기. a.remove(5)',
+    call: (l, v) => {
+      const i = l.findIndex((q) => same(q, v));
+      if (i < 0) throw new ScriptError('ValueError', `리스트에 ${show(v)} 이(가) 없어요`);
+      l.splice(i, 1);
+    },
+  },
+  insert: { d: '그 자리에 끼워 넣기. a.insert(0, 5)', call: (l, i, v) => (roomFor(l.length + 1), void l.splice(spot(l, i, 1), 0, v === undefined ? null : v)) },
+  index: { d: '몇 번째에 있는지. 없으면 -1', call: (l, v) => l.findIndex((q) => same(q, v)) },
+  count: { d: '그 값이 몇 개인지', call: (l, v) => l.filter((q) => same(q, v)).length },
+  reverse: { d: '순서 뒤집기', noarg: true, call: (l) => void l.reverse() },
+  shuffle: { d: '마구 섞기', noarg: true, call: (l) => shuffled(l) },
+  clear: { d: '비우기', noarg: true, call: (l) => void (l.length = 0) },
+  length: { d: '몇 개인지', get: (l) => l.length },
+};
+for (const [k, of] of [['sort', 'arrange'], ['push', 'append'], ['add', 'append']]) LIST[k] = { ...LIST[of], hide: true };
+class List {
+  constructor(list) {
+    roomFor(list.length);
+    this.name = '리스트';
+    this.list = list;
+  }
+  get attrs() {
+    return Object.fromEntries(Object.entries(LIST).map(([k, a]) => [k, { d: a.d, noarg: a.noarg, hide: a.hide, ...(a.call && { call: (...v) => a.call(this.list, ...v) }), ...(a.get && { get: () => a.get(this.list) }) }]));
+  }
+  items() {
+    return this.list.slice();
+  }
+}
+const LIST_HINT = Object.fromEntries(Object.entries(LIST).filter(([, a]) => !a.hide).map(([k, a]) => [k, a.call ? { d: a.d, fn: true, noarg: a.noarg } : { d: a.d, v: 0, ro: true }]));
+// export 용: 숫자와 글자만 든 리스트를 그냥 배열로. 다른 것이 들어 있으면 undefined
+const packList = (v, deep = 0) => {
+  if (deep > 5) return undefined;
+  const out = v.list.map((q) => (isList(q) ? packList(q, deep + 1) : isObj(q) ? undefined : q));
+  return out.includes(undefined) ? undefined : { $list: out };
+};
+const unpackList = (v) => (v && Array.isArray(v.$list) ? new List(v.$list.map(unpackList)) : v);
+
+const show = (v) => (isList(v) ? showList(v) : v === null || v === undefined ? 'None' : v === true ? 'True' : v === false ? 'False' : isObj(v) ? `<${v.name}>` : typeof v === 'number' ? (Math.abs(v) >= INF ? (v < 0 ? '-inf' : 'inf') : String(Math.round(v * 1000) / 1000)) : v);
 
 // 비슷한 이름 찾기 (emery -> enemy)
 function near(word, list) {
@@ -341,10 +486,44 @@ function* run(prog, world) {
   let deep = 0;
   const varsOf = (k) => (scope && scope.vars.has(k) ? scope.vars : world.vars.has(k) ? world.vars : null);
   const spend = (n) => (fuel.left -= n);
+  // min(1, 2) 도 min([1, 2]) 도 된다
+  const many = (a, name) => {
+    const l = a.length === 1 && isObj(a[0]) ? arr(a[0]) : a;
+    if (!l.length) throw new ScriptError('ValueError', `${name}( ) 에 아무것도 없어요`);
+    return l.map(num);
+  };
+  // 하나씩 꺼낼 수 있는 것을 배열로
+  const arr = (o) => {
+    if (typeof o === 'string') return [...o];
+    const l = itemsOf(o);
+    roomFor(l.length);
+    spend(l.length / 10);
+    return o.range ? Array.from(l, (_, i) => o.range[0] + i * o.range[2]) : [...l];
+  };
   const fns = {
+    list: (a) => new List(a === undefined ? [] : arr(a)),
+    // 내 리스트면 그 리스트를 바로 줄 세우고, team 같은 것이면 줄 세운 새 리스트를 준다
+    arrange: (a, ...o) => {
+      const l = isList(a) ? a : new List(arr(a));
+      spend(l.list.length / 10);
+      sortList(l.list, o);
+      return l;
+    },
+    sorted: (a, ...o) => fns.arrange(new List(arr(a)), ...o), // 원래 것은 그대로
+    shuffle: (a) => {
+      const l = isList(a) ? a : new List(arr(a));
+      shuffled(l.list);
+      return l;
+    },
+    pick: (a) => {
+      const l = arr(a);
+      if (!l.length) throw new ScriptError('ValueError', '비어 있어서 고를 수 없어요');
+      return l[Math.floor(Math.random() * l.length)];
+    },
+    sum: (a) => fix(arr(a).reduce((n, v) => n + num(v), 0)),
     abs: (a) => Math.abs(num(a)),
-    min: (...a) => Math.min(...a.map(num)),
-    max: (...a) => Math.max(...a.map(num)),
+    min: (...a) => Math.min(...many(a, 'min')),
+    max: (...a) => Math.max(...many(a, 'max')),
     round: (a) => Math.round(num(a)),
     int: (a) => Math.trunc(num(a)),
     random: (a, b) => (a === undefined ? Math.random() : b === undefined ? Math.random() * num(a) : num(a) + Math.random() * (num(b) - num(a))),
@@ -428,6 +607,26 @@ function* run(prog, world) {
         if (own(fns, e.v)) throw new ScriptError('TypeError', `${e.v}() 처럼 괄호를 붙여요`);
         throw new ScriptError('NameError', `${e.v} 이(가) 뭔지 몰라요.${near(e.v, [...Object.keys(world.roots), ...Object.keys(fns), ...world.vars.keys()])}`);
       }
+      case 'list':
+        return new List(e.items.map(ev));
+      case 'index': {
+        const o = ev(e.o);
+        const i = ev(e.i);
+        if (typeof i === 'string') return attrOf(o, i); // team["철수"]
+        const l = isList(o) ? o.list : arr(o);
+        return l[spot(l, i)];
+      }
+      case 'cut': {
+        const o = ev(e.o);
+        const l = arr(o).slice(e.a ? num(ev(e.a)) : 0, e.b ? num(ev(e.b)) : undefined);
+        return typeof o === 'string' ? l.join('') : new List(l);
+      }
+      case 'drop': {
+        const o = ev(e.o);
+        if (!isList(o)) return ev(e.e);
+        o.list.splice(spot(o.list, ev(e.i)), 1);
+        return null;
+      }
       case 'attr': {
         const a = attrOf(ev(e.o), e.v);
         if (a.call) throw new ScriptError('TypeError', `${e.v}() 처럼 괄호를 붙여요`);
@@ -449,14 +648,17 @@ function* run(prog, world) {
       case 'neg':
         return -num(ev(e.a));
       case 'not':
-        return !ev(e.a);
+        return !truth(ev(e.a));
       default: {
         const a = ev(e.a);
-        if (e.op === 'and') return a ? ev(e.b) : a;
-        if (e.op === 'or') return a || ev(e.b);
+        if (e.op === 'and') return truth(a) ? ev(e.b) : a;
+        if (e.op === 'or') return truth(a) ? a : ev(e.b);
         const b = ev(e.b);
-        if (e.op === '==') return a === b;
-        if (e.op === '!=') return a !== b;
+        if (e.op === '==') return same(a, b);
+        if (e.op === '!=') return !same(a, b);
+        if (e.op === 'in') return typeof b === 'string' ? b.includes(show(a)) : arr(b).some((q) => same(q, a));
+        if (e.op === '+' && isList(a) && isList(b)) return new List([...a.list, ...b.list]);
+        if (e.op === '+' && (isList(a) || isList(b)) && typeof a !== 'string' && typeof b !== 'string') throw new ScriptError('TypeError', '리스트에 하나 넣을 때는 a.append(5) 처럼 써요');
         if (e.op === '+' && (typeof a === 'string' || typeof b === 'string')) return (show(a) + show(b)).slice(0, 200);
         const x = num(a);
         const y = num(b);
@@ -467,6 +669,12 @@ function* run(prog, world) {
     }
   }
   const assign = (to, v) => {
+    if (to.k === 'index') {
+      const o = ev(to.o);
+      if (!isList(o)) throw new ScriptError('TypeError', `${show(o)} 은(는) [ ] 로 못 바꿔요. 내가 만든 리스트만 돼요`);
+      o.list[spot(o.list, ev(to.i))] = v;
+      return;
+    }
     if (to.k === 'attr') {
       const a = attrOf(ev(to.o), to.v);
       if (!a.set) throw new ScriptError('AttributeError', `${to.v} 은(는) 바꿀 수 없어요`);
@@ -475,7 +683,7 @@ function* run(prog, world) {
     }
     const r = rootOf(to.v);
     if (r && r.set) return r.set(num(v));
-    if (r || own(fns, to.v)) throw new ScriptError('TypeError', `${to.v} 은(는) 이미 있는 이름이에요. 다른 이름으로 지어요`);
+    if (r || (own(fns, to.v) && !SOFT.includes(to.v))) throw new ScriptError('TypeError', `${to.v} 은(는) 이미 있는 이름이에요. 다른 이름으로 지어요`);
     const vars = scope && !scope.globals.has(to.v) ? scope.vars : world.vars;
     if (!vars.has(to.v) && vars.size >= 100) throw new ScriptError('MemoryError', '변수가 너무 많아요');
     vars.set(to.v, v);
@@ -502,16 +710,16 @@ function* run(prog, world) {
         }
         const f = s.e.k === 'call' && fnOf(s.e.f);
         const v = f ? yield* callFn(f, s.e.args.map(ev)) : ev(s.e);
-        if (v !== null && s.e.k !== 'call') world.print(isObj(v) ? describe(v) : show(v));
-        else if (v !== null) world.print(show(v));
+        if (v !== null && s.e.k !== 'call') world.print(isObj(v) && !isList(v) ? describe(v) : show(v));
+        else if (v !== null && !(scope && isList(v))) world.print(show(v)); // 함수 안의 arrange(a) 는 조용히
       } else if (s.k === 'set') {
         const v = ev(s.e);
         assign(s.to, s.op === '=' ? v : ev({ k: 'bin', op: s.op[0], a: s.to, b: { k: 'val', v } }));
       } else if (s.k === 'if') {
-        const r = yield* exec(ev(s.c) ? s.body : s.other);
+        const r = yield* exec(truth(ev(s.c)) ? s.body : s.other);
         if (r) return r;
       } else if (s.k === 'while') {
-        while (ev(s.c)) {
+        while (truth(ev(s.c))) {
           const r = yield* exec(s.body);
           if (isObj(r)) return r;
           if (r === 'break') break;
@@ -559,6 +767,7 @@ function* run(prog, world) {
   }
   yield* exec(prog);
 }
+const SOFT = ['list', 'sum', 'pick', 'arrange', 'sorted', 'shuffle']; // 변수 이름으로 써도 되는 것
 const FUEL = 1500; // 한 틱에 하는 일의 양
 const describe = (o) =>
   `${o.name}  ` +
@@ -575,9 +784,10 @@ const SNIPS = [
   ['def 불꽃():', '함수 만들기. 불꽃() 으로 부른다'],
   ['function 불꽃():', '함수 만들기 (def 와 같다)'],
   ['for i in range(10):', '10번 반복'],
+  ['a = [1, 2, 3]', '리스트 만들기. a[0] 은 첫 번째'],
   ['while True:', '계속 반복 (stop() 으로 끄기)'],
 ];
-const FNS = { print: '글자 띄우기', wait: '몇 초 기다리기. wait(2) 는 2초 뒤에 다음 줄', sleep: 'wait 와 같다', range: '숫자 줄 세우기', random: '아무 숫자. random(1, 10)', sin: '사인 (각도는 0~360)', cos: '코사인 (각도는 0~360)', round: '반올림', min: '작은 쪽', max: '큰 쪽', abs: '음수를 양수로', len: '몇 개인지' };
+const FNS = { print: '글자 띄우기', wait: '몇 초 기다리기. wait(2) 는 2초 뒤에 다음 줄', sleep: 'wait 와 같다', range: '숫자 줄 세우기', random: '아무 숫자. random(1, 10)', sin: '사인 (각도는 0~360)', cos: '코사인 (각도는 0~360)', round: '반올림', min: '작은 쪽', max: '큰 쪽', abs: '음수를 양수로', len: '몇 개인지', list: '리스트로 만들기. list(range(5))', arrange: '작은 것부터 줄 세우기. arrange(a, "desc") 는 큰 것부터, arrange(team, "hp") 는 체력순', sorted: '줄 세운 새 리스트 (원래 것은 그대로)', shuffle: '마구 섞기', pick: '아무거나 하나 고르기', sum: '전부 더하기' };
 function complete(text, schema) {
   const lines = text.split('\n');
   const line = lines[lines.length - 1];
@@ -600,10 +810,11 @@ function complete(text, schema) {
   const roots = { ...schema };
   for (const m of text.matchAll(/for\s+([\p{L}_][\p{L}\p{N}_]*)\s+in\s+([\p{L}_][\p{L}\p{N}_]*)/gu)) roots[m[1]] = own(schema, m[2])?.item ? { d: `${m[2]} 하나`, attrs: schema[m[2]].item } : { d: '반복 변수' };
   for (const m of text.matchAll(/(?:^|\n)\s*([\p{L}_][\p{L}\p{N}_]*)\s*=[^=]/gu)) if (!own(roots, m[1])) roots[m[1]] = { d: '내가 만든 변수' };
+  for (const m of text.matchAll(/(?:^|\n)\s*([\p{L}_][\p{L}\p{N}_]*)\s*=\s*(?:\[|(?:list|arrange|sorted|shuffle)\()/gu)) if (!own(schema, m[1])) roots[m[1]] = { d: '내가 만든 리스트', attrs: LIST_HINT };
   const find = (path) => path.reduce((o, k, i) => (i ? own(o?.attrs, k) : own(roots, k)), null);
 
   const path = (/[\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}\p{N}_]*)*$/u.exec(line) || [''])[0];
-  if (!path && /[\d)"']$/.test(line)) return [];
+  if (!path && /[\d)\]"']$/.test(line)) return [];
   const parts = path.split('.');
   const word = parts.pop();
   const before = line.slice(0, line.length - path.length);
@@ -646,7 +857,7 @@ function complete(text, schema) {
         }
       };
       if (word && /[^\x00-\x7f]/.test(word)) dig(schema, '', 0);
-      for (const [k, d] of [...SNIPS, ...(boss ? [[`if enemy.${boss}.hp < 1000:`, '체력이 적으면']] : [])]) add(k, { d }, k + '\n    ');
+      for (const [k, d] of [...SNIPS, ...(boss ? [[`if enemy.${boss}.hp < 1000:`, '체력이 적으면']] : [])]) add(k, { d }, k.endsWith(':') ? k + '\n    ' : k);
     }
   }
   return out.sort((a, b) => a.r - b.r).slice(0, 80);
@@ -662,4 +873,4 @@ function namesIn(o, out = new Set()) {
   return out;
 }
 
-module.exports = { namesIn, INF, ScriptError, lex, parse, run, show, complete };
+module.exports = { isList, packList, unpackList, LIST_HINT, namesIn, INF, ScriptError, lex, parse, run, show, complete };

@@ -4580,6 +4580,7 @@ export default function PartyPage() {
             }
 
             if (myS?.drv) txt(ctx, `${myS.drv[2]} 조종 중 · SPACE 돌진 · Q 끝내기`, W / 2, H - 150, 22, '#4dff9a', 'center', INK, 'title', 7);
+            else if (myS?.ctl === 'stop' && !s.pvp) txt(ctx, '얼어붙었다!', W / 2, H / 2 - 110, 24, '#7fd8ff', 'center', INK, 'title', 7);
             else if (myS?.ctl === 'drive') txt(ctx, '빌더가 나를 조종하는 중!', W / 2, H / 2 - 110, 22, '#4dff9a', 'center', INK, 'title', 7);
 
             // 내 스킬바 (관전 중에는 관전 안내가 그 자리에 나온다)

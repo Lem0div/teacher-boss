@@ -2050,11 +2050,12 @@ function hitMinion(party, m, dmg, owner, now) {
   }
 }
 
+const { thaw } = require('./runner');
 function updateMinions(party, now, dt) {
   SUMMON.updateFoes(party, dt);
   const alive = alivePlayers(party);
   for (const m of party.minions) {
-    if (m.dead) continue;
+    if (m.dead || party.bt < m.halt) continue;
     if (m.kind === 3) {
       m.x += m.vx * dt;
       continue;
@@ -2611,9 +2612,11 @@ function update(party, now, dt) {
       b.streams = b.streams.filter((s) => s.left > 0);
     }
 
+    thaw(party.bullets, bt); // 코드 창의 freeze(bullets, 초)
     // 보스 탄 이동 (유도탄은 가까운 플레이어 쪽으로 천천히 꺾임)
     const alive = alivePlayers(party);
     for (const bl of party.bullets) {
+      if (bl.hold) continue;
       if (bl.hom && bt < bl.hom.until && alive.length) {
         let t = alive[0];
         let td = Infinity;

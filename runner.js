@@ -1,12 +1,43 @@
 // 코드 창에서 친 코드를 돌리는 부분. 전투(devtool.js)와 교실(homecode.js)이 같이 쓴다
 //   world(ctx, p, now) -> { roots, vars, print },  ctx 는 파티나 교실
 const SHARE = require('./share');
-const { INF, ScriptError, namesIn, parse, run } = require('./shared/script');
+const { INF, ScriptError, namesIn, parse, run, isList, packList, unpackList, LIST_HINT } = require('./shared/script');
 const MAX_TEXT = 3000;
 const MAX_JOBS = 5; // 동시에 도는 코드 수 (스킬은 따로 센다)
 const MAX_SKILLS = 8;
 const MAX_SHARE = 30000; // export 하나의 크기 (글자)
 const TAKEN = { W: '이동', A: '이동', S: '이동', D: '이동', R: '코드 창' };
+
+// freeze(대상, 초). find 는 이름만 썼을 때 찾는 것, all 은 freeze(game, 초)
+//   대상은 halt(초) 를 가진 것이거나 (선생님, 사람, 소환수, 공, 탄 하나), 여럿이면 items()
+const freezeRoot = (vals, find, all) => ({
+  d: '얼리기. freeze(enemy, 2) 는 2초 동안 멈춤. 0 이면 풀기', top: true, words: 'new', vals,
+  call: (o, s = 2) => {
+    if (typeof o === 'number' || o === undefined || o === null) throw new ScriptError('TypeError', 'freeze(enemy, 2) 처럼 누구를 몇 초 얼릴지 써요. 그냥 기다리는 것은 wait(2)');
+    if (typeof s !== 'number') throw new ScriptError('TypeError', '몇 초인지 숫자로 써요. freeze(enemy, 2)');
+    const t = typeof o === 'string' ? find(o) : o;
+    const secs = Math.max(0, Math.min(600, s));
+    if (t && t.name === 'game') return void all(secs);
+    const list = t && t.items ? t.items() : [t];
+    if (list.some((q) => !q || !q.halt)) throw new ScriptError('TypeError', `${t && t.name ? t.name : typeof o === 'string' ? o : '그것'} 은(는) ${t && t.miss ? t.miss('').replace(/^\s*은\(는\) /, '') : '못 얼려요. freeze(enemy, 2), freeze(team.철수, 2), freeze(bullets, 2) 처럼 써요'}`);
+    for (const q of list) q.halt(secs);
+  },
+});
+// 날아가는 탄: 속도를 적어 뒀다가 풀릴 때 돌려준다. t 는 지금 시각
+const holdShot = (q, until) => {
+  if (!q.hold) q.hold = { vx: q.vx, vy: q.vy };
+  q.hold.until = until;
+  q.vx = q.vy = 0;
+};
+const thaw = (list, t) => {
+  for (const q of list)
+    if (q.hold) {
+      if (t >= q.hold.until) {
+        [q.vx, q.vy] = [q.hold.vx, q.hold.vy];
+        q.hold = null;
+      } else q.vx = q.vy = 0;
+    }
+};
 
 module.exports = ({ world, ready, push, awake }) => {
   const reset = (p) => Object.assign(p, { vars: new Map(), jobs: [], binds: new Map(), coding: false, codeAt: 0, codeN: 0 });
@@ -45,6 +76,10 @@ module.exports = ({ world, ready, push, awake }) => {
       const v = p.vars.get(k);
       if (Object.hasOwn(vars, k) || v === undefined) continue;
       if (plainValue(v)) vars[k] = v;
+      else if (isList(v)) {
+        const l = packList(v);
+        if (l) vars[k] = l;
+      }
       else if (v.fn) {
         const bad = v.fn.params.find((q) => q.def !== undefined && !plainValue(q.def));
         if (bad) throw new ScriptError('TypeError', `${k}( ) 의 ${bad.v} 기본값이 숫자나 글자가 아니라서 못 올려요`);
@@ -89,7 +124,7 @@ module.exports = ({ world, ready, push, awake }) => {
       let main = null;
       for (const [k, x] of Object.entries(structuredClone(got.vars))) {
         const to = k === v ? as : k;
-        const f = x && x.fn ? { name: to, attrs: {}, fn: x.fn } : x;
+        const f = x && x.fn ? { name: to, attrs: {}, fn: x.fn } : unpackList(x);
         put(to, f);
         if (k === v && as !== v && namesIn(x.fn.body).has(v)) put(v, { ...f, name: v }); // 자기를 다시 부르는 함수
         if (k === v) main = f;
@@ -196,8 +231,9 @@ module.exports = ({ world, ready, push, awake }) => {
       );
     const { roots } = world(ctx, p, now);
     const mine = [...p.vars].filter(([k, v]) => v && v.fn && !Object.hasOwn(roots, k)).map(([k, v]) => [k, { d: '내가 만든 함수', fn: true, top: true, noarg: !v.fn.params.length }]);
+    for (const [k, v] of p.vars) if (isList(v) && !Object.hasOwn(roots, k)) mine.push([k, { d: `내가 만든 리스트 (${v.list.length}개)`, attrs: LIST_HINT }]);
     const io = {
-      export: { d: '함수 올려 두기. export 불꽃', word: true, vals: mine.map(([k]) => [k, '내가 만든 함수']) },
+      export: { d: '함수 올려 두기. export 불꽃', word: true, vals: mine.filter(([, q]) => q.fn).map(([k]) => [k, '내가 만든 함수']) },
       import: { d: '올려 둔 함수 받기. import 불꽃', word: true, vals: SHARE.names().map((k) => [k, '올려 둔 함수']) },
       unexport: { d: '올려 둔 함수 지우기', word: true, vals: SHARE.names().map((k) => [k, '올려 둔 함수']) },
     };
@@ -205,3 +241,4 @@ module.exports = ({ world, ready, push, awake }) => {
   }
   return { reset, say, code, press, binds, update, info, skillRoot };
 };
+Object.assign(module.exports, { freezeRoot, thaw, holdShot });
