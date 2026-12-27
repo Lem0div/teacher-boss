@@ -1,5 +1,6 @@
 // 빌더의 summon: 지금까지 나온 것을 적이나 아군으로 부른다. 부른 뒤에도 편을 바꿀 수 있다
 // 적은 party.minions 의 kind 4, 아군은 look 이 있는 party.allies (움직임과 때리기는 necro.js). s 에 어떤 녀석인지 들어 있다
+const TRICK = require('./trick');
 const FOE = 4;
 const MAX = { teacher: 6, hero: 8, small: 12, all: 48 }; // 한 편에 따로 그리는 수. 넘으면 합쳐져서 그만큼 세진다
 const TYPE = {
@@ -129,14 +130,25 @@ module.exports = ({ C, SHOT, jobIndex, TEACHERS, JOBS, pushBullet, alivePlayers,
       const p = near(alive, u);
       const d = Math.hypot(p.x - u.x, p.y - u.y) || 1;
       const [dx, dy] = [(p.x - u.x) / d, (p.y - u.y) / d];
+      const to = TRICK.unitGoal(party, u);
+      if (to) {
+        // 코드로 정한 움직임이나 직접 조종
+        const q = Math.hypot(to[0] - u.x, to[1] - u.y);
+        const v = Math.min(Math.max(220, t.speed * 1.6), q * 6);
+        const k2 = Math.min(1, dt * 5);
+        u.vx += ((q ? (to[0] - u.x) / q : 0) * v - u.vx) * k2;
+        u.vy += ((q ? (to[1] - u.y) / q : 0) * v - u.vy) * k2;
+      }
       const go = u.s.still ? 0 : t.dist ? Math.max(-1, Math.min(1, (d - t.dist) / 60)) : 1;
       const side = u.s.still || !t.dist ? 0 : (u.id % 2 ? 1 : -1) * 0.6;
       const k = Math.min(1, dt * 2.5);
-      u.vx += ((dx * go - dy * side) * t.speed - u.vx) * k;
-      u.vy += ((dy * go + dx * side) * t.speed - u.vy) * k;
+      if (!to) {
+        u.vx += ((dx * go - dy * side) * t.speed - u.vx) * k;
+        u.vy += ((dy * go + dx * side) * t.speed - u.vy) * k;
+      }
       // 서로 겹치지 않게 살짝 밀어낸다
       const o = near(party.minions.filter((m) => m !== u && m.kind === FOE), u);
-      if (o && !u.s.still) {
+      if (o && !to && !u.s.still) {
         const q = Math.hypot(o.x - u.x, o.y - u.y) || 1;
         if (q < (u.r + o.r) * 0.9) {
           u.vx += ((u.x - o.x) / q) * 260 * dt;

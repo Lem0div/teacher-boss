@@ -1,6 +1,7 @@
 // 빌더의 코드 창 (R, 언제나). 여기 적힌 것만 읽고 바꿀 수 있다. 말은 shared/script.js 가 해석한다
 const { INF, ScriptError, parse, run, show } = require('./shared/script');
 const Gun = require('./shared/gun');
+const TRICK = require('./trick');
 const MAX_TEXT = 3000;
 const MAX_JOBS = 5; // 동시에 도는 코드 수
 const MAX_SHOTS = 300;
@@ -18,11 +19,13 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
     p.codeAt = 0;
     p.codeN = 0;
     p.ctl = null; // PVP 코드 보스가 조종하는 중 { mode, until }
+    TRICK.resetPlayer(p);
     p.ctlFree = 0; // 이때까지는 다시 조종 못 한다
   };
   const fresh = () => ({ damage: 1, speed: 1, cooldown: 1, attack: true, guard: true, bulletSpeed: 1, bulletSize: 1 });
   const resetParty = (party) => {
     party.mod = fresh();
+    party.trick = TRICK.fresh();
     party.bug = { on: false, until: 0, at: BUG.first };
     party.cap = Infinity; // 코드 보스가 코드로 회복할 수 있는 한계
   };
@@ -35,17 +38,7 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
     if (!all.includes(v)) throw new ScriptError('ValueError', `움직임은 ${all.map((k) => `"${k}"`).join(', ')} 중에 골라요`);
     return v;
   };
-  // o 가 me 를 기준으로 갈 곳
-  function goal(mode, o, me, t) {
-    if (mode === 'follow') return [me.x, me.y];
-    if (mode === 'away') return [o.x * 2 - me.x + 1, o.y * 2 - me.y];
-    if (mode === 'circle') {
-      const a = Math.atan2(o.y - me.y, o.x - me.x) + 0.7;
-      return [me.x + Math.cos(a) * 260, me.y + Math.sin(a) * 260];
-    }
-    if (mode === 'shake') return [o.x + (Math.floor(t * 1.4) % 2 ? 400 : -400), o.y];
-    return [o.x + (mode === 'left' ? -400 : mode === 'right' ? 400 : 0), o.y + (mode === 'up' ? -400 : mode === 'down' ? 400 : 0)];
-  }
+  const { goal } = TRICK;
   // 보스가 갈 곳 (b.mv = { mode, id } 또는 { x, y })
   function path(party) {
     const b = party.boss;
@@ -60,6 +53,20 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
   // 조종당하는 도전자의 방향키. 조종이 아니면 null
   function steer(party, p, now) {
     if (!p.ctl) return null;
+    if (p.ctl.mode === 'drive') {
+      // 빌더의 control: 내 몸은 가만히 있고, 조종당하는 친구는 빌더의 방향키로 움직인다
+      const by = party.players.get(p.ctl.by);
+      if (!by || !by.drive || !party.boss || party.show || party.status !== 'playing') {
+        if (by && by.drive) TRICK.release(party, by);
+        else {
+          p.ctl = null;
+          p.ep++;
+        }
+        return null;
+      }
+      p.autoAt = 0;
+      return by === p ? {} : by.input;
+    }
     if (now >= p.ctl.until || !party.boss || party.show || bugged(party)) {
       p.ctl = null;
       p.ep++; // 화면이 서버의 위치에서 다시 시작하게
@@ -208,12 +215,16 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
     return { roots, vars: p.vars, print };
   }
 
+  const short = (k) => k.name.replace(' 선생님', '').replace('악몽 ', '');
   function world(party, p, now) {
     if (party.pvp) return bossWorld(party, p, now);
     const b = party.boss;
     const m = party.mod;
     const player = (q, name) => ({
       name,
+      pos: q,
+      put: (x, y) => tele(q, x, y),
+      drive: { k: 'p', o: q, name: q === p ? '나' : shownName(q.name) },
       attrs: {
         hp: {
           d: '체력', vals: HPS, get: () => q.hp,
@@ -231,7 +242,24 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
         invincible: { d: '무적 (초)', vals: SECS, get: () => Math.max(0, (q.invUntil - now) / 1000), set: (v) => (q.invUntil = now + clamp(v, 0, 1e6) * 1000) },
         x: { d: '가로 위치 (0~1600)', vals: [['800', '가운데']], get: () => q.x, set: (v) => tele(q, v, q.y) },
         y: { d: '세로 위치 (0~1200)', vals: [['600', '가운데']], get: () => q.y, set: (v) => tele(q, q.x, v) },
+        size: field('크기 (배). 맞는 범위도 같이', q, 'size', 0.3, 6, SIZES),
+        look: lookOf(() => q.look, (v) => (q.look = v)),
+        say: sayOf('p', () => q.id),
       },
+    });
+    const SIZES = [['0.4', '꼬마'], ['1', '원래대로'], ['3', '거인']];
+    const LOOKS = [...SUMMON.KINDS.filter((k) => k.look).map((k) => [`"${short(k)}"`, `${k.name} 모습으로`]), ['"normal"', '원래대로']];
+    const lookOf = (get, set) => ({
+      d: '변신 (모습만 바뀜)', text: true, vals: LOOKS, get: () => get() || 'normal',
+      set: (v) => {
+        const k = v === 'normal' || v === '' ? null : SUMMON.find(v);
+        if (k !== null && !(k && k.look)) throw new ScriptError('ValueError', `그런 모습은 없어요. "수학", "해골", "로봇", "normal" 처럼 써요`);
+        set(k ? k.look : '');
+      },
+    });
+    const sayOf = (kind, who) => ({
+      d: '말풍선 띄우기', vals: [['"숙제 없다!"', ''], ['"살려줘"', '']],
+      call: (v = '') => void (party.events.filter((e) => e[0] === 'bub').length < 12 && party.events.push(['bub', kind, who(), show(v).slice(0, 30)])),
     });
     const tele = (q, x, y) => {
       q.x = clamp(x, 20, C.W - 20);
@@ -253,6 +281,9 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
     const boss = {
       name: bossName,
       del: wipe,
+      pos: b,
+      put: (x, y) => { boss.attrs.x.set(x); boss.attrs.y.set(y); },
+      drive: { k: 'b', o: b, name: party.teacher.name },
       attrs: {
         hp: { d: '체력', vals: [['1', '한 대만 치면 끝'], ['0', '바로 이기기'], [`enemy.${bossName}.max_hp / 2`, '절반'], ['inf', '무한']], get: () => b.hp, set: (v) => { if (surviving(party) && v > 0) throw new ScriptError('ValueError', '이 상대는 버티기라서 time_left 를 바꿔요 (0은 돼요)'); b.hp = clamp(v, 0, INF); b.maxHp = Math.max(b.maxHp, b.hp); } },
         max_hp: field('최대 체력', b, 'maxHp', 1, INF, HPS, (v) => (b.hp = Math.min(b.hp, v))),
@@ -271,6 +302,9 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
         },
         x: { d: '가로 위치 (0~1600)', vals: [['800', '가운데'], ['me.x', '내 자리']], get: () => b.x, set: (v) => { b.x = b.tx = clamp(v, C.BOSS_R, C.W - C.BOSS_R); } },
         y: { d: '세로 위치 (0~1200)', vals: [['600', '가운데'], ['me.y', '내 자리']], get: () => b.y, set: (v) => { b.y = b.ty = clamp(v, C.BOSS_R, C.H - C.BOSS_R); } },
+        size: field('크기 (배). 맞는 범위도 같이', party.trick, 'size', 0.3, 3, SIZES),
+        look: lookOf(() => party.trick.look, (v) => (party.trick.look = v)),
+        say: sayOf('b', () => 0),
         phase: read('지금 페이즈', () => b.phase + 1),
       },
     };
@@ -288,9 +322,11 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
     const minion = (q) => ({ name: 'minion', del: () => { if (!q.dead) gone(q.x, q.y, 'minion'); q.dead = true; }, attrs: { hp: field('체력', q, 'hp', 1, INF), x: field('가로 위치', q, 'x', 0, C.W), y: field('세로 위치', q, 'y', 0, C.H), size: field('크기', q, 'r', 4, 200) } });
     const live = () => party.minions.filter((q) => !q.dead && q.kind !== 3);
 
+    const hidden = (attrs) => Object.fromEntries(Object.entries(attrs).map(([k, a]) => [k, { ...a, hide: true }])); // enemy.x 처럼 짧게 써도 된다
+    const flag = (d, k) => ({ d: `${d} (True, False)`, vals: [['True', '켜기'], ['False', '끄기']], get: () => party.trick[k], set: (v) => (party.trick[k] = !!v) });
     const roots = {
       me: { d: '나', ...player(p, 'me'), del: () => { if (p.state === 'alive') { gone(p.x, p.y, 'me'); p.hp = 0; killCheck(party, p, now); } } },
-      enemy: { name: 'enemy', d: '적 (선생님)', del: wipe, attrs: { [bossName]: { d: '지금 싸우는 상대', ...boss } } },
+      enemy: { name: 'enemy', d: '적 (선생님)', del: wipe, pos: b, put: boss.put, drive: boss.drive, attrs: { ...hidden(boss.attrs), [bossName]: { d: '지금 싸우는 상대', ...boss } } },
       weapon: {
         name: 'weapon', d: '내 기본 공격',
         attrs: {
@@ -327,6 +363,18 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
           size: scale('탄 크기 (배)', 'bulletSize', 0.2, 10, [['0.2', '아주 작게'], ['1', '원래대로'], ['3', '크게']], (k) => party.bullets.forEach((q) => (q.r = Math.max(1, Math.round(q.r * k))))),
           count: read('지금 몇 개', () => party.bullets.length),
           clear: { d: '전부 지우기', noarg: true, call: () => { party.bullets = []; } },
+          go: {
+            d: '날아가던 탄의 방향 바꾸기', vals: [['"back"', '선생님에게 되돌리기 (아프지는 않음)'], ['"away"', '나한테서 멀어지게'], ['"follow"', '나한테 오게... 진짜?'], ['"circle"', '내 둘레를 돌게'], ['"stop"', '그 자리에 멈추기']],
+            call: (v) => {
+              if (!['back', 'away', 'follow', 'circle', 'stop'].includes(v)) throw new ScriptError('ValueError', 'bullets.go("back") 처럼 back, away, follow, circle, stop 중에 골라요');
+              for (const q of party.bullets) {
+                const sp = Math.max(120, Math.hypot(q.vx, q.vy));
+                const o = v === 'back' ? b : p;
+                const a = Math.atan2(o.y - q.y, o.x - q.x) + (v === 'away' ? Math.PI : v === 'circle' ? Math.PI / 2 : 0);
+                [q.vx, q.vy] = v === 'stop' ? [0, 0] : [Math.cos(a) * sp, Math.sin(a) * sp];
+              }
+            },
+          },
         },
       },
       minions: { name: 'minions', d: '선생님이 부른 것들', items: () => live().map(minion), item: minion, attrs: { count: read('지금 몇 개', () => live().length), clear: { d: '전부 없애기', noarg: true, call: () => { for (const q of live()) q.dead = true; } } } },
@@ -336,6 +384,11 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
         attrs: {
           score: field('점수', party, 'score', 0, 1e9, [['99999', '']]),
           freeze: { d: '시간 정지 (초)', vals: SECS, get: () => Math.max(0, (party.freezeUntil - now) / 1000), set: (v) => (party.freezeUntil = now + clamp(v, 0, 1e6) * 1000) },
+          speed: field('게임 빠르기 (배). 사람은 그대로', party.trick, 'speed', 0.1, 3, [['0.3', '느린 화면'], ['1', '원래대로'], ['2', '2배']]),
+          flip: flag('화면 거꾸로 뒤집기', 'flip'),
+          dark: flag('불 끄기 (둘레만 보임)', 'dark'),
+          ice: flag('빙판 바닥 (모두 미끄러짐)', 'ice'),
+          zoom: field('화면 확대 (배)', party.trick, 'zoom', 0.5, 2.5, [['0.6', '멀리서'], ['1', '원래대로'], ['2', '가까이']]),
           time: read('싸운 시간 (초)', () => Math.round((now - party.startedAt) / 100) / 10),
         },
       },
@@ -345,7 +398,7 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
     };
     [...party.players.values()].forEach((q) => {
       let k = id(shownName(q.name));
-      while (Object.hasOwn(roots.team.attrs, k)) k += '_2';
+      for (let i = 2, base = k; Object.hasOwn(roots.team.attrs, k); i++) k = `${base}_${i}`;
       roots.team.attrs[k] = { d: q === p ? '나' : '친구', ...player(q, k) };
     });
     for (const [k, d] of [['fire', '유도탄 쏘기'], ['laser', '레이저 쏘기'], ['bomb', '폭탄 떨어뜨리기'], ['heal', '모두 회복 (최대 5)'], ['shield', '모두 무적 (최대 4초)']])
@@ -388,6 +441,9 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
     const SIDE = [['"ally"', '아군으로'], ['"enemy"', '적으로']];
     const summoned = (u) => ({
       name: 'summon',
+      pos: u,
+      put: (x, y) => Object.assign(u, { x: clamp(x, 0, C.W), y: clamp(y, 0, C.H) }),
+      drive: { k: 'u', get o() { return u; }, get name() { return u.s.name; } },
       del: () => { if (!u.dead) gone(u.x, u.y, u.s.name); SUMMON.remove(party, u); },
       attrs: {
         name: read('누구인지', () => u.s.name),
@@ -396,11 +452,52 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
         damage: { d: '데미지 (배)', vals: MULS, get: () => u.power, set: (v) => { if (u.kind !== SUMMON.FOE) pierce(v); SUMMON.setPower(u, clamp(v, 0, INF)); } },
         x: field('가로 위치', u, 'x', 0, C.W),
         y: field('세로 위치', u, 'y', 0, C.H),
+        size: field('크기 (숫자. 보통 18, 큰 녀석은 40)', u, 'r', 6, 200, [['18', '작게'], ['40', '보통 선생님'], ['120', '거인']]),
+        move: { d: '움직임', text: true, vals: [...MOVES, ['"normal"', '원래대로']], get: () => (u.mv ? u.mv.mode || 'go' : 'normal'), set: (v) => (u.mv = modeOf(v) === 'normal' ? null : { mode: v, id: p.id }) },
+        go: {
+          d: '그 자리로 가서 서 있기 go(가로, 세로)', vals: [['800, 600', '가운데'], ['me.x, me.y', '내 자리']],
+          call: (x, y) => {
+            if (typeof x !== 'number' || typeof y !== 'number') throw new ScriptError('TypeError', 'go(800, 600) 처럼 숫자 두 개를 넣어요');
+            u.mv = { x: clamp(x, 20, C.W - 20), y: clamp(y, 20, C.H - 20) };
+          },
+        },
+        say: sayOf('u', () => `${u.kind === SUMMON.FOE ? 'm' : 'a'}${u.id}`),
       },
     });
+    // 여럿을 한 번에: 읽으면 첫 번째 것, 바꾸면 전부. summons.x = 800, summon.수학.x += 100
+    const group = (name, d, list) => {
+      const all = list.map(summoned);
+      const one = all[0] || summoned({ s: {} });
+      const attrs = {};
+      for (const [k, a] of Object.entries(one.attrs)) {
+        attrs[k] = { ...a };
+        if (a.get) attrs[k].get = () => (all.length ? one.attrs[k].get() : a.text || k === 'name' ? 'None' : 0);
+        if (a.set) attrs[k].set = (v) => { for (const o of all) o.attrs[k].set(v); };
+        if (a.call) attrs[k].call = (...v) => { for (const o of all) o.attrs[k].call(...v); };
+      }
+      return { name, d, attrs, del: () => { for (const o of all) o.del(); }, items: () => all, item: summoned, ...(all.length ? { pos: one.pos, put: one.put, drive: one.drive } : {}) };
+    };
+    const byKind = new Map();
+    for (const u of SUMMON.all(party)) byKind.set(u.s, [...(byKind.get(u.s) || []), u]);
+    const named = {};
+    for (const [s, list] of byKind) {
+      const k = id(short(s));
+      named[k] = group(k, `소환한 ${s.name}${list.length > 1 ? ` 전부 (${list.length})` : ''}`, list);
+      named[s.id] = { ...named[k], hide: true };
+      if (list.length > 1) list.slice(0, 12).forEach((u, i) => (named[`${k}_${i + 1}`] = group(`${k}_${i + 1}`, `${i + 1}번째 ${s.name}`, [u])));
+    }
+    const miss = (k) => {
+      const s = SUMMON.find(k.replace(/_\d+$/, ''));
+      return s ? `${k} 은(는) 아직 안 불렀어요. summon("${short(s)}") 부터 해요` : `소환한 것 중에 ${k} 이(가) 없어요. ${Object.keys(named).filter((n) => !named[n].hide).slice(0, 8).join(', ') || 'summon("수학") 처럼 먼저 불러요'}`;
+    };
+    Object.assign(roots.summon, { name: 'summon', attrs: named, miss });
+    const every = group('summons', '', SUMMON.all(party));
     roots.summons = {
-      name: 'summons', d: '내가 소환한 것들', items: () => SUMMON.all(party).map(summoned), item: summoned,
+      ...every,
+      d: '내가 소환한 것들',
       attrs: {
+        ...every.attrs,
+        ...Object.fromEntries(Object.entries(named).map(([k, o]) => [k, { ...o, hide: true }])),
         count: read('지금 몇 명', () => SUMMON.all(party).reduce((n, u) => Math.min(INF, n + u.n), 0)),
         side: { d: '전부 편 바꾸기', text: true, vals: SIDE, get: () => SUMMON.all(party).map((u) => (u.kind === SUMMON.FOE ? 'enemy' : 'ally')).filter((v, i, l) => l.indexOf(v) === i).join(', ') || 'None', set: (v) => { const s = sideOf(v); for (const u of SUMMON.all(party)) SUMMON.turn(party, u, s, p); } },
         clear: { d: '전부 돌려보내기', noarg: true, call: () => { for (const u of SUMMON.all(party)) SUMMON.remove(party, u); } },
@@ -417,6 +514,48 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
         if (clears[o.name] && !p.again) print(`${o.name} 삭제됨`);
       },
     };
+    // ---------- 장난 ----------
+    const thing = (o, how) => {
+      if (!o || !o.pos) throw new ScriptError('TypeError', `${o && o.name ? o.name : show(o === undefined ? null : o)} 은(는) 안 돼요. ${how} 처럼 써요`);
+      return o;
+    };
+    roots.control = {
+      d: '직접 조종하기. 끝내려면 Q 나 control()', top: true,
+      vals: [['enemy', '선생님을 조종'], ...Object.keys(roots.team.attrs).filter((k) => roots.team.attrs[k].pos !== p).map((k) => [`team.${k}`, '친구를 조종 (30초)']), ...Object.keys(named).filter((k) => !named[k].hide).map((k) => [`summon.${k}`, named[k].d])],
+      call: (o) => {
+        if (o === undefined || o === null || (o.pos && o.pos === p)) return void TRICK.release(party, p);
+        thing(o, 'control(enemy)');
+        if (p.state !== 'alive') return;
+        if (party.show) throw new ScriptError('RuntimeError', '선생님의 특별 능력이 끝난 다음에 해요');
+        const d = o.drive;
+        if (d.k === 'p' && (d.o.state !== 'alive' || d.o.away)) throw new ScriptError('ValueError', `${d.name} 은(는) 지금 쓰러져 있어요`);
+        if (d.k === 'p' && (d.o.drive || (d.o.ctl && d.o.ctl.by !== p.id))) throw new ScriptError('ValueError', `${d.name} 은(는) 지금 조종할 수 없어요`);
+        TRICK.drive(party, p, { k: d.k, o: d.o, name: d.name }, now);
+        print(`${d.name} 조종 시작! WASD 로 움직이고 SPACE 로 돌진, Q 로 끝`);
+      },
+    };
+    roots.swap = {
+      d: '둘의 자리 바꾸기. swap(me, enemy)', top: true, vals: [['me, enemy', '나와 선생님'], ...Object.keys(roots.team.attrs).filter((k) => roots.team.attrs[k].pos !== p).map((k) => [`me, team.${k}`, '나와 친구'])],
+      call: (a, c) => {
+        const [o, q] = [thing(a, 'swap(me, enemy)'), thing(c, 'swap(me, enemy)')];
+        const [x, y, x2, y2] = [o.pos.x, o.pos.y, q.pos.x, q.pos.y];
+        o.put(x2, y2);
+        q.put(x, y);
+        // 겹쳐서 다치지 않게 잠깐 무적
+        for (const t of [o.pos, q.pos]) if (t.invUntil != null) t.invUntil = Math.max(t.invUntil, now + 800);
+        party.events.push(['warp', Math.round(x), Math.round(y), Math.round(x2), Math.round(y2)]);
+      },
+    };
+    roots.rewind = {
+      d: '모두의 자리와 체력을 몇 초 전으로 (최대 10)', top: true, vals: [['3', '3초 전'], ['10', '10초 전']],
+      call: (v = 3) => {
+        if (typeof v !== 'number') throw new ScriptError('TypeError', 'rewind(3) 처럼 몇 초인지 숫자를 넣어요');
+        const s = TRICK.rewind(party, clamp(v, 0.3, 10), surviving(party));
+        party.events.push(['rew']);
+        if (!p.again) print(`${Math.round(s * 10) / 10}초 전으로!`);
+      },
+    };
+    roots.dance = { d: '선생님까지 다 같이 춤추기 (초)', top: true, vals: [['5', ''], ['20', '']], call: (v = 5) => { party.trick.dance = party.bt + clamp(typeof v === 'number' ? v : 5, 0, 60); } };
     // 로봇 부하: 네크로맨서의 해골처럼 안 죽고 수 제한이 없다
     for (const [k, d, big] of [['robot', '로봇 부하 부르기. 숫자만큼 (안 죽고, 몇 대든)', false], ['titan', '대왕 로봇 부르기. 숫자만큼 (몇 대든)', true]])
       roots[k] = {
@@ -502,6 +641,7 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
       if (p.codeN === 21) say(party, p, '너무 빨라요! 조금 있다가 다시 쳐요', 1);
       return false;
     }
+    if (p.state !== 'alive' && !party.pvp) say(party, p, '지금 쓰러져 있어서 스킬이나 소환은 안 나가요', 1);
     let prog;
     try {
       prog = parse(text);
@@ -542,7 +682,7 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
     const val = (v) => (typeof v === 'number' ? (Math.abs(v) >= INF ? 'inf' : Math.round(v * 100) / 100) : v);
     const tree = (attrs, blank) =>
       Object.fromEntries(
-        Object.entries(attrs).map(([k, a]) => {
+        Object.entries(attrs).filter(([, a]) => !a.hide).map(([k, a]) => {
           const e = { d: a.d };
           if (a.vals) e.vals = a.vals;
           if (a.call) Object.assign(e, { fn: true, noarg: a.noarg, top: a.top });

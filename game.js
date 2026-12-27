@@ -4,6 +4,7 @@
 const Seat = require('./seat');
 const Roll = require('./shared/roll');
 const M = require('./shared/movement');
+const TRICK = require('./trick');
 const Gun = require('./shared/gun');
 const SHOW = require('./shows');
 // 넓은 맵에 맞게 플레이어 총알의 속도와 사거리를 여기서 한 번에 키운다 (jobs.js 숫자 x SHOT_FAST)
@@ -512,6 +513,7 @@ function stopShoot(party, id) {
 const dashOf = (p) => (p.kk ? Roll.dash('dash', p.kk.dash, p.kk.rate) : Roll.dash(p.perk, p.roll.perk, p.roll.rate));
 function dash(party, id, now) {
   const p = getP(party, id);
+  if (p && p.drive) return TRICK.lunge(party, p, now);
   if (!canAct(party, p) || p.ctl || SHOW.is(party, 'type') || p.dashFull - now > (dashOf(p).max - 1) * dashOf(p).cd + DASH_SLACK) return false;
   if (p.dashLeft > 0 && now - p.autoAt >= AUTO_MS) return false;
   if (!M.startDash(p, p.input)) return false;
@@ -531,6 +533,10 @@ const cdOf = (p, spec) => (spec.less ? Math.max(spec.min || 10, spec.cd - Math.f
 const isAuto = (p, spec) => !!spec.less && cdOf(p, spec) <= AUTO_CD;
 function skill(party, id, key, angle, now) {
   const p = getP(party, id);
+  if (p && p.drive && key === 'q') {
+    TRICK.release(party, p); // 직접 조종 끝내기
+    return false;
+  }
   if (!canAct(party, p) || inIntro(party) || SHOW.is(party, 'type')) return false;
   if (typeof angle !== 'number' || !isFinite(angle)) angle = -Math.PI / 2;
 
@@ -1949,7 +1955,7 @@ function moveBoss(party, dt) {
   } else if (b.mv) {
     // 코드 창에서 바꾼 움직임
     [tx, ty] = DEV.path(party);
-    spd = spd || C.BOSS_SPEED * party.mod.speed;
+    spd = TRICK.driven(party) ? Math.max(spd, 330) : spd || C.BOSS_SPEED * party.mod.speed;
   } else if (bt >= b.retarget || Math.hypot(b.tx - b.x, b.ty - b.y) < 14) {
     pickTarget(party);
     tx = b.tx;
@@ -2426,7 +2432,7 @@ function updateIdle(party, dt) {
   // 가만히 있어야 하거나 자리를 지켜야 하는 때는 세지 않는다
   const wait = party.pvp || t.dummy || t.survive || party.show || party.seal || party.bt < b.trans || party.bt < b.stun || hasHazard(party, ['mugung', 'tiles', 'gaze', 'share', 'spread', 'wave']);
   for (const p of party.players.values()) {
-    if (p.state !== 'alive' || p.away || p.coding || !p.idleAt || Math.hypot(p.x - p.idleAt.x, p.y - p.idleAt.y) > IDLE.far) {
+    if (p.state !== 'alive' || p.away || p.coding || p.ctl || !p.idleAt || Math.hypot(p.x - p.idleAt.x, p.y - p.idleAt.y) > IDLE.far) {
       p.idle = 0;
       p.idleAt = { x: p.x, y: p.y };
     } else if (!wait && (p.idle += dt) >= IDLE.s) {
@@ -2485,8 +2491,10 @@ function update(party, now, dt) {
     party.startedAt = now; // 시간은 싸움이 시작될 때부터 잰다
     return;
   }
+  dt *= party.trick.speed; // 코드 창의 game.speed. 사람의 움직임은 위에서 끝났다
   const frozen = now < party.freezeUntil;
   if (!frozen) party.bt += dt;
+  TRICK.update(party, now);
   const bt = party.bt;
 
   // 기본 공격 자동 연사
@@ -2570,7 +2578,7 @@ function update(party, now, dt) {
       updateSurvive(party, dt);
       alsoFire(party, dt);
     }
-    const busy = dummy || !party.mod.attack || party.pvp || !!party.show || bt < b.trans || bt < b.stun || !!b.act;
+    const busy = dummy || !party.mod.attack || party.pvp || !!party.show || bt < b.trans || bt < b.stun || !!b.act || TRICK.driven(party);
     if (!busy) {
       b.cd -= dt;
       if (b.cd <= 0) {
@@ -2642,7 +2650,7 @@ function update(party, now, dt) {
     // 보스 몸에 닿으면 (돌진 중에는 더 아픔)
     for (const p of alivePlayers(party)) {
       const o = p.lag ? bossAgo(party, p.lag) : party.trail[party.trail.length - 1];
-      if (o && !dummy && o.air <= 0 && !party.show && bt >= b.stun && Math.hypot(p.x - o.x, p.y - o.y) < C.BOSS_R * 0.85 + C.HIT_R) hurt(party, p, o.run || C.CONTACT_DMG, now, 'body');
+      if (o && !dummy && o.air <= 0 && !party.show && bt >= b.stun && Math.hypot(p.x - o.x, p.y - o.y) < C.BOSS_R * 0.85 * party.trick.size + C.HIT_R * p.size) hurt(party, p, o.run || C.CONTACT_DMG, now, 'body');
     }
 
     // 플레이어 피격
@@ -2651,7 +2659,7 @@ function update(party, now, dt) {
       for (let i = 0; i < party.bullets.length; i++) {
         const bl = party.bullets[i];
         if (bt - bl.born < p.lag) continue; // 아직 그 사람 화면에는 없는 탄
-        if (Math.hypot(bl.x - bl.vx * p.lag - p.x, bl.y - bl.vy * p.lag - p.y) < bl.r + (surviving(party) ? BODY_R : C.HIT_R)) {
+        if (Math.hypot(bl.x - bl.vx * p.lag - p.x, bl.y - bl.vy * p.lag - p.y) < bl.r + (surviving(party) ? BODY_R : C.HIT_R) * p.size) {
           if (surviving(party) && party.teacher.touch) {
             // 탄은 사라지지 않고 뚫고 지나간다
             hurt(party, p, 1, now, 'bullet');
@@ -2721,7 +2729,7 @@ function update(party, now, dt) {
       }
     }
     const o = s.homing || s.kind === SHOT.ball ? b : bossAgo(party, lag);
-    if (o.air <= 0 && !(s.hit && s.hit.has('boss')) && near(o.x, o.y) < C.BOSS_R + s.r) {
+    if (o.air <= 0 && !(s.hit && s.hit.has('boss')) && near(o.x, o.y) < C.BOSS_R * party.trick.size + s.r) {
       // 맞은 자리는 보스 가장자리로
       const a = Math.atan2(s.py - o.y, s.px - o.x);
       dealDamage(party, owner, s.dmg, o.x + Math.cos(a) * C.BOSS_R * 0.7, o.y + Math.sin(a) * C.BOSS_R * 0.7, now);
@@ -2985,6 +2993,9 @@ function snapshot(party, now) {
       buff: Math.max(0, p.buffUntil - now),
       bd: p.job.build ? BUILD.view(p) : undefined,
       gun: p.gun || undefined,
+      sz: p.size !== 1 ? r2(p.size) : undefined,
+      look: p.look || undefined,
+      drv: TRICK.driveView(p) || undefined, // 내가 직접 조종하는 것
       ctl: p.ctl ? p.ctl.mode : undefined, // 코드 보스가 움직이는 중
       jobs: p.jobs.length || undefined, // 코드 창에서 돌고 있는 코드 수
       pets: p.pets || undefined,
@@ -3020,6 +3031,7 @@ function snapshot(party, now) {
       act: b.act ? b.act.type + ':' + b.act.stage : '',
       spin: spinView(b),
     },
+    tr: TRICK.view(party),
     show: SHOW.view(party),
     seal: party.seal && {
       pads: party.seal.pads.map((p) => [Math.round(p.x), Math.round(p.y), p.on ? 1 : 0]),

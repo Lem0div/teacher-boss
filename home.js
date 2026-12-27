@@ -1,31 +1,45 @@
-// 홈 교실의 놀이. 빌더가 R 메뉴로 켠다: 미니게임, 보스 소환, PVP 상태, 딜리트. 홈에 있는 사람 모두가 같이 논다
-const W = 800;
-const H = 600;
-const TOP = 175; // 사람이 걸어 다닐 수 있는 위쪽 끝
+// 홈 교실의 놀이. 빌더가 R 메뉴로 켠다: 미니게임, 보스 소환, PVP 상태, 축구, 장난, 딜리트. 홈에 있는 사람 모두가 같이 논다
+const { W, H, TOP, BOARD, GOAL, TILE, FINISH } = require('./shared/room');
 const R = 16;
 const HP = 5;
-const SAFE_X = 610; // 오른쪽 PVP 문 앞에는 다시 태어나지 않게
-const FIGHT = { shotCd: 420, speed: 520, back: 2200, inv: 1500, touch: 700 };
-const BOSS = { r: 44, hp: 60, hpEach: 40, speed: 75, chase: 105, cd: 1.6 };
+const SAFE_X = 1000; // 오른쪽 PVP 문 앞에는 다시 태어나지 않게
+const FIGHT = { shotCd: 420, speed: 520, back: 2200, inv: 1500, touch: 700, life: 2.2 };
+const BALL = { r: 26, drag: 0.9, max: 900 };
+const BOSS = { r: 62, hp: 60, hpEach: 40, speed: 100, chase: 150, cd: 1.5 };
 const GAMES = {
   dodge: { name: '분필 피하기', how: '떨어지는 분필을 피해! 끝까지 남으면 승리', secs: 45 },
-  stars: { name: '별 모으기', how: '별을 밟아서 모아! 제일 많이 모으면 승리', secs: 30 },
-  tag: { name: '술래잡기', how: '술래에게 닿으면 내가 술래! 끝날 때 술래면 패배', secs: 40, min: 2 },
+  stars: { name: '별 모으기', how: '별을 밟아서 모아! 제일 많이 모으면 승리', secs: 30, late: true },
+  tag: { name: '술래잡기', how: '술래에게 닿으면 내가 술래! 끝날 때 술래면 패배', secs: 40, min: 2, late: true },
+  paint: { name: '땅따먹기', how: '걸어간 칸이 내 색이 돼! 제일 넓으면 승리', secs: 40, late: true },
+  light: { name: '무궁화 꽃이 피었습니다', how: '"멈춰!" 에 움직이면 처음으로. 결승선까지 먼저!', secs: 75, late: true },
+  bomb: { name: '폭탄 돌리기', how: '닿으면 폭탄이 넘어간다. 언제 터질지 몰라!', secs: 0, min: 2 },
+  chairs: { name: '의자 뺏기', how: '음악이 멈추면 의자에 앉아! 의자는 하나 모자라', secs: 0, min: 2 },
 };
 const READY = 3; // 미니게임 시작 전 준비(초)
 const SHOW = 5; // 결과를 보여주는 시간(초)
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+// 장난 (여러 개를 같이 켤 수 있다)
+const PRANKS = {
+  dark: ['불 끄기', '손전등만 켜진 교실', '#8a63d2'],
+  ice: ['빙판 바닥', '미끄러진다! 바로 못 멈춘다', '#4cc9f0'],
+  size: ['크기 뽑기', '누구는 거인, 누구는 꼬마', '#ff9f1c'],
+};
+const COLS = Math.floor(W / TILE);
+const ROWS = Math.floor((H - TOP) / TILE);
+
 module.exports = ({ jobFor, teacherOf, shownName }) => {
-  const fresh = () => ({ pvp: false, boss: null, game: null, shots: [], ev: [], id: 0, was: false });
+  const fresh = () => ({ pvp: false, boss: null, game: null, ball: null, dark: false, ice: false, size: false, party: 0, partyAt: 0, shots: [], ev: [], id: 0, was: false });
   let w = fresh();
 
   const canUse = (p) => !!p && p.job === 'builder' && jobFor('builder', p.name).id === 'builder';
-  const enter = (p) => Object.assign(p, { hp: HP, dead: 0, inv: 0, ep: 0, aim: null, shotAt: 0, kills: 0, out: false, pts: 0 });
-  const place = (p) => {
-    p.x = rand(60, SAFE_X);
-    p.y = rand(TOP + 40, H - 60);
+  const enter = (p) => Object.assign(p, { hp: HP, dead: 0, inv: 0, ep: 0, aim: null, shotAt: 0, kills: 0, out: false, pts: 0, size: w.size ? rollSize() : 1 });
+  const rollSize = () => (Math.random() < 0.5 ? rand(0.5, 0.75) : rand(1.5, 2.4));
+  const radius = (p) => R * (p.size || 1);
+  const place = (p, x = rand(60, SAFE_X), y = rand(TOP + 40, H - 100)) => {
+    p.x = x;
+    p.y = y;
     p.ep++;
   };
   const say = (text, sub = '', color = '#ffd84d') => w.ev.push(['say', text, sub, color]);
@@ -41,9 +55,9 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
     const people = [...lobby.values()];
     if (cmd === 'delete') {
       const b = w.boss;
-      for (const q of people) Object.assign(q, { dead: 0, hp: HP, out: false });
+      for (const q of people) Object.assign(q, { dead: 0, hp: HP, out: false, size: 1 });
       clear();
-      w.ev.push(['del', Math.round(b ? b.x : W / 2), Math.round(b ? b.y : 380)]);
+      w.ev.push(['del', Math.round(b ? b.x : W / 2), Math.round(b ? b.y : 600)]);
       say('딜리트!', '전부 지워졌다', '#4dff9a');
       return true;
     }
@@ -52,8 +66,8 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
       if (!t || t.dummy) return false;
       if (w.game) w.game = null;
       const hp = BOSS.hp + BOSS.hpEach * people.length;
-      w.boss = { id: t.id, name: t.name, color: t.color, x: 400, y: 250, tx: 400, ty: 300, hp, max: hp, cd: 2, n: 0 };
-      w.ev.push(['boom', 400, 250]);
+      w.boss = { id: t.id, name: t.name, color: t.color, x: W / 2, y: 420, tx: W / 2, ty: 480, hp, max: hp, cd: 2, n: 0 };
+      w.ev.push(['boom', W / 2, 420]);
       say(`${t.name} 등장!`, w.pvp ? '모두를 공격한다!' : 'PVP 상태를 켜면 싸울 수 있다', t.color);
       return true;
     }
@@ -66,6 +80,24 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
       say(w.pvp ? 'PVP 상태!' : 'PVP 끝', w.pvp ? '서로 싸워라! 쓰러져도 계속 다시 나온다' : '다시 평화로운 교실', w.pvp ? '#e8475f' : '#3dbf6e');
       return true;
     }
+    if (cmd === 'ball') {
+      if (w.game) w.game = null;
+      w.ball = w.ball ? null : { x: W / 2, y: GOAL.y, vx: 0, vy: 0, a: 0, b: 0, wait: 0, last: '' };
+      say(w.ball ? '축구!' : '축구 끝', w.ball ? '공에 부딪히면 날아간다. 양쪽 골대에 넣어라!' : '', '#3dbf6e');
+      return true;
+    }
+    if (cmd === 'prank' && Object.hasOwn(PRANKS, arg)) {
+      const [name, how, color] = PRANKS[arg];
+      w[arg] = !w[arg];
+      if (arg === 'size') for (const q of people) q.size = w.size ? rollSize() : 1;
+      say(w[arg] ? name : `${name} 끝`, w[arg] ? how : '원래대로', color);
+      return true;
+    }
+    if (cmd === 'prank' && arg === 'party') {
+      w.party = 7;
+      say('폭죽 파티!', '', '#ff6b9a');
+      return true;
+    }
     if (cmd === 'game' && Object.hasOwn(GAMES, arg)) {
       const g = GAMES[arg];
       if (people.length < (g.min || 1)) {
@@ -74,13 +106,26 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
       }
       w.pvp = false;
       w.boss = null;
+      w.ball = null;
       w.shots = [];
       for (const q of people) Object.assign(q, { hp: HP, dead: 0, out: false, pts: 0 });
-      w.game = { k: arg, t: -READY, left: g.secs, next: 0, stars: [], it: arg === 'tag' ? people[Math.floor(Math.random() * people.length)].id : '', tagAt: 0, end: '', over: 0 };
+      w.game = { k: arg, t: -READY, left: g.secs, next: 0, stars: [], it: arg === 'tag' ? people[Math.floor(Math.random() * people.length)].id : '', tagAt: 0, end: '', over: 0, ...setup(arg, people) };
       say(g.name, g.how, '#4cc9f0');
       return true;
     }
     return false;
+  }
+
+  // 놀이마다 처음에 준비할 것
+  function setup(k, people) {
+    if (k === 'paint') return { tiles: Array(COLS * ROWS).fill(' '), who: [] };
+    if (k === 'light') {
+      for (const p of people) place(p, 50, rand(TOP + 40, H - 60));
+      return { red: false, turnAt: 2.5, checkAt: 0, spots: new Map() };
+    }
+    if (k === 'bomb') return { it: people[Math.floor(Math.random() * people.length)].id, fuse: rand(9, 16) };
+    if (k === 'chairs') return { chairs: [], turnAt: rand(3, 6), round: 1 };
+    return {};
   }
 
   // ---------- PVP ----------
@@ -108,7 +153,7 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
     w.shots = w.shots.filter((s) => s.by !== 'boss');
   }
   const shoot = (by, x, y, a, o = {}) =>
-    w.shots.length < 400 && w.shots.push({ id: ++w.id, by, x: x + Math.cos(a) * 22, y: y + Math.sin(a) * 22, vx: Math.cos(a) * (o.speed || FIGHT.speed), vy: Math.sin(a) * (o.speed || FIGHT.speed), r: o.r || 7, dmg: o.dmg || 1, job: o.job || '', life: o.life || 1.6 });
+    w.shots.length < 400 && w.shots.push({ id: ++w.id, by, x: x + Math.cos(a) * 22, y: y + Math.sin(a) * 22, vx: Math.cos(a) * (o.speed || FIGHT.speed), vy: Math.sin(a) * (o.speed || FIGHT.speed), r: o.r || 7, dmg: o.dmg || 1, job: o.job || '', life: o.life || FIGHT.life });
   // 홈 스킬이 PVP 에서 하는 일. 직업 스킬의 종류만 보고 단순하게
   function skill(lobby, p, key, ang, now) {
     if (!w.pvp || p.dead) return;
@@ -135,16 +180,16 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
     const foes = w.pvp ? [...lobby.values()].filter((p) => !p.dead) : [];
     const near = foes.sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y))[0];
     if (near) [b.tx, b.ty] = [near.x, near.y];
-    else if (Math.hypot(b.tx - b.x, b.ty - b.y) < 12) [b.tx, b.ty] = [rand(70, 660), rand(230, 520)];
+    else if (Math.hypot(b.tx - b.x, b.ty - b.y) < 12) [b.tx, b.ty] = [rand(100, SAFE_X), rand(TOP + 60, H - 140)];
     const d = Math.hypot(b.tx - b.x, b.ty - b.y);
     const sp = near ? BOSS.chase : BOSS.speed;
-    if (d > (near ? 60 : 4)) {
-      b.x = clamp(b.x + ((b.tx - b.x) / d) * sp * dt, 50, W - 50);
-      b.y = clamp(b.y + ((b.ty - b.y) / d) * sp * dt, TOP + 20, H - 50);
+    if (d > (near ? 80 : 4)) {
+      b.x = clamp(b.x + ((b.tx - b.x) / d) * sp * dt, 70, W - 70);
+      b.y = clamp(b.y + ((b.ty - b.y) / d) * sp * dt, TOP + 30, H - 70);
     }
     if (!near) return;
     for (const p of foes)
-      if (Math.hypot(p.x - b.x, p.y - b.y) < BOSS.r + R && now > (p.touchAt || 0)) {
+      if (Math.hypot(p.x - b.x, p.y - b.y) < BOSS.r + radius(p) && now > (p.touchAt || 0)) {
         p.touchAt = now + FIGHT.touch;
         hurt(p, 1, 'boss', lobby, now);
       }
@@ -152,16 +197,16 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
     if (b.cd > 0) return;
     b.cd = BOSS.cd;
     const a = Math.atan2(near.y - b.y, near.x - b.x);
-    const o = { speed: 210, r: 9, life: 4 };
+    const o = { speed: 290, r: 11, life: 5 };
     if (++b.n % 3) for (let i = -2; i <= 2; i++) shoot('boss', b.x, b.y, a + i * 0.24, o);
-    else for (let i = 0; i < 16; i++) shoot('boss', b.x, b.y, a + (i / 16) * Math.PI * 2, { ...o, speed: 160 });
+    else for (let i = 0; i < 16; i++) shoot('boss', b.x, b.y, a + (i / 16) * Math.PI * 2, { ...o, speed: 210 });
   }
   function stepShots(lobby, dt, now) {
     for (const s of w.shots) {
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       s.life -= dt;
-      if (s.x < 6 || s.x > W - 6 || s.y < 130 || s.y > H - 6) s.life = 0;
+      if (s.x < 6 || s.x > W - 6 || s.y < BOARD + 4 || s.y > H - 6) s.life = 0;
       if (s.life <= 0) continue;
       const b = w.boss;
       if (s.by !== 'boss' && b && Math.hypot(b.x - s.x, b.y - s.y) < BOSS.r + s.r) {
@@ -169,8 +214,15 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
         hurtBoss(s.dmg);
         continue;
       }
+      if (w.ball && Math.hypot(w.ball.x - s.x, w.ball.y - s.y) < BALL.r + s.r) {
+        s.life = 0;
+        w.ball.vx += s.vx * 0.5;
+        w.ball.vy += s.vy * 0.5;
+        w.ball.last = s.by;
+        continue;
+      }
       for (const p of lobby.values())
-        if (p.id !== s.by && !p.dead && Math.hypot(p.x - s.x, p.y - s.y) < R + s.r) {
+        if (p.id !== s.by && !p.dead && Math.hypot(p.x - s.x, p.y - s.y) < radius(p) + s.r) {
           s.life = 0;
           hurt(p, s.dmg, s.by, lobby, now);
           break;
@@ -185,7 +237,7 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
     w.game.stars = [];
     w.shots = [];
     say(names ? `${names} 승리!` : '끝!', sub, '#ffd84d');
-    w.ev.push(['win', 400, 330]);
+    w.ev.push(['win', W / 2, 560]);
   }
   function stepGame(lobby, dt, now) {
     const g = w.game;
@@ -200,23 +252,27 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
       return;
     }
     g.t += dt;
-    if (g.t < 0) return;
-    g.left = Math.max(0, spec.secs - g.t);
+    if (g.t < 0) {
+      if (g.k === 'light') for (const p of people) if (p.x > 130) place(p, 50, p.y); // 먼저 뛰어나가면 처음으로
+      return;
+    }
     const names = (list) => list.slice(0, 3).map((p) => shownName(p.name)).join(', ');
+    if (spec.secs) g.left = Math.max(0, spec.secs - g.t);
+    if (NEW[g.k]) return NEW[g.k](g, people, dt, now, names);
     if (g.k === 'dodge') {
       g.next -= dt;
       if (g.next <= 0) {
-        g.next = Math.max(0.07, 0.34 - g.t * 0.0065);
+        g.next = Math.max(0.045, 0.24 - g.t * 0.0045);
         const aimed = people.filter((p) => !p.out);
         const x = aimed.length && Math.random() < 0.3 ? aimed[Math.floor(Math.random() * aimed.length)].x : rand(20, W - 20);
-        w.shots.push({ id: ++w.id, by: 'chalk', x, y: 135, vx: rand(-45, 45), vy: rand(170, 240) + g.t * 4, r: 9, dmg: 1, job: '', life: 6 });
+        w.shots.push({ id: ++w.id, by: 'chalk', x, y: BOARD + 8, vx: rand(-60, 60), vy: rand(250, 340) + g.t * 5, r: 11, dmg: 1, job: '', life: 6 });
       }
       for (const s of w.shots) {
         s.x += s.vx * dt;
         s.y += s.vy * dt;
         if (s.y > H - 4) s.life = 0;
         for (const p of people)
-          if (!p.out && Math.hypot(p.x - s.x, p.y - s.y) < R * 0.75 + s.r) {
+          if (!p.out && Math.hypot(p.x - s.x, p.y - s.y) < radius(p) * 0.75 + s.r) {
             p.out = true;
             p.pts = Math.round(g.t);
             w.ev.push(['ko', p.id, Math.round(p.x), Math.round(p.y), '분필', shownName(p.name)]);
@@ -229,13 +285,13 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
       else if (!live.length || (many && live.length === 1)) finish(many ? names(live) : '', `${Math.round(g.t)}초 버텼다`);
     } else if (g.k === 'stars') {
       g.next -= dt;
-      if (g.next <= 0 && g.stars.length < 6 + people.length * 2) {
+      if (g.next <= 0 && g.stars.length < 9 + people.length * 2) {
         g.next = 0.35;
-        g.stars.push({ id: ++w.id, x: rand(40, SAFE_X + 30), y: rand(TOP + 15, H - 100), big: Math.random() < 0.12 });
+        g.stars.push({ id: ++w.id, x: rand(50, SAFE_X + 60), y: rand(TOP + 20, H - 140), big: Math.random() < 0.12 });
       }
       for (const p of people)
         g.stars = g.stars.filter((s) => {
-          if (Math.hypot(p.x - s.x, p.y - s.y) > R + (s.big ? 24 : 16)) return true;
+          if (Math.hypot(p.x - s.x, p.y - s.y) > radius(p) + (s.big ? 28 : 19)) return true;
           p.pts += s.big ? 3 : 1;
           w.ev.push(['star', p.id, Math.round(s.x), Math.round(s.y), s.big ? 3 : 1]);
           return false;
@@ -249,7 +305,7 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
       if (!it) return void (w.game = null);
       g.it = it.id;
       if (now > g.tagAt) {
-        const q = people.find((p) => p !== it && Math.hypot(p.x - it.x, p.y - it.y) < R * 2 + 6);
+        const q = people.find((p) => p !== it && Math.hypot(p.x - it.x, p.y - it.y) < radius(p) + radius(it) + 8);
         if (q) {
           g.it = q.id;
           g.tagAt = now + 1200;
@@ -260,10 +316,171 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
     }
   }
 
+  const NEW = {
+    paint(g, people, dt, now, names) {
+      for (const p of people) {
+        let i = g.who.indexOf(p.id);
+        if (i < 0) i = g.who.push(p.id) - 1;
+        const c = Math.floor(p.x / TILE);
+        const r = Math.floor((p.y - TOP) / TILE);
+        if (c >= 0 && c < COLS && r >= 0 && r < ROWS) g.tiles[r * COLS + c] = String.fromCharCode(97 + (i % 26));
+      }
+      for (const p of people) {
+        const ch = String.fromCharCode(97 + (g.who.indexOf(p.id) % 26));
+        p.pts = g.tiles.reduce((n, t) => n + (t === ch ? 1 : 0), 0);
+      }
+      if (g.left > 0) return;
+      const best = Math.max(...people.map((p) => p.pts), 0);
+      finish(names(people.filter((p) => p.pts === best && best > 0)), `${best}칸 차지`);
+    },
+    light(g, people, dt, now, names) {
+      if (g.t >= g.turnAt) {
+        g.red = !g.red;
+        g.turnAt = g.t + (g.red ? rand(1.3, 2.4) : rand(1.2, 3.4));
+        g.checkAt = g.t + 0.45; // 인터넷이 느린 사람도 멈출 시간
+        g.spots = new Map();
+        w.ev.push(['light', g.red ? 1 : 0]);
+      }
+      if (g.red && g.t > g.checkAt)
+        for (const p of people) {
+          const s = g.spots.get(p.id);
+          if (!s) g.spots.set(p.id, { x: p.x, y: p.y });
+          else if (Math.hypot(p.x - s.x, p.y - s.y) > 9) {
+            w.ev.push(['caught', p.id, Math.round(p.x), Math.round(p.y)]);
+            place(p, 50, p.y);
+            g.spots.delete(p.id);
+          }
+        }
+      const won = people.filter((p) => p.x >= FINISH);
+      if (won.length) finish(names(won), `${Math.round(g.t)}초 만에 도착`);
+      else if (g.left <= 0) finish('', '아무도 못 들어왔다');
+    },
+    bomb(g, people, dt, now, names) {
+      const live = people.filter((p) => !p.out);
+      g.left = live.length;
+      if (live.length < 2) return finish(names(live), '끝까지 살아남았다');
+      const it = live.find((p) => p.id === g.it) || live[Math.floor(Math.random() * live.length)];
+      g.it = it.id;
+      if (now > g.tagAt) {
+        const q = live.find((p) => p !== it && Math.hypot(p.x - it.x, p.y - it.y) < radius(p) + radius(it) + 8);
+        if (q) {
+          g.it = q.id;
+          g.tagAt = now + 900;
+          w.ev.push(['tag', q.id, Math.round(q.x), Math.round(q.y), 1]);
+        }
+      }
+      g.fuse -= dt;
+      if (g.fuse > 0) return;
+      const p = live.find((q) => q.id === g.it);
+      p.out = true;
+      w.ev.push(['boom', Math.round(p.x), Math.round(p.y)], ['ko', p.id, Math.round(p.x), Math.round(p.y), '폭탄', shownName(p.name)]);
+      const rest = live.filter((q) => q !== p);
+      g.it = rest[Math.floor(Math.random() * rest.length)].id;
+      g.fuse = rand(7, 14);
+      g.tagAt = now + 900;
+    },
+    chairs(g, people, dt, now, names) {
+      const live = people.filter((p) => !p.out);
+      g.left = live.length;
+      if (live.length < 2) return finish(names(live), '마지막 의자의 주인');
+      if (!g.chairs.length) {
+        if (g.t < g.turnAt) return;
+        // 음악이 멈췄다! 의자가 나타난다
+        for (let i = 0; i < live.length - 1; i++) {
+          let c;
+          let tries = 0;
+          do c = { x: rand(120, SAFE_X), y: rand(TOP + 60, H - 150), by: '' };
+          while (tries++ < 30 && (g.chairs.some((o) => Math.hypot(o.x - c.x, o.y - c.y) < 110) || live.some((p) => Math.hypot(p.x - c.x, p.y - c.y) < 130)));
+          g.chairs.push(c);
+        }
+        g.turnAt = g.t + 8;
+        w.ev.push(['light', 1]);
+        return;
+      }
+      for (const p of live) {
+        if (g.chairs.some((c) => c.by === p.id)) continue;
+        const c = g.chairs.find((o) => !o.by && Math.hypot(o.x - p.x, o.y - p.y) < radius(p) + 18);
+        if (!c) continue;
+        c.by = p.id;
+        w.ev.push(['star', p.id, Math.round(c.x), Math.round(c.y), 0]);
+      }
+      const sat = live.filter((p) => g.chairs.some((c) => c.by === p.id));
+      if (g.chairs.some((c) => !c.by) && g.t < g.turnAt) return;
+      if (sat.length)
+        for (const p of live)
+          if (!sat.includes(p)) {
+            p.out = true;
+            w.ev.push(['ko', p.id, Math.round(p.x), Math.round(p.y), '의자', shownName(p.name)]);
+          }
+      g.chairs = [];
+      g.round++;
+      g.turnAt = g.t + rand(3, 6);
+      w.ev.push(['light', 0]);
+    },
+  };
+
+  // 축구: 부딪히면 밀려나고, 벽에서 튕기고, 양쪽 골대에 들어가면 점수
+  function stepBall(lobby, dt) {
+    const b = w.ball;
+    if (b.wait > 0) {
+      b.wait -= dt;
+      if (b.wait <= 0) Object.assign(b, { x: W / 2, y: GOAL.y, vx: 0, vy: 0 });
+      return;
+    }
+    for (const p of lobby.values()) {
+      if (p.dead) continue;
+      const d = Math.hypot(b.x - p.x, b.y - p.y) || 1;
+      const reach = BALL.r + radius(p);
+      if (d >= reach) continue;
+      const [nx, ny] = [(b.x - p.x) / d, (b.y - p.y) / d];
+      const run = Math.min(700, Math.hypot(p.x - (p.lx ?? p.x), p.y - (p.ly ?? p.y)) / dt); // 뛰거나 대시하며 차면 더 세게
+      const hit = 180 + run * 1.25;
+      const now = b.vx * nx + b.vy * ny;
+      if (now < hit) {
+        b.vx += nx * (hit - now);
+        b.vy += ny * (hit - now);
+        if (b.last !== p.id || now < hit * 0.4) w.ev.push(['kick', Math.round(b.x), Math.round(b.y)]);
+      }
+      b.x = p.x + nx * reach;
+      b.y = p.y + ny * reach;
+      b.last = p.id;
+    }
+    for (const p of lobby.values()) [p.lx, p.ly] = [p.x, p.y];
+    const v = Math.hypot(b.vx, b.vy);
+    if (v > BALL.max) [b.vx, b.vy] = [(b.vx / v) * BALL.max, (b.vy / v) * BALL.max];
+    const k = Math.exp(-BALL.drag * (w.ice ? 0.2 : 1) * dt);
+    b.vx *= k;
+    b.vy *= k;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    if (Math.abs(b.y - GOAL.y) < GOAL.h / 2 && (b.x < BALL.r || b.x > W - BALL.r)) {
+      const left = b.x < W / 2;
+      if (left) b.b++;
+      else b.a++;
+      const q = lobby.get(b.last);
+      b.wait = 1.6;
+      w.ev.push(['win', Math.round(b.x), Math.round(b.y)]);
+      say('골!!', `${b.a} : ${b.b}${q ? ` · ${shownName(q.name)}` : ''}`, left ? '#e8475f' : '#4c9bff');
+      return;
+    }
+    if (b.x < BALL.r || b.x > W - BALL.r) b.vx *= -0.8;
+    if (b.y < BOARD + BALL.r || b.y > H - BALL.r) b.vy *= -0.8;
+    b.x = clamp(b.x, BALL.r, W - BALL.r);
+    b.y = clamp(b.y, BOARD + BALL.r, H - BALL.r);
+  }
+
   function update(lobby, now, dt) {
     if (!lobby.size) {
-      if (w.pvp || w.boss || w.game) w = fresh();
+      if (w.pvp || w.boss || w.game || w.ball || w.dark || w.ice || w.size) w = fresh();
       return;
+    }
+    if (w.party > 0) {
+      w.party -= dt;
+      w.partyAt -= dt;
+      if (w.partyAt <= 0) {
+        w.partyAt = 0.22;
+        w.ev.push(['fw', Math.round(rand(80, W - 80)), Math.round(rand(BOARD + 40, H - 120))]);
+      }
     }
     if (w.game) return stepGame(lobby, dt, now);
     if (w.pvp)
@@ -277,21 +494,26 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
           shoot(p.id, p.x, p.y, p.aim, { job: p.job });
         }
       }
+    if (w.ball) stepBall(lobby, dt);
     if (w.boss) stepBoss(lobby, dt, now);
     if (w.shots.length) stepShots(lobby, dt, now);
   }
 
   // 화면에 보낼 것. 아무 일도 없으면 null (방금 끝났을 때는 한 번 더 보내서 지운다)
   function view() {
-    const on = w.pvp || !!w.boss || !!w.game || w.ev.length > 0;
+    const on = w.pvp || !!w.boss || !!w.game || !!w.ball || w.dark || w.ice || w.size || w.ev.length > 0;
     if (!on && !w.was) return null;
     w.was = on;
     const g = w.game;
     const b = w.boss;
     const out = {
       pvp: w.pvp,
+      dark: w.dark || undefined,
+      ice: w.ice || undefined,
+      size: w.size || undefined,
+      ball: w.ball ? [Math.round(w.ball.x), Math.round(w.ball.y), w.ball.a, w.ball.b, Math.round(Math.hypot(w.ball.vx, w.ball.vy))] : undefined,
       boss: b && { id: b.id, name: b.name, color: b.color, x: Math.round(b.x), y: Math.round(b.y), hp: b.hp / b.max },
-      game: g && { k: g.k, name: GAMES[g.k].name, ready: g.t < 0 ? Math.ceil(-g.t) : 0, left: Math.ceil(g.left), it: g.it, over: g.over > 0, stars: g.stars.map((s) => [Math.round(s.x), Math.round(s.y), s.big ? 1 : 0, s.id]) },
+      game: g && { k: g.k, name: GAMES[g.k].name, ready: g.t < 0 ? Math.ceil(-g.t) : 0, left: Math.ceil(g.left), it: g.it, over: g.over > 0, red: g.red || undefined, tiles: g.tiles && g.tiles.join(''), who: g.who, chairs: g.chairs && g.chairs.map((c) => [Math.round(c.x), Math.round(c.y), c.by ? 1 : 0]), hot: g.fuse != null ? Math.min(3, Math.floor(g.fuse / 3)) : undefined, stars: g.stars.map((s) => [Math.round(s.x), Math.round(s.y), s.big ? 1 : 0, s.id]) },
       shots: w.shots.map((s) => [Math.round(s.x), Math.round(s.y), Math.round(s.vx), Math.round(s.vy), s.r, s.by === 'boss' ? 1 : s.by === 'chalk' ? 2 : 0, s.job, s.by]),
       ev: w.ev,
     };
@@ -305,12 +527,13 @@ module.exports = ({ jobFor, teacherOf, shownName }) => {
     dead: w.pvp && p.dead ? Math.max(1, p.dead - now) : undefined,
     inv: w.pvp && now < p.inv ? 1 : undefined,
     out: (w.game && p.out) || undefined,
-    pts: w.pvp ? p.kills : w.game && w.game.k === 'stars' ? p.pts : undefined,
+    pts: w.pvp ? p.kills : w.game && (w.game.k === 'stars' || w.game.k === 'paint') ? p.pts : undefined,
+    size: p.size !== 1 ? Math.round(p.size * 100) / 100 : undefined,
   });
-  // 미니게임 도중에 들어온 사람은 구경 (별 모으기, 술래잡기는 같이)
+  // 미니게임 도중에 들어온 사람은 구경 (late 인 놀이는 같이)
   const join = (p) => {
     enter(p);
-    if (w.game && w.game.k === 'dodge') p.out = true;
+    if (w.game && !GAMES[w.game.k].late) p.out = true;
     w.was = true;
   };
   return { join, command, skill, update, view, extra, canUse, max: HP };

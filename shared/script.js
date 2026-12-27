@@ -4,7 +4,7 @@ const INF = 1e15;
 const NAME = /^[\p{L}_][\p{L}\p{N}_]*/u;
 const KEYWORDS = ['if', 'elif', 'else', 'for', 'in', 'while', 'and', 'or', 'not', 'True', 'False', 'None', 'pass', 'break', 'continue', 'inf'];
 const LATER = ['def', 'class', 'import', 'from', 'return', 'try', 'except', 'with', 'lambda', 'del', 'global', 'yield', 'raise', 'async'];
-const OPS = ['**', '//', '+=', '-=', '*=', '/=', '==', '!=', '<=', '>=', '+', '-', '*', '/', '%', '=', '<', '>', '(', ')', ',', ':', '.'];
+const OPS = ['**', '//', '+=', '-=', '*=', '/=', '==', '!=', '<=', '>=', '+', '-', '*', '/', '%', '=', '<', '>', '(', ')', ',', ':', '.', ';'];
 
 class ScriptError extends Error {
   constructor(kind, msg) {
@@ -42,11 +42,19 @@ function lex(src, soft) {
   return out;
 }
 
+const split = (toks) => {
+  const out = [[]];
+  for (const t of toks) t[0] === 'op' && t[1] === ';' ? out.push([]) : out[out.length - 1].push(t);
+  return out.filter((q) => q.length);
+};
 function parse(text) {
   const lines = [];
   for (const raw of text.replace(/\t/g, '    ').split('\n')) {
     const toks = lex(raw);
-    if (toks.length) lines.push({ ind: /^ */.exec(raw)[0].length, toks });
+    const ind = /^ */.exec(raw)[0].length;
+    // a = 1; b = 2 처럼 한 줄에 여러 개. if 나 for 로 시작하는 줄은 : 뒤에서 나눈다
+    const list = toks.length && ['if', 'elif', 'else', 'for', 'while'].includes(toks[0][1]) ? [toks] : split(toks);
+    for (const q of list) lines.push({ ind, toks: q });
   }
   let n = 0;
   let deep = 0;
@@ -119,9 +127,9 @@ function parse(text) {
     const body = () => {
       need(':', '줄 끝에 : 가 없어요');
       if (i < toks.length) {
-        const rest = { toks: toks.slice(i) };
+        const rest = split(toks.slice(i));
         i = toks.length;
-        return [statement(rest, ind)];
+        return rest.map((q) => statement({ toks: q }, ind));
       }
       if (n >= lines.length || lines[n].ind <= ind) syntax('다음 줄을 들여 써야 해요');
       if (++deep > 20) syntax('너무 깊어요');
@@ -232,7 +240,8 @@ function* run(prog, world) {
   const attrOf = (o, name) => {
     if (!isObj(o)) throw new ScriptError('AttributeError', `${show(o)} 에는 .${name} 이(가) 없어요`);
     const a = own(o.attrs, name);
-    if (!a) throw new ScriptError('AttributeError', `${o.name} 에 ${name} 이(가) 없어요.${near(name, Object.keys(o.attrs))}`);
+    if (!a && o.miss) throw new ScriptError('NameError', o.miss(name));
+    if (!a) throw new ScriptError('AttributeError', `${o.name} 에 ${name} 이(가) 없어요.${near(name, Object.keys(o.attrs || {}).filter((k) => !o.attrs[k].hide))}`);
     return a;
   };
   function ev(e) {
@@ -347,6 +356,7 @@ const FUEL = 1500; // 한 틱에 하는 일의 양
 const describe = (o) =>
   `${o.name}  ` +
   Object.entries(o.attrs)
+    .filter(([, a]) => !a.hide)
     .slice(0, 14)
     .map(([k, a]) => (a.call ? `${k}()` : a.get ? `${k}=${show(a.get())}` : k))
     .join('  ');

@@ -45,7 +45,10 @@ type PPlayer = {
   dev?: boolean; // 히든 이름이면 "개발자" 이름표
   gun?: GunSpec; // 코드 창에서 바꾼 기본 공격
   away?: number; // 연결이 끊겨 자리만 남은 사람
-  ctl?: string; // 코드 보스가 나를 조종하는 중
+  ctl?: string; // 다른 사람이 나를 조종하는 중 (drive 는 빌더)
+  sz?: number; // 코드로 바꾼 크기
+  look?: string; // 코드로 바꾼 모습
+  drv?: [string, string | number, string, number]; // 내가 직접 조종하는 것: 종류, id, 이름, 적인지
   jobs?: number; // 코드 창에서 돌고 있는 코드 수
   kk?: [number, number, number]; // 빌더가 코드로 돌린 룰렛: 데미지, 연사, 대시 배수
   bd?: [number]; // 빌더: 드론 수
@@ -158,6 +161,7 @@ type PartyState = {
   // x, y, r, kind(0 쫓아옴 1 튕김 2 부숴야 하는 것 3 암산 숫자), 체력%, id, 모양, 남은 시간
   minions: [number, number, number, number, number, number, string, number][];
   sleds?: number[][]; // 우리 편 산타: x, y, vx, vy, id
+  tr?: { flip?: boolean; dark?: boolean; ice?: boolean; zoom: number; size: number; speed: number; look?: string; dance?: boolean }; // 코드 창의 장난 (trick.js)
   allies?: (number[] & { 11?: string | number })[]; // 해골 부하: x, y, vx, vy, 대왕인지, id, 돌격 중인지
   // x, y, r, vx, vy, 피해, 모양, 색
   bullets: [number, number, number, number, number, number, number, number][];
@@ -786,6 +790,26 @@ export default function PartyPage() {
           if (String(e[1]) === socket.id) sfx('warn');
           break;
         }
+        case 'bub':
+          bubbles.set(`${e[1]}:${e[2]}`, { text: String(e[3]), at: performance.now() });
+          sfx('pop', 1.3, 0.6);
+          break;
+        case 'drv':
+          sfx('ult');
+          if (String(e[1]) === socket.id) setCodeOpen(false); // 바로 움직일 수 있게 창을 닫는다
+          break;
+        case 'warp':
+          for (const [x, y] of [[n(1), n(2)], [n(3), n(4)]]) {
+            burst(x, y, 26, ['#b388ff', '#4dff9a', '#ffffff'], 300, 6, 0.5);
+            ring(x, y, 60, '#b388ff', 0.45, 2, 6);
+          }
+          sfx('dash', 0.7);
+          break;
+        case 'rew':
+          fx.flash = Math.max(fx.flash, 0.5);
+          floater(local.x, local.y - 90, '되감기!', '#4cc9f0', 30, 1.2);
+          sfx('ult', 0.6);
+          break;
         case 'cout':
           if (String(e[1]) !== socket.id) break;
           if (codeOut.current) codeOut.current(String(e[2]), !!n(3));
@@ -1239,7 +1263,11 @@ export default function PartyPage() {
       const r = c.getBoundingClientRect();
       mouse.x = ((e.clientX - r.left) / r.width) * W;
       mouse.y = ((e.clientY - r.top) / r.height) * H;
+      if (stateRef.current?.tr?.flip) Object.assign(mouse, { x: W - mouse.x, y: H - mouse.y }); // 화면이 거꾸로일 때
     };
+    const bubbles = new Map<string, { text: string; at: number }>(); // say() 로 띄운 말풍선
+    const slide = { x: 0, y: 0 }; // 빙판에서 미끄러지는 속도
+    let night: HTMLCanvasElement | null = null;
     // 카메라: 내 캐릭터(또는 관전 중인 친구)를 가운데에 두고, 맵 밖은 보이지 않게
     let hudA = 1; // 선생님이 체력바 뒤에 있으면 흐려진다
     let lean = 0; // 선생님이 있는 쪽으로 화면을 기울인 정도
@@ -1290,6 +1318,7 @@ export default function PartyPage() {
     };
     const dashWait = (now: number) => Math.max(0, local.dashFull - now, (meNow()?.dash ?? 0) - (performance.now() - stateAt));
     const tryDash = () => {
+      if (meNow()?.drv) return void socket.emit('dash'); // 조종하는 대상이 돌진한다
       if (meNow()?.ctl) return; // 조종당하는 중
       const now = Date.now();
       const d = myDash();
@@ -1441,6 +1470,7 @@ export default function PartyPage() {
         if (introOn()) return;
         if (!me || me.state !== 'alive' || !s || s.status !== 'playing') return;
         const job = jobOf(me.job);
+        if (me.drv && sk === 'q') return void socket.emit('skill', { key: 'q', angle: 0 }); // 직접 조종 끝내기
         // 무제한 궁극기와 쿨타임이 거의 없어진 해골 소환은 누르고 있어도 나간다
         if (e.repeat && !(sk === 'r' ? me.roll && me.roll[1] >= Roll.MAX : cdOf(me, job?.[sk as 'q' | 'e']) < 500)) return;
         if (sk === 'q' && job?.q.always && (me.pets || 0) >= job.q.always) return; // 해골 강화가 항상 켜져 있음
@@ -2916,6 +2946,38 @@ export default function PartyPage() {
         ctx.fillRect(x - r, y - r - 14, r * 2 * Math.max(0, hpf), 5);
       }
     };
+    // 코드로 바꾼 모습 그대로 그리기 (땅의 고리와 체력은 빼고)
+    const drawLook = (ctx: Ctx, look: string, x: number, y: number, r: number, t: number, rot: number) => {
+      const [kind, name, color] = look.split(':');
+      if (kind === 't') drawArt(ctx, bossArt(name, color, 0), x, y, BOSS_BOX.cx, BOSS_BOX.cy, { scale: r / 40, rot, shadow: true });
+      else if (kind === 'p') drawArt(ctx, playerArt(name, color, Math.floor(t * 6) % 2, true), x, y, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: (r / 18) * PS, rot, shadow: true });
+      else if (name === 'robot' || name === 'titan') drawArt(ctx, robotArt(Math.floor(t * 11) % 8), x, y, 26, 28, { scale: (r / 18) * 0.95, rot });
+      else if (name === 'skel' || name === 'skelking') drawArt(ctx, skeletonArt(Math.floor(t * 11) % 8, name === 'skelking', false), x, y, 20, 20, { scale: (r / 18) * 0.95, rot });
+      else drawMinion(ctx, name, x, y, r, t, 1, 1);
+    };
+    const bubble = (ctx: Ctx, key: string, x: number, y: number) => {
+      const b = bubbles.get(key);
+      if (!b) return;
+      const age = (performance.now() - b.at) / 1000;
+      if (age > 3.2) return void bubbles.delete(key);
+      const pop = Math.min(1, age * 7) * Math.min(1, (3.2 - age) * 5);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(pop, pop);
+      const w = Math.max(50, b.text.length * 20 + 26);
+      ctx.beginPath();
+      ctx.roundRect(-w / 2, -40, w, 36, 14);
+      ctx.moveTo(-8, -5);
+      ctx.lineTo(0, 9);
+      ctx.lineTo(9, -5);
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      txt(ctx, b.text, 0, -15, 20, INK, 'center', '', 'title');
+      ctx.restore();
+    };
     const drawBoss = (ctx: Ctx, s: PartyState, t: number, frozen: boolean) => {
       const b = s.boss;
       const tc = teacherRef.current;
@@ -3355,6 +3417,7 @@ export default function PartyPage() {
               sentEp = myS.ep;
             } else {
               reconcile(local, myS.seq, myS.x, myS.y);
+              const [ox, oy, dashed0] = [local.x, local.y, local.dashLeft > 0];
               Movement.step(
                 local,
                 s.show?.k === 'type' ? null : keys,
@@ -3363,6 +3426,15 @@ export default function PartyPage() {
                 (s.walls || []).filter((q) => q[5]).map((q) => ({ x: q[1], y: q[2], w: q[3], h: q[4] })),
                 s.show?.k === 'gravity' ? { floor: s.show.floor ?? 470 } : null
               );
+              if (s.tr?.ice && !s.show && dt > 0) {
+                const g = dashed0 ? 0.25 : 1 - Math.exp(-dt * 1.9);
+                slide.x += (clampN((local.x - ox) / dt, -800, 800) - slide.x) * g;
+                slide.y += (clampN((local.y - oy) / dt, -800, 800) - slide.y) * g;
+                if (!dashed0) {
+                  local.x = clampN(ox + slide.x * dt, Movement.PLAYER_R, MW - Movement.PLAYER_R);
+                  local.y = clampN(oy + slide.y * dt, Movement.PLAYER_R, MH - Movement.PLAYER_R);
+                }
+              } else slide.x = slide.y = 0;
               if (s.show?.k !== 'type') report(local, myS.ep);
             }
           }
@@ -3511,10 +3583,14 @@ export default function PartyPage() {
           if (fx.shake > 0) ctx.translate((Math.random() - 0.5) * 2 * fx.shake, (Math.random() - 0.5) * 2 * fx.shake);
           {
             const who = target || myS;
-            const at = iAmBoss || look ? rboss : who ? posOf(who) : { x: MW / 2, y: MH / 2 };
+            // 직접 조종하는 중에는 그 대상을 따라간다
+            const d = myS?.drv;
+            const dp = d?.[0] === 'p' ? s.players.find((p) => p.id === d[1]) : undefined;
+            const drv = !d ? undefined : d[0] === 'b' ? rboss : dp ? posOf(dp) : (d[3] ? rmin : rally).get(Number(d[1]));
+            const at = drv ? drv : iAmBoss || look ? rboss : who ? posOf(who) : { x: MW / 2, y: MH / 2 };
             const wide = wideView(s);
             const f = cam.init ? 1 - Math.exp(-dt * 5) : 1;
-            cam.z += ((wide ? Math.min(W / MW, H / MH) : iAmBoss ? 0.72 : VIEW_Z * (1 + fx.kick * 0.05)) - cam.z) * f; // 보스는 덩치가 커서 조금 더 넓게 본다
+            cam.z += ((wide ? Math.min(W / MW, H / MH) : iAmBoss ? 0.72 : VIEW_Z * (s.tr?.zoom ?? 1) * (1 + fx.kick * 0.05)) - cam.z) * f; // 보스는 덩치가 커서 조금 더 넓게 본다
             const hw = W / 2 / cam.z;
             const hh = H / 2 / cam.z;
             const m = cam.init ? 1 - Math.exp(-dt * (intro ? 5 : spectating ? 7 : 14)) : 1;
@@ -3533,7 +3609,7 @@ export default function PartyPage() {
           }
 
           const sinceState = Math.min(0.06, (performance.now() - stateAt) / 1000);
-          const eb = frozen ? 0 : sinceState;
+          const eb = frozen ? 0 : sinceState * (s.tr?.speed ?? 1);
 
           if (s.show) drawShow(ctx, s.show, t, eb);
           drawSeal(ctx, s, t);
@@ -3578,6 +3654,7 @@ export default function PartyPage() {
             }
             if (m[3] === 4) {
               drawSummon(ctx, m[6], r.x, r.y, m[2], t, m[5], m[4] / 100, false);
+              bubble(ctx, `u:m${m[5]}`, r.x, r.y - m[2] - 18);
               continue;
             }
             if (m[6] === 'robot') {
@@ -3650,7 +3727,8 @@ export default function PartyPage() {
             const up = clampN((t - q.born) / 0.3, 0.05, 1);
             if (a[11]) {
               // summon 으로 부른 아군
-              drawSummon(ctx, String(a[11]), q.x, q.y, SUMMON_R(String(a[11])) * up, t, a[5], 1, true, Math.min(1.4, 1 + ((a[7] || 1) - 1) * 0.02));
+              drawSummon(ctx, String(a[11]), q.x, q.y, (a[12] || SUMMON_R(String(a[11]))) * up, t, a[5], 1, true, Math.min(1.4, 1 + ((a[7] || 1) - 1) * 0.02));
+              bubble(ctx, `u:a${a[5]}`, q.x, q.y - (a[12] || 40) - 14);
               continue;
             }
             const sc = (a[4] ? 2.6 : 0.95) * up * Math.min(1.5, 1 + ((a[7] || 1) - 1) * 0.04); // 합쳐진 해골은 조금 더 크게
@@ -3695,7 +3773,22 @@ export default function PartyPage() {
           // 선생님
           spinAhead = sinceState;
           if (intro) drawIntroBoss(ctx, it, t);
-          else drawBoss(ctx, s, t, frozen);
+          else if (s.boss && (s.tr?.look || s.tr?.dance || s.tr?.size !== undefined && s.tr.size !== 1)) {
+            // 크기, 변신, 춤: 선생님 자리를 기준으로 통째로 바꿔 그린다
+            const z = s.tr?.size ?? 1;
+            const rot = s.tr?.dance ? Math.sin(t * 9) * 0.35 : 0;
+            ctx.save();
+            ctx.translate(rboss.x, rboss.y - (s.tr?.dance ? Math.abs(Math.sin(t * 9)) * 26 : 0));
+            ctx.scale(z, z);
+            ctx.rotate(rot);
+            if (s.tr?.look) drawLook(ctx, s.tr.look, 0, 0, 75, t, 0);
+            else {
+              ctx.translate(-rboss.x, -rboss.y);
+              drawBoss(ctx, s, t, frozen);
+            }
+            ctx.restore();
+          } else drawBoss(ctx, s, t, frozen);
+          bubble(ctx, 'b:0', rboss.x, rboss.y - 84 * (s.tr?.size ?? 1) - 14);
           drawAllies(true);
           drawSanta(ctx, s, t, sinceState);
           drawSleds(ctx, s, t, sinceState);
@@ -3707,7 +3800,7 @@ export default function PartyPage() {
             if (kind !== 3 && kind !== 5 && oi != null && s.players[oi]?.id === socket.id) continue;
             drawShot(ctx, x + vx * sinceState, y + vy * sinceState, r, kind, vx, vy, ji, t);
           }
-          if (playing) stepMyShots(dt);
+          if (playing) stepMyShots(dt * (s.tr?.speed ?? 1));
           else {
             fx.myShots.length = 0;
             skillReadyAt.q = skillReadyAt.e = 0;
@@ -3772,21 +3865,24 @@ export default function PartyPage() {
               ctx.strokeStyle = 'rgba(43,34,51,0.35)';
               ctx.stroke();
             }
-            const blink = p.inv && Math.floor(nowMs / 90) % 2 === 0;
+            const blink = p.inv && !p.drv && p.ctl !== 'drive' && Math.floor(nowMs / 90) % 2 === 0;
             if (!blink) {
               const frame = walking ? 1 + (Math.floor(t * 8) % 2) : 0;
               const breathe = walking ? 1 : 1 + Math.sin(t * 3 + pos.x) * 0.015;
               const st = dashing ? 1.15 : 1;
-              drawArt(ctx, playerArt(p.job, p.color, frame), pos.x, pos.y, PLAYER_BOX.cx, PLAYER_BOX.cy, {
-                scale: PS * breathe,
+              const size = p.sz ?? 1;
+              const spin = s.tr?.dance ? t * 7 : 0;
+              if (p.look) drawLook(ctx, p.look, pos.x, pos.y, 20 * size, t, spin ? Math.sin(t * 9) * 0.4 : Math.sin(t * 5) * 0.05);
+              else drawArt(ctx, playerArt(p.job, p.color, frame), pos.x, pos.y, PLAYER_BOX.cx, PLAYER_BOX.cy, {
+                scale: PS * breathe * size,
                 sx: st,
                 sy: 1 / st,
-                rot: ang + (walking ? Math.sin(t * 12.5) * 0.06 : 0),
+                rot: spin + ang + (walking ? Math.sin(t * 12.5) * 0.06 : 0),
                 shadow: true,
               });
               // 조준 화살표
-              const ax = pos.x + Math.cos(ang) * 32;
-              const ay = pos.y + Math.sin(ang) * 32;
+              const ax = pos.x + Math.cos(ang) * (14 + 18 * size);
+              const ay = pos.y + Math.sin(ang) * (14 + 18 * size);
               ctx.save();
               ctx.translate(ax, ay);
               ctx.rotate(ang);
@@ -3802,7 +3898,7 @@ export default function PartyPage() {
               ctx.stroke();
               ctx.restore();
               // 실제 피격 판정 점
-              circlePath(ctx, pos.x, pos.y, 3.2);
+              circlePath(ctx, pos.x, pos.y, 3.2 * size);
               ctx.fillStyle = '#ffffff';
               ctx.fill();
               ctx.lineWidth = 1.8;
@@ -3810,8 +3906,9 @@ export default function PartyPage() {
               ctx.stroke();
             }
             // 머리 위 체력바 + 이름
+            const up = 22 * Math.max(0, (p.sz ?? 1) - 1); // 커지면 이름표도 위로
             const gv = ghostOf('h:' + p.id, p.hp, p.maxHp, dt);
-            gauge(ctx, pos.x - 17, pos.y - 37, 34, 7, p.hp / p.maxHp, gv / p.maxHp, p.hp <= 3 ? RED : '#3dbf6e');
+            gauge(ctx, pos.x - 17, pos.y - 37 - up, 34, 7, p.hp / p.maxHp, gv / p.maxHp, p.hp <= 3 ? RED : '#3dbf6e');
             // kk킬러: 고른 능력과 속도 배수, 그 위에서 도는 발표 룰렛
             const rv = p.roll && shownRoll(p.id, p.roll);
             if (rv)
@@ -3841,8 +3938,10 @@ export default function PartyPage() {
                 ctx.globalAlpha = 1;
               }
             }
-            if (p.dev) devTag(ctx, pos.x, pos.y - 44, 13, t);
-            else txt(ctx, p.name, pos.x, pos.y - 42, 13, isMe ? RED : INK, 'center', '#fff', 'title', 4);
+            if (p.dev) devTag(ctx, pos.x, pos.y - 44 - up, 13, t);
+            else txt(ctx, p.name, pos.x, pos.y - 42 - up, 13, isMe ? RED : INK, 'center', '#fff', 'title', 4);
+            if (p.ctl === 'drive' && !p.drv) txt(ctx, '조종당하는 중', pos.x, pos.y + 36 + up, 13, '#4dff9a', 'center', INK, 'title', 4);
+            bubble(ctx, `p:${p.id}`, pos.x, pos.y - 60 - up);
           }
 
           // 중거리 직업: 내 사거리 표시
@@ -4151,6 +4250,36 @@ export default function PartyPage() {
             ctx.fillRect(0, 0, MW, MH);
           }
           ctx.restore();
+          c.style.transform = s.tr?.flip && playing ? 'rotate(180deg)' : '';
+          if (s.tr?.dark && playing) {
+            // 불 끄기: 사람, 선생님, 탄 둘레만 밝다
+            if (!night) {
+              night = document.createElement('canvas');
+              night.width = W;
+              night.height = H;
+            }
+            const q = night.getContext('2d');
+            if (q) {
+              q.globalCompositeOperation = 'source-over';
+              q.clearRect(0, 0, W, H);
+              q.fillStyle = 'rgba(16,12,32,0.95)';
+              q.fillRect(0, 0, W, H);
+              q.globalCompositeOperation = 'destination-out';
+              const hole = (wx: number, wy: number, r: number) => {
+                const [x, y] = [(wx - cam.x) * cam.z + W / 2, (wy - cam.y) * cam.z + H / 2];
+                if (x < -r || y < -r || x > W + r || y > H + r) return;
+                const g = q.createRadialGradient(x, y, r * 0.25, x, y, r);
+                g.addColorStop(0, 'rgba(0,0,0,1)');
+                g.addColorStop(1, 'rgba(0,0,0,0)');
+                q.fillStyle = g;
+                q.fillRect(x - r, y - r, r * 2, r * 2);
+              };
+              for (const p of s.players) if (p.state === 'alive') hole(posOf(p).x, posOf(p).y, 170);
+              hole(rboss.x, rboss.y, 90);
+              for (const b of s.bullets.slice(0, 120)) hole(b[0] + b[3] * eb, b[1] + b[4] * eb, 24);
+              ctx.drawImage(night, 0, 0);
+            }
+          }
           // ================= 월드 끝 (여기부터 화면 좌표) =================
           if (playing) drawPointers(ctx, s, posOf, t);
           drawQuestion(ctx, s);
@@ -4469,6 +4598,9 @@ export default function PartyPage() {
               }
               if (myS?.ctl) txt(ctx, '보스가 내 움직임을 바꿨어요!', W / 2, H / 2 - 110, 20, '#3dbf6e', 'center', '#fff', 'title', 6);
             }
+
+            if (myS?.drv) txt(ctx, `${myS.drv[2]} 조종 중 · SPACE 돌진 · Q 끝내기`, W / 2, H - 150, 22, '#4dff9a', 'center', INK, 'title', 7);
+            else if (myS?.ctl === 'drive') txt(ctx, '빌더가 나를 조종하는 중!', W / 2, H / 2 - 110, 22, '#4dff9a', 'center', INK, 'title', 7);
 
             // 내 스킬바 (관전 중에는 관전 안내가 그 자리에 나온다)
             if (myS && myS.state !== 'out' && myS.state !== 'down' && playing && myJob && !(spectating && target)) {

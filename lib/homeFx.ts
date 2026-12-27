@@ -1,5 +1,6 @@
 // 홈 교실에서 쓰는 스킬 이펙트. 보기만 좋고 피해는 없다 (전투 규칙은 game.js)
 import { BASIC_ICON, INK, drawArt, skeletonArt, iconArt, slotIcon, wheel, wheelRot, ROLL_VIEW, spiky, txt } from './art';
+import Room from '@/shared/room';
 import type { Job } from './types';
 
 type Ctx = CanvasRenderingContext2D;
@@ -12,9 +13,8 @@ type Bit = { x: number; y: number; vx: number; vy: number; r: number; color: str
 // 홈에서는 가볍게 놀 수 있게 쿨타임이 짧다. 서버(server.js 의 HOME_CD)와 같은 값
 export const HOME_CD: Record<SkillKey, number> = { q: 1500, e: 2500, r: 6000 };
 const DUR: Record<string, number> = { laser: 0.4, beam: 2.2, whirl: 5, empower: 3.5, corpse: 1, giant: 5, roll: 1, sled: 1.6, barrier: 0.6, guard: 1.6, heal: 1.2, haste: 4, rapid: 3, timeStop: 1.6, convert: 0.8, fortress: 2.2, rally: 1.8 };
-const W = 800;
-const H = 600;
-const TOP = 128; // 게시판 아래쪽 끝
+// 여기서 쓰는 좌표는 전부 교실 세계 좌표 (화면에 그릴 때 page.tsx 가 줄인다)
+const { W, H, BOARD: TOP } = Room;
 
 export const specOf = (job: Job, key: SkillKey) => (key === 'r' ? job.ult : job[key]);
 export const homeIcon = (job: Job, key: SkillKey) => slotIcon(job.id, specOf(job, key));
@@ -34,7 +34,7 @@ export function createHomeFx() {
     }
   };
   const shoot = (at: Pos, ang: number, job: Job, sc: number, speed: number, more: Partial<Shot> = {}) =>
-    shots.push({ x: at.x + Math.cos(ang) * 22, y: at.y + Math.sin(ang) * 22, vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed, icon: BASIC_ICON[job.id] || 'star', sc, life: 1.6, bounce: false, color: job.color, ...more });
+    shots.push({ x: at.x + Math.cos(ang) * 22, y: at.y + Math.sin(ang) * 22, vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed, icon: BASIC_ICON[job.id] || 'star', sc, life: 2.6, bounce: false, color: job.color, ...more });
 
   function cast(id: string, job: Job, key: SkillKey, ang: number, at: Pos) {
     const spec = specOf(job, key);
@@ -62,13 +62,13 @@ export function createHomeFx() {
       s.life -= dt;
       if (s.home && s.life < 2.5) {
         // 요약 정리: 게시판의 선생님 사진으로 날아간다
-        const to = Math.atan2(60 - s.y, 460 - s.x);
+        const to = Math.atan2(96 - s.y, 736 - s.x);
         s.vx += (Math.cos(to) * 620 - s.vx) * Math.min(1, dt * 5);
         s.vy += (Math.sin(to) * 620 - s.vy) * Math.min(1, dt * 5);
       }
       s.x += s.vx * dt;
       s.y += s.vy * dt;
-      const out = s.x < 8 || s.x > W - 8 || s.y > H - 8 || s.y < (s.home ? 66 : TOP);
+      const out = s.x < 8 || s.x > W - 8 || s.y > H - 8 || s.y < (s.home ? 105 : TOP);
       if (out && s.bounce) {
         if (s.x < 8 || s.x > W - 8) s.vx *= -1;
         else s.vy *= -1;
@@ -113,7 +113,7 @@ export function createHomeFx() {
       ctx.strokeStyle = c;
       ctx.beginPath();
       ctx.moveTo(p.x + Math.cos(ang) * 26, p.y + Math.sin(ang) * 26);
-      ctx.lineTo(p.x + Math.cos(ang) * 1100, p.y + Math.sin(ang) * 1100);
+      ctx.lineTo(p.x + Math.cos(ang) * 1700, p.y + Math.sin(ang) * 1700);
       ctx.stroke();
     }
     ctx.restore();
@@ -182,7 +182,7 @@ export function createHomeFx() {
         if (f > 0.45) txt(ctx, `${a.key === 'q' ? '능력' : '속도'} ${v.t}`, p.x, p.y - 100 - f * 14, v.mul ? 17 + a.k * 3 : 34, v.c === '#ffffff' ? INK : v.c, 'center', '#fff', 'title', 5);
       }
       if (a.type === 'sled') {
-        const x = -80 + f * 960;
+        const x = -80 + f * (W + 160);
         const y = p.y - 20 + Math.sin(t * 10) * 6;
         drawArt(ctx, iconArt('sled'), x, y, 12, 12, { scale: 3.4, rot: 0.15 });
         txt(ctx, '돌격!', x, y - 54, 26, '#e8475f', 'center', '#fff', 'title', 5);

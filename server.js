@@ -53,6 +53,7 @@ app.prepare().then(() => {
     config: G.clientConfig(),
   });
 
+  const Room = require('./shared/room');
   const Home = require('./home')(G);
   const leaveParty = (socket, drop) => {
     const partyId = socket.data.partyId;
@@ -78,8 +79,8 @@ app.prepare().then(() => {
         name: G.freeName(name, [...lobby.values()].filter((p) => p.id !== socket.id).map((p) => p.name)),
         job: j.id,
         color: j.color,
-        x: 100 + Math.random() * 500, // 오른쪽 벽의 PVP 문에서 떨어진 곳
-        y: 180 + Math.random() * 340,
+        x: 100 + Math.random() * (Room.W - 480), // 오른쪽 벽의 PVP 문에서 떨어진 곳
+        y: Room.TOP + 40 + Math.random() * (Room.H - Room.TOP - 160),
         cds: {},
       };
       Home.join(me);
@@ -97,12 +98,12 @@ app.prepare().then(() => {
       p.color = j.color;
     });
 
-    // 홈 교실(800x600)은 구경하는 곳이라 각자 화면의 위치를 그대로 쓴다
+    // 홈 교실은 구경하는 곳이라 각자 화면의 위치를 그대로 쓴다
     socket.on('lobbyAt', (x, y, ep) => {
       const p = lobby.get(socket.id);
       if (!p || p.dead || (ep || 0) !== p.ep || !Number.isFinite(x) || !Number.isFinite(y)) return;
-      p.x = Math.max(10, Math.min(790, x));
-      p.y = Math.max(175, Math.min(590, y));
+      p.x = Math.max(10, Math.min(Room.W - 10, x));
+      p.y = Math.max(Room.TOP, Math.min(Room.H - 10, y));
     });
     // PVP 상태일 때 겨누는 방향 (자동 공격)
     socket.on('lobbyAim', (ang) => {

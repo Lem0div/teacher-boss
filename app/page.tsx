@@ -13,23 +13,38 @@ import Touch, { isTouch } from '@/components/Touch';
 import { createHomeWorld, type HomeState } from '@/lib/homeWorld';
 import { HOME_CD, createHomeFx, drawHomeSlot, homeIcon, specOf, type SkillKey } from '@/lib/homeFx';
 import Movement from '@/shared/movement';
+import Room from '@/shared/room';
 import { BossSprite, DoodleBg, Icon, PlayerSprite } from '@/components/Art';
 import { DIFF_COLOR, sec, type Config, type Diff, type Job, type LeaderRow, type Meta, type Teacher } from '@/lib/types';
 
 // ep 부터는 교실 놀이(home.js): 자리를 옮긴 횟수, 체력, 다시 나올 때까지(ms), 무적, 탈락, 점수
-type LobbyPlayer = { id: string; name: string; dev?: boolean; x: number; y: number; color: string; job: string; ep?: number; hp?: number; dead?: number; inv?: number; out?: boolean; pts?: number };
+type LobbyPlayer = { id: string; name: string; dev?: boolean; x: number; y: number; color: string; job: string; ep?: number; hp?: number; dead?: number; inv?: number; out?: boolean; pts?: number; size?: number };
 // 빌더의 R 메뉴
-type HomeMenu = '' | 'main' | 'game' | 'boss';
+type HomeMenu = '' | 'main' | 'game' | 'boss' | 'prank';
+const MENU_TITLE: Record<string, string> = { main: '교실 메뉴', game: '미니게임', boss: '보스 소환', prank: '장난' };
 const HOME_MENU: [string, string, string][] = [
   ['game', '미니게임', '다 같이 하는 짧은 놀이'],
   ['boss', '보스 소환', '선생님을 교실로 부른다'],
   ['pvp', 'PVP 상태', '서로 싸울 수 있다. 쓰러져도 계속 부활'],
+  ['ball', '축구', '공을 차서 골대에. 한 번 더 누르면 끝'],
+  ['prank', '장난', '불 끄기, 빙판, 크기 뽑기, 폭죽'],
   ['delete', '딜리트', '지금 켜진 것을 전부 지운다'],
 ];
 const HOME_GAMES: [string, string, string][] = [
   ['dodge', '분필 피하기', '끝까지 남으면 승리'],
   ['stars', '별 모으기', '30초 동안 제일 많이'],
+  ['paint', '땅따먹기', '걸어간 칸이 내 색이 된다'],
+  ['light', '무궁화 꽃', '"멈춰!" 에 움직이면 처음으로'],
   ['tag', '술래잡기', '2명부터, 끝날 때 술래면 패배'],
+  ['bomb', '폭탄 돌리기', '2명부터, 터지기 전에 넘겨라'],
+  ['chairs', '의자 뺏기', '2명부터, 음악이 멈추면 앉기'],
+];
+// 켜고 끌 수 있는 것들. 같이 켜도 된다
+const HOME_PRANKS: [string, string, string][] = [
+  ['dark', '불 끄기', '손전등만 켜진 교실'],
+  ['ice', '빙판 바닥', '미끄러져서 바로 못 멈춘다'],
+  ['size', '크기 뽑기', '누구는 거인, 누구는 꼬마'],
+  ['party', '폭죽 파티', '7초 동안 펑펑'],
 ];
 type PartyInfo = {
   id: string;
@@ -43,8 +58,10 @@ type PartyInfo = {
   status: string;
 };
 
+// 화면 크기. 걸어 다니는 교실은 더 넓고(Room.W x Room.H) Z 배로 줄여 그린다
 const W = 800;
 const H = 600;
+const { Z } = Room;
 // 교실 오른쪽 벽의 PVP서버 문. 걸어서 닿으면 들어간다
 const DOOR = { x: 752, y: 350, w: 84, h: 128 };
 const HOME_DASH = 1000; // 홈 대시 한 칸이 다시 차는 시간(ms)
@@ -482,7 +499,7 @@ export default function LobbyPage() {
   const [menu, setMenu] = useState<HomeMenu>('');
   const menuRef = useRef<HomeMenu>('');
   menuRef.current = menu;
-  const [pvpOn, setPvpOn] = useState(false);
+  const [homeOn, setHomeOn] = useState(''); // 지금 켜진 것들 (메뉴에 표시)
   const pickMenu = useRef<(i: number) => void>(() => {});
 
   const socketRef = useRef<Socket | null>(null);
@@ -524,7 +541,8 @@ export default function LobbyPage() {
     let aimAt = 0;
     const meNow = () => playersRef.current.find((p) => p.id === socket.id);
     const ready: Record<SkillKey, number> = { q: 0, e: 0, r: 0 };
-    const mouse = { x: W / 2, y: 200 };
+    const mouse = { x: Room.W / 2, y: 320 };
+    const slide = { x: 0, y: 0 }; // 빙판에서 미끄러지는 속도
 
     socket.on('connect', () => {
       my.init = false;
@@ -552,8 +570,8 @@ export default function LobbyPage() {
       playersRef.current = list;
       const me = list.find((p) => p.id === socket.id);
       if (me && (!my.init || (me.ep || 0) !== my.ep)) Object.assign(my, { x: me.x, y: me.y, init: true, ep: me.ep || 0, dashLeft: 0 });
-      const busy = world.state()?.pvp || world.state()?.game; // 노는 중에는 PVP서버 문이 안 열린다
-      if (!gone && !busy && my.init && Math.abs(my.x - DOOR.x) < DOOR.w / 2 && Math.abs(my.y - DOOR.y) < DOOR.h / 2) {
+      const busy = world.state()?.pvp || world.state()?.game || world.state()?.ball; // 노는 중에는 PVP서버 문이 안 열린다
+      if (!gone && !busy && my.init && Math.abs(my.x - Room.DOOR.x) < Room.DOOR.w / 2 && Math.abs(my.y - Room.DOOR.y) < Room.DOOR.h / 2) {
         gone = true;
         sfx('bell');
         localStorage.setItem('playerJob', jobRef.current);
@@ -562,7 +580,7 @@ export default function LobbyPage() {
     });
     socket.on('home', (s: HomeState) => {
       world.recv(s, socket.id || '', fx.burst);
-      setPvpOn(s.pvp);
+      setHomeOn([s.pvp && 'pvp', s.ball && 'ball', s.dark && 'dark', s.ice && 'ice', s.size && 'size'].filter(Boolean).join(' '));
     });
     socket.on('pvpCount', (n: number) => (pvpCountRef.current = n));
     socket.on('parties', (list: PartyInfo[]) => setParties(list));
@@ -614,8 +632,8 @@ export default function LobbyPage() {
     const onMouse = (e: MouseEvent) => {
       const r = canvasRef.current?.getBoundingClientRect();
       if (!r?.width) return;
-      mouse.x = ((e.clientX - r.left) / r.width) * W;
-      mouse.y = ((e.clientY - r.top) / r.height) * H;
+      mouse.x = ((e.clientX - r.left) / r.width) * Room.W;
+      mouse.y = ((e.clientY - r.top) / r.height) * Room.H;
     };
     window.addEventListener('mousemove', onMouse);
 
@@ -672,9 +690,21 @@ export default function LobbyPage() {
         socket.emit('lobbyAim', Math.round(aim() * 100) / 100);
       }
       if (my.init && !meNow()?.dead) {
-        Movement.step(my, keys, dt, fx.hasty(socket.id || '') ? 1.2 : 0.8);
-        my.x = Math.min(my.x, W - 10);
-        my.y = Math.max(175, Math.min(my.y, H - 10));
+        const [ox, oy] = [my.x, my.y];
+        const dashing = my.dashLeft > 0;
+        Movement.step(my, keys, dt, fx.hasty(socket.id || '') ? 1.4 : 1);
+        if (world.state()?.ice && dt > 0) {
+          const [vx, vy] = [(my.x - ox) / dt, (my.y - oy) / dt];
+          const g = dashing ? 0.25 : 1 - Math.exp(-dt * 1.7);
+          slide.x += (Math.max(-900, Math.min(900, vx)) - slide.x) * g;
+          slide.y += (Math.max(-900, Math.min(900, vy)) - slide.y) * g;
+          if (!dashing) Object.assign(my, { x: ox + slide.x * dt, y: oy + slide.y * dt });
+        } else slide.x = slide.y = 0;
+        const [bx, by] = [my.x, my.y];
+        my.x = Math.max(10, Math.min(my.x, Room.W - 10));
+        my.y = Math.max(Room.TOP, Math.min(my.y, Room.H - 10));
+        if (bx !== my.x) slide.x *= -0.5; // 빙판에서 벽에 부딪히면 튕긴다
+        if (by !== my.y) slide.y *= -0.5;
         if (t - my.sentAt > 33 && (my.sx !== my.x || my.sy !== my.y)) {
           my.sentAt = t;
           my.sx = my.x;
@@ -779,6 +809,8 @@ export default function LobbyPage() {
         for (const id of [...renderPos.keys()]) if (!ids.has(id)) renderPos.delete(id);
         const everyone = () => list.map((p) => posOf(p.id)).filter((p): p is NonNullable<typeof p> => !!p);
         const angOf = (id: string) => (id === socket.id ? aim() : null);
+        ctx.save();
+        ctx.scale(Z, Z);
         world.under(ctx, s, dt);
         fx.draw(ctx, s, true, posOf, everyone, angOf);
         const sorted = [...list].sort((a, b) => a.y - b.y);
@@ -791,7 +823,7 @@ export default function LobbyPage() {
           }
           const dx = p.x - r.x;
           const dy = p.y - r.y;
-          if (p.id === socket.id || Math.hypot(dx, dy) > 160) {
+          if (p.id === socket.id || Math.hypot(dx, dy) > 260) {
             r.x = p.x;
             r.y = p.y;
           } else {
@@ -807,23 +839,24 @@ export default function LobbyPage() {
           }
           const walking = r.moving > 0;
           const frame = walking ? 1 + (Math.floor(s * 8) % 2) : 0;
-          const ry = Math.max(175, r.y);
+          const ry = Math.max(Room.TOP, r.y);
+          const big = p.size || 1;
           if (p.dead) {
-            txt(ctx, `${Math.ceil(p.dead / 1000)}초 뒤 부활`, r.x, ry, 15, INK, 'center', '#fff', 'title', 5);
+            txt(ctx, `${Math.ceil(p.dead / 1000)}초 뒤 부활`, r.x, ry, 23, INK, 'center', '#fff', 'title', 7);
             continue;
           }
           const alpha = p.out ? 0.3 : p.inv && Math.floor(s * 12) % 2 ? 0.45 : 1;
-          drawArt(ctx, playerArt(p.job, p.color, frame), r.x, ry, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 1.35, rot: r.ang, shadow: true, alpha });
-          world.person(ctx, p, r.x, ry, s);
+          drawArt(ctx, playerArt(p.job, p.color, frame), r.x, ry, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 1.35 * big, rot: r.ang, shadow: true, alpha });
+          world.person(ctx, p, r.x, ry - (big - 1) * 24, s);
           const me = p.id === socket.id;
-          if (p.dev) devTag(ctx, r.x, ry - 40, 15, s);
-          else txt(ctx, p.name, r.x, ry - 38, 15, me ? '#e8475f' : INK, 'center', '#fff', 'title', 5);
+          if (p.dev) devTag(ctx, r.x, ry - 24 - 24 * big, 22, s);
+          else txt(ctx, p.name, r.x, ry - 18 - 24 * big, 22, me ? '#e8475f' : INK, 'center', '#fff', 'title', 7);
           if (me) {
-            const ay = ry - 60 + Math.sin(s * 6) * 3;
+            const ay = ry - 50 - 24 * big + Math.sin(s * 6) * 4;
             ctx.beginPath();
-            ctx.moveTo(r.x - 7, ay);
-            ctx.lineTo(r.x + 7, ay);
-            ctx.lineTo(r.x, ay + 8);
+            ctx.moveTo(r.x - 10, ay);
+            ctx.lineTo(r.x + 10, ay);
+            ctx.lineTo(r.x, ay + 12);
             ctx.closePath();
             ctx.fillStyle = '#e8475f';
             ctx.fill();
@@ -834,11 +867,14 @@ export default function LobbyPage() {
         }
         fx.draw(ctx, s, false, posOf, everyone, angOf);
         world.over(ctx, s, dt);
+        ctx.restore();
+        world.dark(ctx, everyone());
+        world.hud(ctx, dt);
 
         // 스킬 칸
         const j = jobsRef.current.find((q) => q.id === jobRef.current);
         if (j) {
-          ctx.globalAlpha = my.y > H - 110 && Math.abs(my.x - W / 2) < 170 ? 0.35 : 1;
+          ctx.globalAlpha = my.y * Z > H - 110 && Math.abs(my.x * Z - W / 2) < 170 ? 0.35 : 1;
           const now = Date.now();
           (['q', 'e', 'r'] as const).forEach((k, i) => drawHomeSlot(ctx, W / 2 - 138 + i * 78, H - 68, k.toUpperCase(), j.build && k === 'r' ? 'build' : homeIcon(j, k), j.build && k === 'r' ? '교실 메뉴' : specOf(j, k).name, Math.max(0, ready[k] - now), HOME_CD[k]));
           drawHomeSlot(ctx, W / 2 + 96, H - 68, 'SPACE', 'dash', '대시', Math.max(0, my.dashFull - now - (Movement.DASH_MAX - 1) * HOME_DASH), HOME_DASH);
@@ -861,12 +897,12 @@ export default function LobbyPage() {
   }, [entered, name, router]);
 
   // 빌더의 R 메뉴에 지금 보이는 것
-  const menuItems: [string, string, string][] = menu === 'main' ? HOME_MENU : menu === 'game' ? HOME_GAMES : menu === 'boss' ? teachers.filter((t) => !t.dummy).map((t) => [t.id, t.name, t.subject]) : [];
+  const menuItems: [string, string, string][] = menu === 'main' ? HOME_MENU : menu === 'game' ? HOME_GAMES : menu === 'prank' ? HOME_PRANKS : menu === 'boss' ? teachers.filter((t) => !t.dummy).map((t) => [t.id, t.name, t.subject]) : [];
   pickMenu.current = (i) => {
     const it = menuItems[i];
     if (!it) return;
     sfx('pop');
-    if (menu === 'main' && (it[0] === 'game' || it[0] === 'boss')) return setMenu(it[0]);
+    if (menu === 'main' && (it[0] === 'game' || it[0] === 'boss' || it[0] === 'prank')) return setMenu(it[0]);
     if (menu === 'main') socketRef.current?.emit('homeCmd', it[0]);
     else socketRef.current?.emit('homeCmd', menu, it[0]);
     setMenu('');
@@ -1002,16 +1038,16 @@ export default function LobbyPage() {
                 {menu && (
                   <div className="home-menu">
                     <h4>
-                      {menu === 'main' ? '교실 메뉴' : menu === 'game' ? '미니게임' : '보스 소환'}
+                      {MENU_TITLE[menu]}
                       <button onClick={() => setMenu(menu === 'main' ? '' : 'main')}>{menu === 'main' ? '닫기' : '뒤로'}</button>
                     </h4>
-                    <div className={menu === 'boss' ? 'two' : ''}>
+                    <div className={menu === 'boss' || menu === 'game' ? 'two' : ''}>
                       {menuItems.map(([id, label, note], i) => (
                         <button key={id} className="it" onClick={() => pickMenu.current(i)}>
                           <i>{i + 1}</i>
                           <span>
-                            <b>{id === 'pvp' && pvpOn ? 'PVP 끄기' : label}</b>
-                            <small>{id === 'pvp' && pvpOn ? '평화로운 교실로' : note}</small>
+                            <b>{label + (homeOn.split(' ').includes(id) ? ' 끄기' : '')}</b>
+                            <small>{note}</small>
                           </span>
                         </button>
                       ))}

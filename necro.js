@@ -15,6 +15,7 @@ const BOMB = 2; // 부하 종류: 시간 안에 부숴야 하는 것
 const NUMBER = 3; // 문제의 보기. 해골이 멋대로 고르지 않고 주인이 마우스로 가리킨 것만 때린다
 const NUMBER_DMG = 3;
 
+const TRICK = require('./trick');
 module.exports = ({ C, hitMinion, dealDamage, vulnerable, isAuto }) => {
   const mine = (party, id, big) => party.allies.filter((a) => a.owner === id && !a.s && !!a.big === big && !a.rush);
 
@@ -126,15 +127,18 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable, isAuto }) => {
       const o = t || (boss ? b : p);
       const reach = (t ? t.r : boss ? C.BOSS_R : 55) + a.r;
       const far = boss ? 1 : 0.8; // 선생님 둘레에 빙 둘러선다 (안쪽으로 들어가면 가려진다)
-      const tx = o.x + Math.cos(a.side) * reach * far;
-      const ty = o.y + Math.sin(a.side) * reach * far;
+      let tx = o.x + Math.cos(a.side) * reach * far;
+      let ty = o.y + Math.sin(a.side) * reach * far;
+      const to = !a.rush && TRICK.unitGoal(party, a); // 코드로 정한 움직임이나 직접 조종
+      if (to) [tx, ty] = to;
       const d = Math.hypot(tx - a.x, ty - a.y);
-      const sp = Math.min(a.rush ? CFG.RUSH_SPEED : a.s ? a.speed : a.big ? CFG.BIG.speed : CFG.SPEED, d * 8);
+      const sp = Math.min(to ? Math.max(260, a.speed || 0) : a.rush ? CFG.RUSH_SPEED : a.s ? a.speed : a.big ? CFG.BIG.speed : CFG.SPEED, d * 8);
       const k = Math.min(1, dt * 7);
       a.vx += ((d ? (tx - a.x) / d : 0) * sp - a.vx) * k;
       a.vy += ((d ? (ty - a.y) / d : 0) * sp - a.vy) * k;
       a.x += a.vx * dt;
       a.y += a.vy * dt;
+      if (to) [a.x, a.y] = [Math.max(a.r, Math.min(C.W - a.r, a.x)), Math.max(a.r, Math.min(C.H - a.r, a.y))];
       if ((t || boss) && party.bt >= a.hitAt && Math.hypot(o.x - a.x, o.y - a.y) < reach + 10) {
         const dmg = a.rush || (t && t.kind === NUMBER ? NUMBER_DMG : (a.s ? a.hit : p.job.build ? (a.big ? CFG.ROBOT.bigDmg : CFG.ROBOT.dmg) : (a.big || p.job.passive.dmg) * horde(p.pets)) * power(p, now)) * a.n;
         a.struck = party.bt; // 때리는 동작용
@@ -158,6 +162,6 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable, isAuto }) => {
     const u = (party.bt - a.struck) / (a.big ? CFG.BIG.hitS : CFG.HIT_S);
     return u >= 0 && u < 1.1 ? a.side2 * Math.max(1, Math.min(100, Math.round(u * 100))) : 0;
   };
-  const view = (party, now) => party.allies.map((a) => [Math.round(a.x), Math.round(a.y), Math.round(a.vx), Math.round(a.vy), a.big ? 1 : 0, a.id, a.rush ? 1 : 0, a.n, party.players.has(a.owner) && power(party.players.get(a.owner), now) > 1 ? 1 : 0, swing(party, a), party.players.get(a.owner)?.job.build ? 1 : 0, a.look || 0]);
+  const view = (party, now) => party.allies.map((a) => [Math.round(a.x), Math.round(a.y), Math.round(a.vx), Math.round(a.vy), a.big ? 1 : 0, a.id, a.rush ? 1 : 0, a.n, party.players.has(a.owner) && power(party.players.get(a.owner), now) > 1 ? 1 : 0, swing(party, a), party.players.get(a.owner)?.job.build ? 1 : 0, a.look || 0, a.look ? Math.round(a.r) : 0]);
   return { CFG, power, summon, robots, burst, update, view };
 };
