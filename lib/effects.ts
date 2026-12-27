@@ -153,7 +153,29 @@ function shape(ctx: Ctx, b: Bit, f: number) {
   ctx.stroke();
 }
 
+// slash(대상): 적을 가르는 칼자국. a 는 베는 사람이 보는 쪽
+type Cut = { x: number; y: number; a: number; r: number; t: number };
+function drawCut(ctx: Ctx, c: Cut) {
+  const f = c.t / 0.45;
+  const grow = Math.min(1, c.t / 0.07);
+  const len = (c.r * 2.4 + 70) * grow;
+  const w = (c.r * 0.22 + 9) * (1 - f);
+  ctx.save();
+  ctx.translate(c.x, c.y);
+  ctx.rotate(c.a + 1.05);
+  for (const [k, col] of [[1.9, INK], [1.45, '#ff3b5c'], [0.7, '#ffffff']] as const) {
+    ctx.beginPath();
+    ctx.moveTo(-len, 0);
+    ctx.quadraticCurveTo(0, -w * k, len, 0);
+    ctx.quadraticCurveTo(0, w * k, -len, 0);
+    ctx.fillStyle = col;
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 export function createEffects() {
+  let cuts: Cut[] = [];
   let bits: Bit[] = [];
   let last = 0;
   let heard = 0;
@@ -183,10 +205,20 @@ export function createEffects() {
       sfx(s, pitch, 0.4);
     }
   }
+  function cut(x: number, y: number, a: number, r: number) {
+    if (cuts.length < 60) cuts.push({ x, y, a, r, t: 0 });
+    add('spark', 8, x, y, 1.4);
+    sfx('throw', 0.8, 0.9);
+  }
   function draw(ctx: Ctx) {
     const now = performance.now();
     const dt = Math.min(0.12, (now - last) / 1000);
     last = now;
+    for (const c of cuts) {
+      c.t += dt;
+      if (c.t < 0.45) drawCut(ctx, c);
+    }
+    cuts = cuts.filter((c) => c.t < 0.45);
     if (!bits.length) return;
     for (const b of bits) {
       b.t += dt;
@@ -211,5 +243,5 @@ export function createEffects() {
     }
     bits = bits.filter((b) => b.t < b.life);
   }
-  return { add, draw };
+  return { add, cut, draw };
 }

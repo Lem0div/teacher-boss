@@ -426,6 +426,16 @@ lib/socket.ts
 - `randint(1, 6)` 은 1~6 중 정수 하나 (양쪽 끝 포함). `random(1, 10)` 은 소수, `pick(리스트)` 는 아무거나 하나
 - 함수 이름에 `-` 를 쓰면 `_` 를 쓰라고 알려준다
 
+## 77. 75차: 클릭한 적 베기 (clicked, color, freeze(all), slash, damage)
+
+- `clicked()` 는 마우스로 클릭한 적을 하나씩 준다. 없으면 None. 스킬을 쓰기 전에 한 클릭은 버린다. 45 까지 빗나가도 봐준다
+- `mouse.x`, `mouse.y`, `mouse.down`, `mouse.target` (마우스 밑의 적). 화면이 `codeMouse` 로 맵 위치를 보내고 `runner.js` 의 `setMouse` 가 적어 둔다. 빌더만
+- `who.color = "빨강"` 으로 물들이고 `"normal"` 로 되돌린다. 화면에는 `tints` 로 보내고 `lib/art.ts` 의 `tinted` 가 그린다
+- `freeze(all, 초)` 는 나까지 전부 멈춤 (최대 30초). 고개는 돌릴 수 있고, 우리 탄과 소환수도 멈춘다 (`party.trick.still`)
+- `slash(대상, 데미지)` 는 그 적만 벤다. `slash(10)` 은 전처럼 앞을 크게. `damage(대상, 데미지)` 는 이펙트 없이 데미지만
+- 둘 다 쓴 숫자가 그대로 들어가고 보호나 특별 능력 중에도 들어간다. 버티기(학생주임)는 안 된다. 교실의 친구는 PVP 상태일 때만
+- `clicked`, `mouse`, `damage` 는 변수 이름으로 써도 된다
+
 ## 5. 직업 (공부 테마 6종)
 
 | 직업 (역할) | 체력 | 이동 | 기본 / Q / E | R 궁극기 |

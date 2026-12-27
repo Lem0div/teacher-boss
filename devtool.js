@@ -95,7 +95,7 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
   }
   // [버그가 끝날 때까지, 다시 쓸 때까지] 초
   const bugView = (party) => [party.bug.on ? Math.max(0.1, Math.round((party.bug.until - party.bt) * 10) / 10) : 0, Math.max(0, Math.round((party.bug.at - party.bt) * 10) / 10)];
-  const { tagAttrs, freezeRoot, effectRoot, holdShot } = require('./runner');
+  const { tagAttrs, tintAttr, mouseRoots, cutList, freezeRoot, effectRoot, holdShot } = require('./runner');
   // 사람을 얼리기. 움직임과 대시만 막는다
   const haltPlayer = (party, q, s, now) => {
     if (q.state !== 'alive') return;
@@ -252,6 +252,7 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
         look: lookOf(() => q.look, (v) => (q.look = v)),
         say: sayOf('p', () => q.id),
         ...tagAttrs(() => q.tag, (t) => (q.tag = t)),
+        ...tintAttr(() => q.tint, (c) => (q.tint = c)),
       },
     });
     const SIZES = [['0.4', '꼬마'], ['1', '원래대로'], ['3', '거인']];
@@ -324,6 +325,7 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
         look: lookOf(() => party.trick.look, (v) => (party.trick.look = v)),
         say: sayOf('b', () => 0),
         ...tagAttrs(() => party.trick.tag, (t) => (party.trick.tag = t)),
+        ...tintAttr(() => party.trick.tint, (c) => (party.trick.tint = c)),
         phase: read('지금 페이즈', () => b.phase + 1),
       },
     };
@@ -339,7 +341,7 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
       del: () => { party.bullets = party.bullets.filter((o) => o !== q); },
       attrs: { x: field('가로 위치', q, 'x', -50, C.W + 50), y: field('세로 위치', q, 'y', -50, C.H + 50), vx: field('가로 속도', q, 'vx', -3000, 3000), vy: field('세로 속도', q, 'vy', -3000, 3000), damage: field('데미지', q, 'dmg', 0, INF), size: field('크기', q, 'r', 1, 200) },
     });
-    const minion = (q) => ({ name: 'minion', halt: (s) => (q.halt = party.bt + s), del: () => { if (!q.dead) gone(q.x, q.y, 'minion'); q.dead = true; }, attrs: { hp: field('체력', q, 'hp', 1, INF), x: field('가로 위치', q, 'x', 0, C.W), y: field('세로 위치', q, 'y', 0, C.H), size: field('크기', q, 'r', 4, 200) } });
+    const minion = (q) => ({ name: 'minion', pos: q, put: (x, y) => Object.assign(q, { x: clamp(x, 0, C.W), y: clamp(y, 0, C.H) }), halt: (s) => (q.halt = party.bt + s), del: () => { if (!q.dead) gone(q.x, q.y, 'minion'); q.dead = true; }, attrs: { hp: field('체력', q, 'hp', 1, INF), x: field('가로 위치', q, 'x', 0, C.W), y: field('세로 위치', q, 'y', 0, C.H), size: field('크기', q, 'r', 4, 200), ...tintAttr(() => q.tint, (c) => (q.tint = c)) } });
     const live = () => party.minions.filter((q) => !q.dead && q.kind !== 3);
 
     const hidden = (attrs) => Object.fromEntries(Object.entries(attrs).map(([k, a]) => [k, { ...a, hide: true }])); // enemy.x 처럼 짧게 써도 된다
@@ -484,6 +486,7 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
         },
         say: sayOf('u', () => `${u.kind === SUMMON.FOE ? 'm' : 'a'}${u.id}`),
         ...tagAttrs(() => u.tag, (t) => (u.tag = t)),
+        ...tintAttr(() => u.tint, (c) => (u.tint = c)),
       },
     });
     // 여럿을 한 번에: 읽으면 첫 번째 것, 바꾸면 전부. summons.x = 800, summon.수학.x += 100
@@ -580,8 +583,17 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
     roots.freeze = freezeRoot(
       [['enemy, 2', '선생님을 2초'], ['bullets, 2', '날아오는 탄'], ['minions, 2', '선생님이 부른 것들'], ['summons, 2', '내가 소환한 것 전부'], ...Object.keys(roots.team.attrs).filter((k) => roots.team.attrs[k].pos !== p).map((k) => [`team.${k}, 2`, '친구']), ['game, 2', '사람 빼고 전부']],
       named2,
-      (s) => (party.freezeUntil = now + s * 1000)
+      (s) => (party.freezeUntil = now + s * 1000),
+      // freeze(all, 초): 선생님과 탄은 시간 정지로, 사람은 하나씩, 우리 탄과 소환수는 still 로
+      (s) => {
+        party.freezeUntil = party.trick.still = now + s * 1000;
+        for (const q of party.players.values()) haltPlayer(party, q, s, now);
+      }
     );
+    Object.assign(roots, mouseRoots(p, () => [
+      { o: boss, r: C.BOSS_R * party.trick.size },
+      ...live().map((q) => ({ o: q.kind === SUMMON.FOE ? summoned(q) : minion(q), r: q.r })),
+    ]));
     // ---------- 장난 ----------
     const thing = (o, how) => {
       if (!o || !o.pos) throw new ScriptError('TypeError', `${o && o.name ? o.name : show(o === undefined ? null : o)} 은(는) 안 돼요. ${how} 처럼 써요`);
@@ -674,6 +686,30 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
           if (p.state === 'alive') MORE.cast(party, p, k, v, now);
         },
       };
+    // slash(대상, 데미지): 그 적만 벤다. 쓴 데미지가 그대로 들어간다 (보호나 특별 능력 중에도)
+    const strike = (o, dmg, how, seen) => {
+      if (typeof dmg !== 'number' || dmg < 0) throw new ScriptError('TypeError', `${how}(enemy, 100) 처럼 데미지를 숫자로 써요`);
+      const list = cutList(o, named2, how);
+      if (p.state !== 'alive') return;
+      for (const { pos: q } of list) {
+        if ((q !== b && q.s && q.kind !== SUMMON.FOE) || q.job) {
+          if (list.length > 1) continue; // 여럿이면 적만
+          throw new ScriptError('ValueError', `우리 편은 안 돼요. ${how}(enemy, 100) 처럼 적을 써요`);
+        }
+        if (q === b ? b.hp <= 0 : q.dead || !party.minions.includes(q)) continue;
+        if (seen) seen(q);
+        MORE.cut(party, p, q, Math.round(dmg), now);
+      }
+    };
+    roots.damage = { d: '데미지만 주기. damage(대상, 데미지)', top: true, soft: true, words: 'new', vals: [['enemy, 100', '선생님에게 100'], ['minions, 50', '부른 것들 전부']], call: (o = boss, dmg = 10) => strike(o, dmg, 'damage') };
+    const wide = roots.slash.call;
+    Object.assign(roots.slash, {
+      d: '베기. slash(대상, 데미지) 는 그 적만, slash(10) 은 앞을 크게', words: 'new', vals: [['enemy, 100', '선생님만 베기'], ...roots.slash.vals],
+      call: (o, dmg = 10) => {
+        if (o === undefined || typeof o === 'number') return wide(o);
+        strike(o, dmg, 'slash', (q) => party.events.push(['cut', Math.round(q.x), Math.round(q.y), Math.round(Math.atan2(q.y - p.y, q.x - p.x) * 100) / 100, Math.round(q === b ? C.BOSS_R * party.trick.size : q.r)]));
+      },
+    });
     const print = (msg) => say(party, p, String(msg).slice(0, 300), 0);
     for (const k of ['summon', 'robot', 'titan', 'explode', 'delete']) if (roots[k]) roots[k].renew = true;
     return { roots, vars: p.vars, print };

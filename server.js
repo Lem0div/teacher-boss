@@ -179,6 +179,12 @@ app.prepare().then(() => {
       if (p) p.coding = !!on && Home.canUse(p);
       else G.codeOpen(partyOf(socket), socket.id, !!on);
     });
+    // 코드에서 쓰는 마우스: 맵 위치, 누르고 있는지, 방금 눌렀는지
+    socket.on('codeMouse', (x, y, down, click) => {
+      const p = lobby.get(socket.id);
+      if (p) Home.CODE.mouse(p, x, y, down, click);
+      else G.codeMouse(partyOf(socket), socket.id, x, y, down, click);
+    });
     // 직접 만든 스킬의 키
     socket.on('codeKey', (k) => {
       const p = lobby.get(socket.id);

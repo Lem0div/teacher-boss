@@ -20,7 +20,7 @@ const TORNADO = { speed: 260, r: 90 };
 const HOLE = { r: 260, boom: 190 };
 const SLASH = { r: 270, half: 1.1 };
 
-module.exports = ({ C, SHOT, jobIndex, hitMinion, dealDamage, vulnerable, bomb }) => {
+module.exports = ({ C, SHOT, jobIndex, hitMinion, dealDamage, dmgMul, surviving, vulnerable, bomb }) => {
   const hitBoss = (party, p, dmg, now) => vulnerable(party) && dealDamage(party, p, dmg, party.boss.x, party.boss.y, now);
   const targets = (party) => party.minions.filter((m) => !m.dead && m.kind !== NUMBER);
   const wipe = (party, keep) => (party.bullets = party.bullets.filter(keep));
@@ -32,6 +32,22 @@ module.exports = ({ C, SHOT, jobIndex, hitMinion, dealDamage, vulnerable, bomb }
   function area(party, p, x, y, r, dmg, now) {
     for (const m of targets(party)) if (Math.hypot(m.x - x, m.y - y) < r + m.r) hitMinion(party, m, dmg, p, now);
     if (Math.hypot(party.boss.x - x, party.boss.y - y) < r + C.BOSS_R) hitBoss(party, p, dmg, now);
+  }
+  // 하나만 베기. 쓴 숫자가 그대로 들어간다
+  function cut(party, p, o, dmg, now) {
+    const b = party.boss;
+    if (o !== b) {
+      if (o.kind === NUMBER) return;
+      party.events.push(['bh', Math.round(o.x), Math.round(o.y), dmg, jobIndex(p.job), p.id]);
+      const k = dmgMul(p, !!party.pvp);
+      return hitMinion(party, o, k ? dmg / k : dmg, p, now);
+    }
+    if (surviving(party)) return party.events.push(['blk', Math.round(b.x), Math.round(b.y)]); // 버티기는 못 벤다
+    const real = Math.min(dmg, b.hp);
+    if (!party.diff.endless || !party.teacher.dummy) b.hp = dmg >= 1e15 ? 0 : Math.max(0, b.hp - dmg);
+    p.dealt += real;
+    party.score += Math.round(Math.min(real, b.maxHp) * party.diff.score * C.SCORE_MUL);
+    party.events.push(['bh', Math.round(b.x), Math.round(b.y), dmg, jobIndex(p.job), p.id]);
   }
   // 직선 여러 줄. 여러 줄에 걸려도 한 번만 맞는다
   function rays(party, p, angs, w, dmg, now) {
@@ -152,5 +168,5 @@ module.exports = ({ C, SHOT, jobIndex, hitMinion, dealDamage, vulnerable, bomb }
     if (party.boss) drones(party, p, now);
     if (p.casts.length) p.casts = p.casts.filter((c) => party.boss && step(party, p, c, now, dt));
   }
-  return { LIST, area, cast, update, count };
+  return { LIST, area, cut, cast, update, count };
 };

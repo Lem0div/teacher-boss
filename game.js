@@ -537,7 +537,7 @@ function skill(party, id, key, angle, now) {
     TRICK.release(party, p); // 직접 조종 끝내기
     return false;
   }
-  if (!canAct(party, p) || inIntro(party) || SHOW.is(party, 'type')) return false;
+  if (!canAct(party, p) || inIntro(party) || SHOW.is(party, 'type') || now < party.trick.still) return false;
   if (typeof angle !== 'number' || !isFinite(angle)) angle = -Math.PI / 2;
 
   if (p.job.build && (key === 'r' || !party.boss)) return false; // 빌더의 R 은 코드 창
@@ -2050,7 +2050,7 @@ function hitMinion(party, m, dmg, owner, now) {
   }
 }
 
-const { thaw, tagView } = require('./runner');
+const { thaw, tagView, setMouse } = require('./runner');
 // 코드 창의 머리 위 글상자. 없으면 안 보낸다
 function tagsOf(party) {
   const out = {};
@@ -2059,6 +2059,16 @@ function tagsOf(party) {
   put('b:0', party.trick.tag);
   for (const m of party.minions) if (!m.dead) put(`u:m${m.id}`, m.tag);
   for (const a of party.allies) put(`u:a${a.id}`, a.tag);
+  return Object.keys(out).length ? out : undefined;
+}
+// 물든 색 (who.color)
+function tintsOf(party) {
+  const out = {};
+  const put = (k, c) => c && (out[k] = c);
+  for (const p of party.players.values()) put(`p:${p.id}`, p.tint);
+  put('b:0', party.trick.tint);
+  for (const m of party.minions) if (!m.dead) put(`u:m${m.id}`, m.tint);
+  for (const a of party.allies) put(`u:a${a.id}`, a.tint);
   return Object.keys(out).length ? out : undefined;
 }
 function updateMinions(party, now, dt) {
@@ -2507,10 +2517,11 @@ function update(party, now, dt) {
   if (!frozen) party.bt += dt;
   TRICK.update(party, now);
   const bt = party.bt;
+  const still = now < party.trick.still; // freeze(all, 초): 우리 탄과 소환수도 멈춘다
 
   // 기본 공격 자동 연사
   for (const p of party.players.values()) {
-    if (p.state !== 'alive' || !p.shooting || p.job.basic.off) continue;
+    if (p.state !== 'alive' || !p.shooting || p.job.basic.off || still) continue;
     const basic = p.job.q.type === 'roll' ? Roll.shot(p.job.basic, p.roll.rate) : p.kk ? Roll.shot(Gun.shot(p.job.basic, p.gun), p.kk.rate) : Gun.shot(p.job.basic, p.gun);
     const cd = basic.cd / (now < p.rapidUntil ? p.job.q.rate || 1 : 1);
     const since = now - p.lastShot;
@@ -2697,14 +2708,16 @@ function update(party, now, dt) {
     BUILD.update(party, now, dt);
     DEV.update(party, now);
   }
-  NECRO.update(party, dt, now);
-  SUMMON.updateAllies(party);
-  updateSleds(party, dt, now);
-  updateRollers(party, dt);
+  if (!still) {
+    NECRO.update(party, dt, now);
+    SUMMON.updateAllies(party);
+    updateSleds(party, dt, now);
+    updateRollers(party, dt);
+  }
 
   // 플레이어 공격 이동 + 보스 피격
-  stepOrbits(party, dt);
-  for (const s of party.shots) {
+  if (!still) stepOrbits(party, dt);
+  for (const s of still ? [] : party.shots) {
     if (s.ball) {
       const p = party.players.get(s.owner);
       if (!p || !p.balling) {
@@ -2725,7 +2738,7 @@ function update(party, now, dt) {
     s.y += s.vy * dt;
   }
   party.minions = party.minions.filter((m) => !m.dead);
-  party.shots = party.shots.filter((s) => {
+  if (!still) party.shots = party.shots.filter((s) => {
     if (s.dead) return false;
     const owner = party.players.get(s.owner);
     const lag = owner ? owner.lag : 0;
@@ -3062,6 +3075,8 @@ function snapshot(party, now) {
     gifts: party.gifts.map((q) => [Math.round(q.x), Math.round(q.y), Math.round(q.vx), Math.round(q.vy), q.g, q.id]),
     walls: party.walls.map((q) => [q.id, q.x, q.y, q.w, q.h, bt >= q.on ? 1 : 0]),
     tags: tagsOf(party),
+    tints: tintsOf(party),
+    still: now < party.trick.still || undefined, // freeze(all, 초)
     minions: party.minions.filter((m) => !m.dead).map((m) => [Math.round(m.x), Math.round(m.y), m.r, m.kind, Math.round((m.hp / m.maxHp) * 100), m.id, m.look, m.kind === 2 ? r1(Math.max(0, m.until - bt)) : 0]),
     bullets: party.bullets.map((bl) => [
       Math.round(bl.x),
@@ -3083,7 +3098,7 @@ function snapshot(party, now) {
 }
 
 const NECRO = require('./necro')({ C, hitMinion, dealDamage, vulnerable: bossVulnerable, isAuto });
-const BUILD = require('./builder')({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerable: bossVulnerable });
+const BUILD = require('./builder')({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, dmgMul, surviving, vulnerable: bossVulnerable });
 const SUMMON = require('./summon')({ C, SHOT, jobIndex, TEACHERS, JOBS, pushBullet, alivePlayers, vulnerable: bossVulnerable, castSanta, castBomb, santa: KK.santa });
 const DEV = require('./devtool')({ SUMMON, C, exec: BUILD.exec, MORE: BUILD.MORE, KK, NECRO, killCheck, surviving, shownName, clearShow: SHOW.clear, pvp: () => PVP });
 const PVP = require('./pvp')({ shownName, C, M, enlarge, teacherOf, sanitizeInput, resetToWaiting, doAction, hasHazard, follow, AUTO_MS, SHOW, DEV, kindOf: (name) => (JOBS.find((j) => j.hidden && j.hidden === nameKey(name)) || {}).id || '' });
@@ -3144,6 +3159,10 @@ module.exports = {
   skill,
   // 빌더의 코드 창
   code: (party, id, text, now) => !!party && DEV.code(party, coder(party, id), text, now),
+  codeMouse: (party, id, x, y, down, click) => {
+    const p = party && !party.pvp && party.players.get(id);
+    if (p && p.job.build) setMouse(p, x, y, down, click);
+  },
   codeKey: (party, id, k, now) => !!party && !party.pvp && !!party.players.get(id) && DEV.press(party, party.players.get(id), k, now),
   codeInfo: (party, id, now) => (party ? DEV.info(party, coder(party, id), now) : null),
   codeOpen: (party, id, on) => !!coder(party, id) && DEV.open(party, coder(party, id), on),

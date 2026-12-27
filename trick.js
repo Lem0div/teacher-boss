@@ -27,8 +27,8 @@ function unitGoal(party, u) {
   return me ? goal(u.mv.mode, u, me, party.bt) : null;
 }
 
-const fresh = () => ({ flip: false, dark: false, ice: false, zoom: 1, speed: 1, size: 1, look: '', tag: null, dance: 0, past: [], pastAt: 0 });
-const resetPlayer = (p) => Object.assign(p, { size: 1, look: '', tag: null, drive: null });
+const fresh = () => ({ flip: false, dark: false, ice: false, zoom: 1, speed: 1, size: 1, look: '', tag: null, tint: '', still: 0, dance: 0, past: [], pastAt: 0 });
+const resetPlayer = (p) => Object.assign(p, { size: 1, look: '', tag: null, tint: '', drive: null });
 
 // ---------- 직접 조종 ----------
 // 대상 = { k: 'p' 사람 | 'b' 선생님 | 'u' 소환한 것, o }

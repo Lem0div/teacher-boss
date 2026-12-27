@@ -5,7 +5,7 @@ const HEAL = { max: 5, cd: 4000 };
 const SHIELD = { max: 4, cd: 8000 };
 const NUMBER = 3; // 문제의 보기는 건드리지 않는다
 
-module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerable }) => {
+module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, dmgMul, surviving, vulnerable }) => {
   const reset = (p) => {
     p.wordAt = {}; // heal, shield 쿨타임
     p.bombs = []; // 떨어지는 중인 폭탄 { at, dmg }
@@ -26,7 +26,7 @@ module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerab
     if (!m && vulnerable(party)) dealDamage(party, p, dmg, x, y, now);
   }
 
-  const MORE = require('./codeskill')({ C, SHOT, jobIndex, hitMinion, dealDamage, vulnerable, bomb });
+  const MORE = require('./codeskill')({ C, SHOT, jobIndex, hitMinion, dealDamage, dmgMul, surviving, vulnerable, bomb });
 
   // 명령어 하나 실행. 못 하면 이유를 돌려준다
   function exec(party, p, id, value, now) {

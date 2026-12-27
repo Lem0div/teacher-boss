@@ -8,7 +8,7 @@ import { useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
 import Roll, { type Perk } from '@/shared/roll';
-import { BASIC_ICON, slotIcon, BOSS_BOX, INK, PLAYER_BOX, bossArt, drawArt, paper, playerArt, txt, devTag, dashPips } from '@/lib/art';
+import { BASIC_ICON, slotIcon, BOSS_BOX, INK, PLAYER_BOX, bossArt, drawArt, paper, playerArt, tinted, txt, devTag, dashPips } from '@/lib/art';
 import Touch, { isTouch } from '@/components/Touch';
 import { createHomeWorld, type HomeState } from '@/lib/homeWorld';
 import { HOME_CD, createHomeFx, drawHomeSlot, homeIcon, specOf, type SkillKey } from '@/lib/homeFx';
@@ -655,6 +655,29 @@ export default function LobbyPage() {
       if (world.state()?.flip) Object.assign(mouse, { x: Room.W - mouse.x, y: Room.H - mouse.y });
     };
     window.addEventListener('mousemove', onMouse);
+    // 코드 창의 mouse, clicked() 가 쓴다. 빌더일 때만 보낸다
+    let held = false;
+    let mouseSent = '';
+    const sendMouse = (click: boolean) => {
+      if (jobRef.current !== 'builder') return;
+      const at = `${Math.round(mouse.x)},${Math.round(mouse.y)},${held}`;
+      if (!click && at === mouseSent) return;
+      mouseSent = at;
+      socket.emit('codeMouse', Math.round(mouse.x), Math.round(mouse.y), held, click);
+    };
+    const onDown = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      onMouse(e);
+      held = true;
+      sendMouse(true);
+    };
+    const onUp = () => {
+      held = false;
+      sendMouse(false);
+    };
+    const board = canvasRef.current;
+    board?.addEventListener('mousedown', onDown);
+    window.addEventListener('mouseup', onUp);
 
     const onKey = (down: boolean) => (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
@@ -728,6 +751,7 @@ export default function LobbyPage() {
           const foes = [...playersRef.current.filter((q) => q.id !== socket.id && !q.dead), ...(b ? [b] : [])].sort((a, c) => Math.hypot(a.x - my.x, a.y - my.y) - Math.hypot(c.x - my.x, c.y - my.y));
           if (foes[0]) Object.assign(mouse, { x: foes[0].x, y: foes[0].y });
         }
+        sendMouse(false);
         socket.emit('lobbyAim', Math.round(aim() * 100) / 100);
       }
       if (self?.drv) {
@@ -905,8 +929,10 @@ export default function LobbyPage() {
           }
           const alpha = p.out ? 0.3 : p.inv && Math.floor(s * 12) % 2 ? 0.45 : 1;
           const spin = world.state()?.dance ? Math.sin(s * 9 + r.x) * 0.6 : 0;
+          tinted(world.state()?.tints?.[`p:${p.id}`], () => {
           if (p.look) drawLook(ctx, p.look, r.x, ry, 26 * big, s, spin || Math.sin(s * 5) * 0.05);
           else drawArt(ctx, playerArt(p.job, p.color, spin ? 1 + (Math.floor(s * 8) % 2) : frame), r.x, ry, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 1.35 * big, rot: r.ang + spin, shadow: true, alpha });
+          });
           if (p.ctl === 3) txt(ctx, '얼어붙었다!', r.x, ry + 52 * big, 18, '#2f9fe0', 'center', '#fff', 'title', 6);
           if (p.ctl === 1) txt(ctx, '조종당하는 중', r.x, ry + 52 * big, 18, '#2fbf71', 'center', '#fff', 'title', 6);
           world.person(ctx, p, r.x, ry - (big - 1) * 24, s);
@@ -957,6 +983,8 @@ export default function LobbyPage() {
       window.removeEventListener('keyup', ku);
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('mousemove', onMouse);
+      board?.removeEventListener('mousedown', onDown);
+      window.removeEventListener('mouseup', onUp);
       socket.disconnect();
     };
   }, [entered, name, router]);

@@ -1,5 +1,5 @@
 // 홈 교실의 놀이(미니게임, 보스, PVP 상태) 그리기. 규칙은 서버의 home.js
-import { BASIC_ICON, BOSS_BOX, INK, bossArt, drawArt, drawDrop, iconArt, spiky, txt } from './art';
+import { BASIC_ICON, BOSS_BOX, INK, bossArt, drawArt, drawDrop, iconArt, spiky, txt, tinted } from './art';
 import { createEffects } from './effects';
 import { type Tags, drawTag, drawBubble, drawLook, drawSummon, type Bubbles } from './looks';
 import { sfx } from './sound';
@@ -9,6 +9,7 @@ type Ctx = CanvasRenderingContext2D;
 export type HomeState = {
   pvp: boolean;
   tags?: Tags; // 머리 위 글상자
+  tints?: Record<string, string>; // 물든 색
   dark?: boolean;
   ice?: boolean;
   size?: boolean;
@@ -106,7 +107,8 @@ export function createHomeWorld() {
           rings.push({ x: p.x, y: p.y, r: 60, color: '#4dff9a', t: 0 });
         }
         sfx('skill', 1.2, a === me ? 1 : 0.4);
-      } else if (k === 'fx') effects.add(String(a), Number(b), Number(c), Number(d), Number(e[5]));
+      } else if (k === 'cut') effects.cut(Number(a), Number(b), Number(c), Number(d));
+      else if (k === 'fx') effects.add(String(a), Number(b), Number(c), Number(d), Number(e[5]));
       else if (k === 'cboom') {
         const color = d ? '#3dbf6e' : '#ff9f1c';
         if (rings.length < 60) rings.push({ x: Number(a), y: Number(b), r: Number(c), color, t: 0 });
@@ -196,7 +198,7 @@ export function createHomeWorld() {
       if (Math.hypot(x - u.x, y - u.y) > 260) Object.assign(u, { x, y });
       u.x += (x - u.x) * ku;
       u.y += (y - u.y) * ku;
-      drawSummon(ctx, look, u.x, u.y, r * 1.3, st.still ? id : t, id, foe && st.pvp ? hp / 100 : 1, !foe);
+      tinted(st.tints?.[`u:${id}`], () => drawSummon(ctx, look, u.x, u.y, r * 1.3, st!.still ? id : t, id, foe && st!.pvp ? hp / 100 : 1, !foe));
       if (st.dance) txt(ctx, '♪', u.x + 26, u.y - 40 - Math.abs(Math.sin(t * 6 + id)) * 14, 30, '#ff6b9a', 'center', '#fff', 'title', 6);
     }
     for (const id of units.keys()) if (!seen.has(id)) units.delete(id);
@@ -212,8 +214,10 @@ export function createHomeWorld() {
     ctx.fillStyle = 'rgba(43,34,51,0.2)';
     ctx.fill();
     const sway = Math.sin(t * (st.dance ? 9 : 5)) * (st.dance ? 0.35 : 0.03);
+    tinted(st.tints?.b, () => {
     if (b.look) drawLook(ctx, b.look, boss.x, boss.y, 60 * z, t, sway);
-    else drawArt(ctx, bossArt(b.id, b.color, st.pvp ? 1 : 0), boss.x, boss.y + Math.sin(t * 5) * 4, BOSS_BOX.cx, BOSS_BOX.cy, { scale: 1.5 * z, rot: sway });
+    else drawArt(ctx, bossArt(b.id, b.color, st!.pvp ? 1 : 0), boss.x, boss.y + Math.sin(t * 5) * 4, BOSS_BOX.cx, BOSS_BOX.cy, { scale: 1.5 * z, rot: sway });
+    });
     txt(ctx, b.name, boss.x, boss.y - 104 * z, 25, b.color, 'center', '#fff', 'title', 7);
     if (st.pvp) bar(ctx, boss.x, boss.y - 104 * z + 10, 130, b.hp, RED);
   }

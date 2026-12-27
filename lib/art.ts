@@ -84,6 +84,29 @@ function sticker(key: string, w: number, h: number, draw: (ctx: Ctx) => void, bo
   return art;
 }
 
+// 코드 창의 who.color = "빨강": fn 안에서 그리는 그림을 전부 그 색으로 물들인다
+let tint = '';
+const tintCache = new WeakMap<HTMLCanvasElement, Map<string, HTMLCanvasElement>>();
+const tintOf = (img: HTMLCanvasElement) => {
+  let m = tintCache.get(img);
+  if (!m) tintCache.set(img, (m = new Map()));
+  let c = m.get(tint);
+  if (!c) {
+    if (m.size >= 8) m.clear();
+    m.set(tint, (c = silhouette(img, tint)));
+  }
+  return c;
+};
+export function tinted(color: string | undefined, fn: () => void) {
+  const was = tint;
+  tint = color || '';
+  try {
+    fn();
+  } finally {
+    tint = was;
+  }
+}
+
 // 상자 기준 (cx, cy) 지점을 (x, y)에 맞춰 그리기
 export function drawArt(
   ctx: Ctx,
@@ -116,6 +139,12 @@ export function drawArt(
     ctx.globalAlpha = ga;
   }
   ctx.drawImage(a.img, dx, dy, a.w, a.h);
+  if (tint) {
+    const ga = ctx.globalAlpha;
+    ctx.globalAlpha = ga * 0.62;
+    ctx.drawImage(tintOf(a.img), dx, dy, a.w, a.h);
+    ctx.globalAlpha = ga;
+  }
   if (opt.flash && opt.flash > 0) {
     let fl = flashCache.get(a.img);
     if (!fl) {
@@ -1667,6 +1696,7 @@ export function drawMinion(ctx: Ctx, look: string, x: number, y: number, r: numb
   ctx.lineCap = 'round';
   // 그림자
   ellipse(ctx, 2, r + 3, r * 0.9, r * 0.3, 0, 'rgba(43,34,51,0.15)', 0, null);
+  if (tint) circle(ctx, 0, 0, r * 1.45, tint + '99', 0, null);
   if (look === 'note') {
     const flap = Math.sin(t * 14 + id) * 0.35;
     ctx.rotate(Math.sin(t * 6 + id) * 0.12);

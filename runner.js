@@ -8,15 +8,17 @@ const MAX_SKILLS = 8;
 const MAX_SHARE = 30000; // export 하나의 크기 (글자)
 const TAKEN = { W: '이동', A: '이동', S: '이동', D: '이동', R: '코드 창' };
 
-// freeze(대상, 초). find 는 이름만 썼을 때 찾는 것, all 은 freeze(game, 초)
+// freeze(대상, 초). find 는 이름만 썼을 때 찾는 것, all 은 freeze(game, 초), every 는 freeze(all, 초)
 //   대상은 halt(초) 를 가진 것이거나 (선생님, 사람, 소환수, 공, 탄 하나), 여럿이면 items()
-const freezeRoot = (vals, find, all) => ({
-  d: '얼리기. freeze(enemy, 2) 는 2초 동안 멈춤. 0 이면 풀기', top: true, words: 'new', vals,
+const EVERY = ['all', '전부', '모두', '전체'];
+const freezeRoot = (vals, find, all, every) => ({
+  d: '얼리기. freeze(enemy, 2) 는 2초 동안 멈춤. 0 이면 풀기', top: true, words: 'new', vals: [...vals, ['all, 5', '나까지 전부. 나는 고개만 돌릴 수 있음']],
   call: (o, s = 2) => {
     if (typeof o === 'number' || o === undefined || o === null) throw new ScriptError('TypeError', 'freeze(enemy, 2) 처럼 누구를 몇 초 얼릴지 써요. 그냥 기다리는 것은 wait(2)');
     if (typeof s !== 'number') throw new ScriptError('TypeError', '몇 초인지 숫자로 써요. freeze(enemy, 2)');
-    const t = typeof o === 'string' ? find(o) : o;
     const secs = Math.max(0, Math.min(600, s));
+    if (EVERY.includes(o)) return void every(Math.min(30, secs));
+    const t = typeof o === 'string' ? find(o) : o;
     if (t && t.name === 'game') return void all(secs);
     const list = t && t.items ? t.items() : [t];
     if (list.some((q) => !q || !q.halt)) throw new ScriptError('TypeError', `${t && t.name ? t.name : typeof o === 'string' ? o : '그것'} 은(는) ${t && t.miss ? t.miss('').replace(/^\s*은\(는\) /, '') : '못 얼려요. freeze(enemy, 2), freeze(team.철수, 2), freeze(bullets, 2) 처럼 써요'}`);
@@ -47,6 +49,69 @@ const tagAttrs = (get, set) => {
     },
     text_size: { d: '글상자 크기 (배)', vals: [['1', '보통'], ['2', '크게'], ['4', '제일 크게']], get: () => (get() ? get().s : 1), set: (v) => put({ s: Math.max(0.5, Math.min(4, v)) }) },
   };
+};
+// 물들이기: who.color = "빨강". 지우려면 "" 나 "normal"
+const tintAttr = (get, set) => ({
+  color: {
+    d: '물들이기. 지우려면 "normal"', text: true, vals: ['빨강', '파랑', '초록', '노랑', '보라', '검정'].map((k) => [`"${k}"`, '']).concat([['"#ff0000"', '색 번호'], ['"normal"', '원래대로']]),
+    get: () => get() || 'normal',
+    set: (v) => {
+      if (v === '' || v === 'normal' || v === '원래대로') return set('');
+      const c = Object.hasOwn(COLORS, String(v)) ? COLORS[v] : /^#[0-9a-f]{6}$/i.test(String(v)) ? v : null;
+      if (!c) throw new ScriptError('ValueError', `그 색은 몰라요. ${Object.keys(COLORS).slice(0, 10).join(', ')} 이나 "#ff0000" 처럼 써요`);
+      set(c);
+    },
+  },
+});
+// 마우스. 화면이 보내 준 자리와 클릭을 p.mouse 에 적어 둔다 { x, y, down, clicks }
+const MAX_CLICKS = 20;
+const setMouse = (p, x, y, down, click) => {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  const m = p.mouse || (p.mouse = { clicks: [] });
+  Object.assign(m, { x: Math.max(-200, Math.min(3000, x)), y: Math.max(-200, Math.min(3000, y)), down: !!down });
+  if (click && m.clicks.length < MAX_CLICKS) m.clicks.push([m.x, m.y]);
+};
+//   foes() 는 고를 수 있는 적 [{ o 물건, r 반지름 }]
+const mouseRoots = (p, foes) => {
+  const at = () => p.mouse || { x: p.x, y: p.y, down: false, clicks: [] };
+  const under = (x, y) => {
+    let best = null;
+    let near = 45; // 조금 빗나가도 봐준다
+    for (const { o, r } of foes()) {
+      const d = Math.hypot(o.pos.x - x, o.pos.y - y) - r;
+      if (d < near) [near, best] = [d, o];
+    }
+    return best;
+  };
+  return {
+    clicked: {
+      soft: true,
+      d: '마우스로 클릭한 적. 클릭이 없었으면 None', top: true, noarg: true,
+      call: () => {
+        const list = at().clicks;
+        while (list.length) {
+          const o = under(...list.shift());
+          if (o) return o;
+        }
+        return null;
+      },
+    },
+    mouse: {
+      name: 'mouse', d: '마우스', soft: true, attrs: {
+        x: { d: '가로 위치', get: () => Math.round(at().x) },
+        y: { d: '세로 위치', get: () => Math.round(at().y) },
+        down: { d: '누르고 있는지', get: () => at().down },
+        target: { d: '마우스 밑에 있는 적 (없으면 None)', get: () => under(at().x, at().y) },
+      },
+    },
+  };
+};
+// slash, damage(대상, 데미지) 의 대상을 하나씩. find 는 이름으로 찾기
+const cutList = (o, find, how) => {
+  const t = typeof o === 'string' ? find(o) : o;
+  const list = t && t.items ? t.items() : [t];
+  if (list.some((q) => !q || !q.pos)) throw new ScriptError('TypeError', `${t && t.name ? t.name : show(o)} 은(는) 안 돼요. ${how}(enemy, 100) 처럼 써요`);
+  return list.slice(0, 30);
 };
 const tagView = (t) => (t && t.v !== '' ? [show(t.v), t.c, t.s] : undefined);
 // effect(무엇, 몇 개, 어디, 크기). 보이기만 한다. 그리는 것은 lib/effects.ts
@@ -108,7 +173,7 @@ const thaw = (list, t) => {
 };
 
 module.exports = ({ world, ready, push, awake }) => {
-  const reset = (p) => Object.assign(p, { vars: new Map(), jobs: [], binds: new Map(), coding: false, codeAt: 0, codeN: 0 });
+  const reset = (p) => Object.assign(p, { vars: new Map(), jobs: [], binds: new Map(), coding: false, codeAt: 0, codeN: 0, mouse: null });
 
   // 한 틱에 너무 많이 찍으면 뒤는 버린다
   function say(ctx, p, msg, bad, now) {
@@ -230,6 +295,7 @@ module.exports = ({ world, ready, push, awake }) => {
       say(ctx, p, e instanceof ScriptError ? e.message : 'SyntaxError: 읽을 수 없어요', 1, now);
       return true;
     }
+    if (p.mouse) p.mouse.clicks = [];
     launch(ctx, p, prog, text.replace(/\0/g, ''), now);
     return true;
   }
@@ -263,6 +329,7 @@ module.exports = ({ world, ready, push, awake }) => {
     const s = ready(ctx, p) && awake(ctx, p) && typeof k === 'string' && p.binds.get(k);
     if (!s || now < s.at) return false;
     s.at = now + s.cd * 1000;
+    if (p.mouse) p.mouse.clicks = []; // 스킬을 쓰기 전에 한 클릭은 세지 않는다
     push(ctx, ['cast', p.id, s.fn.name.slice(0, 14)]);
     launch(ctx, p, [{ k: 'expr', e: { k: 'call', f: { k: 'val', v: s.fn }, args: [] } }], '\0' + k, now);
     return true;
@@ -278,7 +345,7 @@ module.exports = ({ world, ready, push, awake }) => {
   // 자동추천 목록 (지금 값 포함)
   function info(ctx, p, now) {
     if (!ready(ctx, p)) return null;
-    const val = (v) => (typeof v === 'number' ? (Math.abs(v) >= INF ? 'inf' : Math.round(v * 100) / 100) : v);
+    const val = (v) => (v && typeof v === 'object' ? show(v) : typeof v === 'number' ? (Math.abs(v) >= INF ? 'inf' : Math.round(v * 100) / 100) : v);
     const tree = (attrs, blank) =>
       Object.fromEntries(
         Object.entries(attrs).filter(([, a]) => !a.hide).map(([k, a]) => {
@@ -301,6 +368,6 @@ module.exports = ({ world, ready, push, awake }) => {
     };
     return { ...Object.fromEntries(mine), ...tree(roots), ...io };
   }
-  return { reset, say, code, press, binds, update, info, skillRoot };
+  return { reset, say, code, press, mouse: setMouse, binds, update, info, skillRoot };
 };
-Object.assign(module.exports, { tagAttrs, tagView, freezeRoot, effectRoot, thaw, holdShot });
+Object.assign(module.exports, { tagAttrs, tagView, tintAttr, setMouse, mouseRoots, cutList, freezeRoot, effectRoot, thaw, holdShot });

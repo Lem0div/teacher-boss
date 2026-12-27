@@ -35,7 +35,7 @@ const COLS = Math.floor(W / TILE);
 const ROWS = Math.floor((H - TOP) / TILE);
 
 module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
-  const fresh = () => ({ tags: {}, pvp: false, boss: null, game: null, ball: null, dark: false, ice: false, size: false, party: 0, partyAt: 0, units: [], flip: false, speed: 1, freeze: 0, dance: 0, later: [], past: [], pastAt: 0, shots: [], ev: [], id: 0, was: false });
+  const fresh = () => ({ tags: {}, tints: {}, pvp: false, boss: null, game: null, ball: null, dark: false, ice: false, size: false, party: 0, partyAt: 0, units: [], flip: false, speed: 1, freeze: 0, dance: 0, later: [], past: [], pastAt: 0, shots: [], ev: [], id: 0, was: false });
   let w = fresh();
 
   const canUse = (p) => !!p && p.job === 'builder' && jobFor('builder', p.name).id === 'builder';
@@ -148,9 +148,9 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
     w.ev.push(['ko', p.id, Math.round(p.x), Math.round(p.y), q ? shownName(q.name) : by === 'boss' && w.boss ? w.boss.name : (w.units.find((u) => `u${u.id}` === by) || { s: { name: '' } }).s.name, shownName(p.name)]);
     return true;
   }
-  function hurtBoss(dmg) {
+  function hurtBoss(dmg, always) {
     const b = w.boss;
-    if (!b || !w.pvp || dmg <= 0) return;
+    if (!b || !(w.pvp || always) || dmg <= 0) return;
     b.hp -= dmg;
     w.ev.push(['bhit', Math.round(b.x + rand(-20, 20)), Math.round(b.y - 30), dmg]);
     if (b.hp > 0) return;
@@ -269,8 +269,8 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
   // ---------- 코드 창 ----------
   // trick.js 가 쓰는 모양으로 본 교실
   const stage = (lobby) => ({ players: lobby, boss: w.boss, bt: w.t || 0, events: w.ev });
-  function hurtUnit(u, dmg) {
-    if (!w.pvp || u.side !== 'enemy' || dmg <= 0) return;
+  function hurtUnit(u, dmg, always) {
+    if (!(w.pvp || always) || u.side !== 'enemy' || dmg <= 0) return;
     u.hp -= dmg;
     w.ev.push(['bhit', Math.round(u.x), Math.round(u.y - 20), Math.round(dmg * 10) / 10]);
     if (u.hp > 0) return;
@@ -290,6 +290,12 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
       const d = Math.hypot(w.ball.x - x, w.ball.y - y) || 1;
       if (d < r + BALL.r) Object.assign(w.ball, { vx: w.ball.vx + ((w.ball.x - x) / d) * 600, vy: w.ball.vy + ((w.ball.y - y) / d) * 600, last: p.id });
     }
+  }
+  // 하나만 때리기 (slash, damage). 선생님과 소환수는 PVP 상태가 아니어도 된다
+  function cut(lobby, p, o, dmg, now) {
+    if (o === w.boss) hurtBoss(dmg, true);
+    else if (w.units.includes(o)) hurtUnit(o, dmg, true);
+    else hurt(o, dmg, p.id, lobby, now);
   }
   function ray(lobby, p, a, dmg, width, now) {
     for (const q of lobby.values()) if (q !== p && onRay(p, a, q, radius(q) + width)) hurt(q, dmg * p.power, p.id, lobby, now);
@@ -423,7 +429,7 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
       b.vy += (dir.y * 420 - b.vy) * Math.min(1, dt * 5);
     }
   }
-  const CODE = require('./homecode')({ SUMMON, shownName, teacherOf, api: { w: () => w, halt, HP, GAMES, canUse: (p) => canUse(p), stage: (l) => stage(l), command, shoot, area, ray, spawn, rewind, near: (lobby, p) => nearFoe(lobby, p, p.id) } });
+  const CODE = require('./homecode')({ SUMMON, shownName, teacherOf, api: { w: () => w, halt, HP, GAMES, canUse: (p) => canUse(p), stage: (l) => stage(l), command, shoot, area, cut, ray, bossR: BOSS.r, radius, spawn, rewind, near: (lobby, p) => nearFoe(lobby, p, p.id) } });
   const input = (p, keys) => (p.input = sanitizeInput(keys));
   // 조종 중의 SPACE 와 Q
   const drive = (lobby, p, k, now) => p.drive && (k === 'stop' ? TRICK.release(stage(lobby), p) : TRICK.lunge(stage(lobby), p, now));
@@ -671,6 +677,7 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
   function update(lobby, now, dt) {
     w.now = now;
     for (const k of Object.keys(w.tags)) if (!lobby.has(k.slice(2)) || w.tags[k].v === '' && w.tags[k].c === '#2b2233' && w.tags[k].s === 1) delete w.tags[k]; // 나간 사람, 지운 글
+    for (const k of Object.keys(w.tints)) if (!w.tints[k] || !lobby.has(k.slice(2))) delete w.tints[k];
     if (!lobby.size) {
       if (w.pvp || w.boss || w.game || w.ball || w.dark || w.ice || w.size || w.units.length || w.flip || w.speed !== 1) w = fresh();
       return;
@@ -709,7 +716,7 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
   // 화면에 보낼 것. 아무 일도 없으면 null (방금 끝났을 때는 한 번 더 보내서 지운다)
   function view(now = Date.now()) {
     w.now = now;
-    const on = w.pvp || !!w.boss || !!w.game || !!w.ball || w.dark || w.ice || w.size || w.flip || w.units.length > 0 || w.dance > w.now || w.freeze > w.now || w.ev.length > 0 || Object.keys(w.tags).length > 0;
+    const on = w.pvp || !!w.boss || !!w.game || !!w.ball || w.dark || w.ice || w.size || w.flip || w.units.length > 0 || w.dance > w.now || w.freeze > w.now || w.ev.length > 0 || Object.keys(w.tags).length > 0 || Object.keys(w.tints).length > 0;
     if (!on && !w.was) return null;
     w.was = on;
     const g = w.game;
@@ -719,9 +726,11 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
       const v = tagView(t);
       if (v) tags[k] = v;
     }
+    const tints = Object.fromEntries([...Object.entries(w.tints), ['b', b && b.tint], ...w.units.map((u) => [`u:${u.id}`, u.tint])].filter((q) => q[1]));
     const out = {
       pvp: w.pvp,
       tags: Object.keys(tags).length ? tags : undefined,
+      tints: Object.keys(tints).length ? tints : undefined,
       dark: w.dark || undefined,
       ice: w.ice || undefined,
       size: w.size || undefined,

@@ -54,7 +54,7 @@ module.exports = ({ C, SHOT, jobIndex, TEACHERS, JOBS, pushBullet, alivePlayers,
   // u = { s 종류, n 몇 명분, x, y, hp, maxHp, dmg 배수 } 를 그 편의 목록에 넣는다
   function put(party, u, side, owner) {
     const t = TYPE[u.s.type];
-    const o = { id: side === 'ally' ? ++party.aid : ++party.hid, s: u.s, look: u.s.look, tag: u.tag, n: u.n, x: u.x, y: u.y, vx: 0, vy: 0, r: t.r, hp: u.hp, maxHp: u.maxHp, power: u.power, owner, fireAt: party.bt + 0.6 + Math.random(), ang: 0 };
+    const o = { id: side === 'ally' ? ++party.aid : ++party.hid, s: u.s, look: u.s.look, tag: u.tag, tint: u.tint, n: u.n, x: u.x, y: u.y, vx: 0, vy: 0, r: t.r, hp: u.hp, maxHp: u.maxHp, power: u.power, owner, fireAt: party.bt + 0.6 + Math.random(), ang: 0 };
     if (side === 'ally') party.allies.push(Object.assign(o, { big: 0, side: Math.random() * Math.PI * 2, hitAt: 0, rush: 0, speed: u.s.still ? 0 : t.speed * 1.7, hit: t.hit * u.power }));
     else party.minions.push(Object.assign(o, { sp: t.speed, kind: FOE, until: Infinity, dmg: Math.min(99, t.touch * u.power) }));
     // 한꺼번에 많이 부르면 이펙트는 몇 개만

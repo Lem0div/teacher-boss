@@ -3,7 +3,7 @@ const { INF, ScriptError, show } = require('./shared/script');
 const { W, H, TOP, BOARD } = require('./shared/room');
 const TRICK = require('./trick');
 const Gun = require('./shared/gun');
-const { tagAttrs, freezeRoot, effectRoot, holdShot } = require('./runner');
+const { tagAttrs, tintAttr, setMouse, mouseRoots, cutList, freezeRoot, effectRoot, holdShot } = require('./runner');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const id = (name) => (String(name).trim().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '') || '이름없음').replace(/^(\d)/, '_$1');
 const GUN = { dmg: 1, cd: 420, count: 1, spread: 0.1, speed: 520, r: 7 };
@@ -67,7 +67,7 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
           size: field('크기 (배). 맞는 범위도 같이', q, 'size', 0.3, 6, SIZES),
           look: lookOf(q),
           say: sayOf(() => `p:${q.id}`),
-          ...tagAttrs(() => w.tags[`p:${q.id}`], (t) => (w.tags[`p:${q.id}`] = t)),
+          ...tagAttrs(() => w.tags[`p:${q.id}`], (t) => (w.tags[`p:${q.id}`] = t)), ...tintAttr(() => w.tints[`p:${q.id}`], (c) => (w.tints[`p:${q.id}`] = c)),
         },
       };
     };
@@ -95,7 +95,7 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
         ...moveOf(b, 70),
         look: lookOf(b),
         say: sayOf(() => 'b'),
-        ...tagAttrs(() => b.tag, (t) => (b.tag = t)),
+        ...tagAttrs(() => b.tag, (t) => (b.tag = t)), ...tintAttr(() => b.tint, (c) => (b.tint = c)),
       },
     };
     const hide = (attrs) => Object.fromEntries(Object.entries(attrs).map(([k, a]) => [k, { ...a, hide: true }]));
@@ -121,7 +121,7 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
           size: field('크기 (배)', u, 'size', 0.3, 6, SIZES),
           ...moveOf(u, 20),
           say: sayOf(() => `u:${u.id}`),
-          ...tagAttrs(() => u.tag, (t) => (u.tag = t)),
+          ...tagAttrs(() => u.tag, (t) => (u.tag = t)), ...tintAttr(() => u.tint, (c) => (u.tint = c)),
         },
       };
     };
@@ -282,8 +282,43 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
     roots.freeze = freezeRoot(
       [['enemy, 2', '교실의 선생님을 2초'], ['team, 2', '모두'], ...Object.keys(team).filter((k) => team[k].pos !== p).map((k) => [`team.${k}, 2`, '친구']), ['summons, 2', '소환한 것 전부'], ['bullets, 2', '날아다니는 탄'], ['ball, 2', '축구공'], ['game, 2', '사람 빼고 전부']],
       named2,
-      (s) => (w.freeze = w.now + s * 1000)
+      (s) => (w.freeze = w.now + s * 1000),
+      (s) => {
+        w.freeze = w.now + s * 1000;
+        for (const q of lobby.values()) api.halt(lobby, q, s, w.now);
+      }
     );
+    // 마우스로 고를 수 있는 것: 선생님, 적, 그리고 PVP 상태면 다른 사람
+    Object.assign(roots, mouseRoots(p, () => [
+      ...(boss ? [{ o: boss, r: api.bossR * b.size }] : []),
+      ...live().filter((u) => u.side === 'enemy').map((u) => ({ o: unit(u), r: u.r * u.size })),
+      ...(w.pvp ? Object.values(team).filter((q) => q.pos !== p && !q.pos.dead).map((q) => ({ o: q, r: api.radius(q.pos) })) : []),
+    ]));
+    // slash(대상, 데미지) 는 그 상대만 벤다
+    const strike = (o, dmg, how, seen) => {
+      if (typeof dmg !== 'number' || dmg < 0) throw new ScriptError('TypeError', `${how}(enemy, 10) 처럼 데미지를 숫자로 써요`);
+      const list = cutList(o, named2, how);
+      if (!awake()) return;
+      for (const { pos: q } of list) {
+        if (q === p || q.side === 'ally') {
+          if (list.length > 1) continue; // 여럿이면 상대만
+          throw new ScriptError('ValueError', `우리 편은 안 돼요. ${how}(enemy, 10) 처럼 상대를 써요`);
+        }
+        if (q !== b && !q.s && !w.pvp) throw new ScriptError('RuntimeError', '친구는 PVP 상태일 때만 돼요. game.pvp = True 를 먼저 해요');
+        if (q.dead || (q === b && w.boss !== b)) continue;
+        if (seen) seen(q);
+        api.cut(lobby, p, q, dmg, now);
+      }
+    };
+    roots.damage = { d: '데미지만 주기. damage(대상, 데미지)', top: true, soft: true, words: 'new', vals: [['enemy, 10', '선생님에게 10'], ['summons, 5', '소환한 적 전부']], call: (o = roots.enemy, dmg = 1) => strike(o, dmg, 'damage') };
+    const wide = roots.slash.call;
+    Object.assign(roots.slash, {
+      d: '베기. slash(대상, 데미지) 는 그 상대만, slash(1) 은 앞을 크게', words: 'new', vals: [['enemy, 10', '선생님만 베기'], ...roots.slash.vals],
+      call: (o, dmg = 1) => {
+        if (o === undefined || typeof o === 'number') return wide(o);
+        strike(o, dmg, 'slash', (q) => ev('cut', Math.round(q.x), Math.round(q.y), Math.round(Math.atan2(q.y - p.y, q.x - p.x) * 100) / 100, Math.round(q === b ? api.bossR * b.size : q.s ? q.r * q.size : api.radius(q))));
+      },
+    });
     // ---------- 장난 ----------
     const thing = (o, how) => {
       if (!o || !o.pos) throw new ScriptError('TypeError', `${o && o.name ? o.name : show(o === undefined ? null : o)} 은(는) ${o && o.miss ? '아직 없어요' : '안 돼요'}. ${how} 처럼 써요`);

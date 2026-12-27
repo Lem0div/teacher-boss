@@ -718,7 +718,7 @@ function* run(prog, world) {
     }
     const r = rootOf(to.v);
     if (r && r.set) return r.set(num(v));
-    if (r || (own(fns, to.v) && !SOFT.includes(to.v))) throw new ScriptError('TypeError', `${to.v} 은(는) 이미 있는 이름이에요. 다른 이름으로 지어요`);
+    if ((r && !r.soft) || (own(fns, to.v) && !SOFT.includes(to.v))) throw new ScriptError('TypeError', `${to.v} 은(는) 이미 있는 이름이에요. 다른 이름으로 지어요`);
     const vars = scope && !scope.globals.has(to.v) ? scope.vars : world.vars;
     if (!vars.has(to.v) && vars.size >= 100) throw new ScriptError('MemoryError', '변수가 너무 많아요');
     vars.set(to.v, v);
