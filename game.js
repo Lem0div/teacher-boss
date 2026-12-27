@@ -1052,7 +1052,7 @@ function enterPhase(party) {
   party.hazards = [];
   party.late = [];
   party.walls = [];
-  party.minions = [];
+  party.minions = party.minions.filter((m) => m.kind === 4); // summon 으로 부른 적은 남는다
   b.streams = [];
   b.act = null;
   b.air = 0;
@@ -1123,7 +1123,7 @@ function updateSeal(party, dt, now) {
     party.hazards = [];
     party.late = [];
     party.walls = [];
-    party.minions = [];
+    party.minions = party.minions.filter((m) => m.kind === 4);
     party.events.push(['brk', Math.round(b.x), Math.round(b.y)]);
   } else if (party.bt >= s.until) {
     // 실패: 봉인이 폭발하며 전원 피해, 보스는 그냥 다시 싸움
@@ -1982,7 +1982,7 @@ function startMech(party) {
 function spawnMinions(party, a) {
   const b = party.bossP ? party.bossP.aim : party.boss; // PVP: 찍은 곳에 소환
   const hpMul = 1 + C.MINION_HP_PER_EXTRA * (Math.max(1, party.players.size) - 1);
-  for (let i = 0; i < a.count && party.minions.length < C.MINION_MAX; i++) {
+  for (let i = 0; i < a.count && party.minions.filter((m) => m.kind !== 4).length < C.MINION_MAX; i++) {
     const ang = (i / a.count) * Math.PI * 2 + rand(-0.3, 0.3);
     const sp = a.speed * 1.25 * party.diff.bullet;
     const hp = Math.round(a.hp * hpMul);
@@ -2025,6 +2025,7 @@ function hitMinion(party, m, dmg, owner, now) {
 }
 
 function updateMinions(party, now, dt) {
+  SUMMON.updateFoes(party, dt);
   const alive = alivePlayers(party);
   for (const m of party.minions) {
     if (m.dead) continue;
@@ -2630,6 +2631,7 @@ function update(party, now, dt) {
     DEV.update(party, now);
   }
   NECRO.update(party, dt, now);
+  SUMMON.updateAllies(party);
   updateSleds(party, dt, now);
   updateRollers(party, dt);
 
@@ -3008,7 +3010,8 @@ function snapshot(party, now) {
 
 const NECRO = require('./necro')({ C, hitMinion, dealDamage, vulnerable: bossVulnerable, isAuto });
 const BUILD = require('./builder')({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerable: bossVulnerable });
-const DEV = require('./devtool')({ C, exec: BUILD.exec, MORE: BUILD.MORE, KK, NECRO, killCheck, surviving, shownName, clearShow: SHOW.clear, pvp: () => PVP });
+const SUMMON = require('./summon')({ C, SHOT, jobIndex, TEACHERS, JOBS, pushBullet, alivePlayers, vulnerable: bossVulnerable, castSanta, castBomb, santa: KK.santa });
+const DEV = require('./devtool')({ SUMMON, C, exec: BUILD.exec, MORE: BUILD.MORE, KK, NECRO, killCheck, surviving, shownName, clearShow: SHOW.clear, pvp: () => PVP });
 const PVP = require('./pvp')({ shownName, C, M, enlarge, teacherOf, sanitizeInput, resetToWaiting, doAction, hasHazard, follow, AUTO_MS, SHOW, DEV, kindOf: (name) => (JOBS.find((j) => j.hidden && j.hidden === nameKey(name)) || {}).id || '' });
 
 // 코드 창을 쓰는 사람 (PVP 에서는 보스)

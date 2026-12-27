@@ -156,7 +156,7 @@ type PartyState = {
   // x, y, r, kind(0 쫓아옴 1 튕김 2 부숴야 하는 것 3 암산 숫자), 체력%, id, 모양, 남은 시간
   minions: [number, number, number, number, number, number, string, number][];
   sleds?: number[][]; // 우리 편 산타: x, y, vx, vy, id
-  allies?: number[][]; // 해골 부하: x, y, vx, vy, 대왕인지, id, 돌격 중인지
+  allies?: (number[] & { 11?: string | number })[]; // 해골 부하: x, y, vx, vy, 대왕인지, id, 돌격 중인지
   // x, y, r, vx, vy, 피해, 모양, 색
   bullets: [number, number, number, number, number, number, number, number][];
   // x, y, r, kind(0 기본 1 형광펜 2 백과사전 3 유도탄 4 스킬 5 왕복·공전하는 공), vx, vy, 직업 번호
@@ -1028,6 +1028,13 @@ export default function PartyPage() {
           sfx('brk');
           sfx('boom', 0.7);
           break;
+        case 'sum': {
+          const c = n(3) ? '#3dbf6e' : '#ff4d6a';
+          burst(n(1), n(2), 10, [c, '#ffffff', '#ffd84d'], 200, 5, 0.5);
+          ring(n(1), n(2), n(4) + 10, c, 0.45, 1.8, 5);
+          sfx('pop', 0.7, 0.5);
+          break;
+        }
         case 'del': {
           // 코드 창의 delete: 초록 픽셀로 흩어진다
           const big = !!n(4);
@@ -2851,6 +2858,31 @@ export default function PartyPage() {
       ctx.restore();
     };
 
+    // summon 으로 부른 것. 아군은 초록, 적은 빨강 고리
+    const SUMMON_R = (look: string) => (look[0] === 't' || look === 'm:skelking' || look === 'm:titan' ? 40 : 18);
+    const drawSummon = (ctx: Ctx, look: string, x: number, y: number, r: number, t: number, id: number, hpf: number, ally: boolean, big = 1) => {
+      const [kind, name, color] = look.split(':');
+      const col = ally ? '#3dbf6e' : '#ff4d6a';
+      const bob = Math.sin(t * 5 + id) * 2.5;
+      ctx.beginPath();
+      ctx.ellipse(x, y + r * 1.05, r * 1.15 * big, r * 0.42 * big, 0, 0, Math.PI * 2);
+      ctx.fillStyle = col + '38';
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = col;
+      ctx.stroke();
+      if (kind === 't') drawArt(ctx, bossArt(name, color, ally ? 0 : 1), x, y + bob, BOSS_BOX.cx, BOSS_BOX.cy, { scale: (r / 40) * big, rot: Math.sin(t * 3 + id) * 0.05 });
+      else if (kind === 'p') drawArt(ctx, playerArt(name, color, Math.floor(t * 4 + id) % 2, true), x, y + bob, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: (r / 18) * PS * big });
+      else if (name === 'robot' || name === 'titan') drawArt(ctx, robotArt(Math.floor(t * 11 + id) % 8), x, y, 26, 28, { scale: (r / 18) * 0.95 * big });
+      else if (name === 'skel' || name === 'skelking') drawArt(ctx, skeletonArt(Math.floor(t * 11 + id) % 8, name === 'skelking', false), x, y, 20, 20, { scale: (r / 18) * 0.95 * big });
+      else drawMinion(ctx, name, x, y + bob, r * big, t, id, 1);
+      if (hpf < 1) {
+        ctx.fillStyle = INK;
+        ctx.fillRect(x - r - 1, y - r - 15, r * 2 + 2, 7);
+        ctx.fillStyle = col;
+        ctx.fillRect(x - r, y - r - 14, r * 2 * Math.max(0, hpf), 5);
+      }
+    };
     const drawBoss = (ctx: Ctx, s: PartyState, t: number, frozen: boolean) => {
       const b = s.boss;
       const tc = teacherRef.current;
@@ -3508,6 +3540,10 @@ export default function PartyPage() {
               drawNumber(ctx, r.x, r.y, m[2], m[6], m[4] / 100, t);
               continue;
             }
+            if (m[3] === 4) {
+              drawSummon(ctx, m[6], r.x, r.y, m[2], t, m[5], m[4] / 100, false);
+              continue;
+            }
             if (m[6] === 'robot') {
               // 빌더 보스의 로봇
               ctx.beginPath();
@@ -3576,6 +3612,11 @@ export default function PartyPage() {
             const q = rally.get(a[5]);
             if (!q || q.y > rboss.y !== front) continue;
             const up = clampN((t - q.born) / 0.3, 0.05, 1);
+            if (a[11]) {
+              // summon 으로 부른 아군
+              drawSummon(ctx, String(a[11]), q.x, q.y, SUMMON_R(String(a[11])) * up, t, a[5], 1, true, Math.min(1.4, 1 + ((a[7] || 1) - 1) * 0.02));
+              continue;
+            }
             const sc = (a[4] ? 2.6 : 0.95) * up * Math.min(1.5, 1 + ((a[7] || 1) - 1) * 0.04); // 합쳐진 해골은 조금 더 크게
             if (a[6]) burst(q.x, q.y, 1, ['#ff9f1c', '#ffd84d'], 60, 4, 0.25);
             ctx.beginPath();

@@ -333,6 +333,13 @@ lib/socket.ts
 - `delete attacks`, `delete bullets`, `delete minions`, `delete me`(내가 쓰러짐). `for b in bullets: delete b` 처럼 하나씩도 된다. 팀과 게임은 못 지운다.
 - 지울 수 있는 것은 `devtool.js` 물건의 `del`. PVP 코드 보스에게는 없다.
 
+## 67. 64차: summon
+- 코드 창에 `summon("이름", "ally" 나 "enemy", 수)`. 순서는 상관없고 편을 안 쓰면 아군, 따옴표를 빼먹어도 된다. 한글 "아군", "적"도 된다.
+- 부를 수 있는 것: 선생님 8 (허수아비 포함), 캐릭터 9, 작은 부하 9, 대왕 해골, 대왕 로봇, 산타, 숙제 폭탄. `"all"` 은 산타와 폭탄만 빼고 전부.
+- 소환한 뒤에도 바꾼다: `summons.side = "enemy"`(전부), `for s in summons: s.side = "ally"`(하나씩). `s.hp`, `s.damage`, `s.x`, `s.y`, `summons.count`, `delete summons` 도 있다.
+- 적은 거리를 두고 쏘고(작은 녀석은 쫓아온다) 체력이 다 닳으면 사라진다. 페이즈가 바뀌어도 남는다. 아군은 안 죽고 탄을 막아 준다. 선생님마다 쏘는 모양이 다르다 (탄만 쏘고 큰 기술은 안 쓴다).
+- 코드는 `summon.js` (숫자는 TYPE, STYLE, MAX). 적은 minions 의 kind 4, 아군은 s 가 있는 allies. 많이 부르면 합쳐서 세진다. PVP 코드 보스에게는 없다.
+
 ## 5. 직업 (공부 테마 6종)
 
 | 직업 (역할) | 체력 | 이동 | 기본 / Q / E | R 궁극기 |

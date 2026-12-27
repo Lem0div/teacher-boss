@@ -258,7 +258,8 @@ function* run(prog, world) {
         const f = e.f.k === 'attr' ? attrOf(ev(e.f.o), e.f.v) : e.f.k === 'name' ? own(world.roots, e.f.v) || ev(e.f) : null;
         if (!f || !f.call) throw new ScriptError('TypeError', '부를 수 있는 것이 아니에요');
         spend(20);
-        const v = f.call(...args());
+        // summon(수학, ally) 처럼 따옴표를 빼먹어도 글자로 읽는다
+        const v = f.call(...(f.words ? e.args.map((q) => (q.k === 'name' && !world.vars.has(q.v) ? q.v : ev(q))) : args()));
         return v === undefined ? null : v;
       }
       case 'neg':
@@ -368,6 +369,12 @@ function complete(text, schema) {
     const q = open[1].split('.').reduce((o, k, i) => (i ? own(o?.attrs, k) : own(schema, k)), null);
     return (q?.vals || []).filter(([v]) => v[0] === '"' && v.slice(1).startsWith(open[2].slice(1))).map(([v, d]) => ({ r: 0, name: v, d, del: open[2].length, put: v }));
   }
+  // 괄호 안에서 따옴표를 연 채로: summon("수
+  const inCall = /([\p{L}_][\p{L}\p{N}_.]*)\(\s*(["'][^"']*)$/u.exec(line);
+  if (inCall && tail && tail[0] === 'str') {
+    const q = inCall[1].split('.').reduce((o, k, i) => (i ? own(o?.attrs, k) : own(schema, k)), null);
+    return (q?.vals || []).filter(([v]) => v[0] === '"' && v.slice(1).startsWith(inCall[2].slice(1))).map(([v, d]) => ({ r: 0, name: v, d, del: inCall[2].length, put: `${v})` }));
+  }
   if (tail && (tail[0] === 'com' || (tail[0] === 'str' && !/^(["']).*\1$/.test(tail[1])))) return [];
   // for b in bullets: 의 b 는 bullets 의 하나
   const roots = { ...schema };
@@ -403,7 +410,7 @@ function complete(text, schema) {
     const target = m && find(m[1].split('.'));
     if (target) for (const [v, d] of target.vals || []) if (!word || v.startsWith(word) || (v[0] === '"' && v.slice(1).startsWith(word))) out.push({ r: 0, name: v, d, del: word.length, put: v });
     const f = /([\p{L}_][\p{L}\p{N}_.]*)\(\s*$/u.exec(before);
-    if (f && !word) for (const [v, d] of find(f[1].split('.'))?.vals || []) out.push({ r: 0, name: v, d, del: 0, put: `${v})` });
+    if (f) for (const [v, d] of find(f[1].split('.'))?.vals || []) if (!word || (v[0] === '"' && v.slice(1).startsWith(word))) out.push({ r: 0, name: v, d, del: word.length, put: `${v})` });
     if (/^\s*(delete|del)\s+$/.test(before)) for (const [v, d] of own(roots, 'delete')?.vals || []) if (v.startsWith(word)) out.push({ r: 0, name: v, d, del: word.length, put: v });
     if (word || start || out.length) for (const [k, q] of Object.entries(roots)) if (!(start && !word && q.fn && !q.top)) add(k, q, fillOf(k, q));
     if (word) for (const [k, d] of Object.entries(FNS)) add(k, { d, fn: true, noarg: k === 'random' }, k === 'random' ? 'random()' : k + '(');
@@ -420,7 +427,7 @@ function complete(text, schema) {
       for (const [k, d] of [...SNIPS, ...(boss ? [[`if enemy.${boss}.hp < 1000:`, '체력이 적으면']] : [])]) add(k, { d }, k + '\n    ');
     }
   }
-  return out.sort((a, b) => a.r - b.r).slice(0, 60);
+  return out.sort((a, b) => a.r - b.r).slice(0, 80);
 }
 
 module.exports = { INF, ScriptError, lex, parse, run, show, complete };

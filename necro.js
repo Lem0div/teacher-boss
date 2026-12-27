@@ -15,7 +15,7 @@ const NUMBER = 3; // 문제의 보기. 해골이 멋대로 고르지 않고 주�
 const NUMBER_DMG = 3;
 
 module.exports = ({ C, hitMinion, dealDamage, vulnerable, isAuto }) => {
-  const mine = (party, id, big) => party.allies.filter((a) => a.owner === id && !!a.big === big && !a.rush);
+  const mine = (party, id, big) => party.allies.filter((a) => a.owner === id && !a.s && !!a.big === big && !a.rush);
 
   // 해골 강화 배수. always 마리를 넘기면 항상 켜져 있다
   const power = (p, now) => {
@@ -63,7 +63,7 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable, isAuto }) => {
   // 전부 폭발: 지금까지 소환한 해골이 모두 달려가 터진다
   function burst(party, p, u, now) {
     const k = power(p, now); // 강화 중에 터뜨리면 폭발도 그만큼 세다
-    for (const a of party.allies) if (a.owner === p.id && !a.rush) a.rush = (a.big ? u.bigDmg : u.dmg) * a.n * k;
+    for (const a of party.allies) if (a.owner === p.id && !a.s && !a.rush) a.rush = (a.big ? u.bigDmg : u.dmg) * a.n * k;
     p.pets = 0;
   }
   function kill(party, a) {
@@ -128,14 +128,14 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable, isAuto }) => {
       const tx = o.x + Math.cos(a.side) * reach * far;
       const ty = o.y + Math.sin(a.side) * reach * far;
       const d = Math.hypot(tx - a.x, ty - a.y);
-      const sp = Math.min(a.rush ? CFG.RUSH_SPEED : a.big ? CFG.BIG.speed : CFG.SPEED, d * 8);
+      const sp = Math.min(a.rush ? CFG.RUSH_SPEED : a.s ? a.speed : a.big ? CFG.BIG.speed : CFG.SPEED, d * 8);
       const k = Math.min(1, dt * 7);
       a.vx += ((d ? (tx - a.x) / d : 0) * sp - a.vx) * k;
       a.vy += ((d ? (ty - a.y) / d : 0) * sp - a.vy) * k;
       a.x += a.vx * dt;
       a.y += a.vy * dt;
       if ((t || boss) && party.bt >= a.hitAt && Math.hypot(o.x - a.x, o.y - a.y) < reach + 10) {
-        const dmg = a.rush || (t && t.kind === NUMBER ? NUMBER_DMG : (p.job.build ? (a.big ? CFG.ROBOT.bigDmg : CFG.ROBOT.dmg) : a.big || p.job.passive.dmg) * power(p, now)) * a.n;
+        const dmg = a.rush || (t && t.kind === NUMBER ? NUMBER_DMG : (a.s ? a.hit : p.job.build ? (a.big ? CFG.ROBOT.bigDmg : CFG.ROBOT.dmg) : a.big || p.job.passive.dmg) * power(p, now)) * a.n;
         a.struck = party.bt; // 때리는 동작용
         a.side2 = o.x < a.x ? -1 : 1;
         a.hitAt = party.bt + (a.big ? CFG.BIG.hitS : CFG.HIT_S);
@@ -157,6 +157,6 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable, isAuto }) => {
     const u = (party.bt - a.struck) / (a.big ? CFG.BIG.hitS : CFG.HIT_S);
     return u >= 0 && u < 1.1 ? a.side2 * Math.max(1, Math.min(100, Math.round(u * 100))) : 0;
   };
-  const view = (party, now) => party.allies.map((a) => [Math.round(a.x), Math.round(a.y), Math.round(a.vx), Math.round(a.vy), a.big ? 1 : 0, a.id, a.rush ? 1 : 0, a.n, party.players.has(a.owner) && power(party.players.get(a.owner), now) > 1 ? 1 : 0, swing(party, a), party.players.get(a.owner)?.job.build ? 1 : 0]);
+  const view = (party, now) => party.allies.map((a) => [Math.round(a.x), Math.round(a.y), Math.round(a.vx), Math.round(a.vy), a.big ? 1 : 0, a.id, a.rush ? 1 : 0, a.n, party.players.has(a.owner) && power(party.players.get(a.owner), now) > 1 ? 1 : 0, swing(party, a), party.players.get(a.owner)?.job.build ? 1 : 0, a.look || 0]);
   return { CFG, power, summon, robots, burst, update, view };
 };

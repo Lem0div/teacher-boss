@@ -8,7 +8,7 @@ const MAX_SHOTS = 300;
 const BUG = { first: 10, secs: 8, cd: 20, tough: { builder: 0.25, necro: 0.4, kk: 0.4 }, weak: 3 };
 const CTL = { ms: 2500, rest: 5000 }; // 코드 보스가 도전자를 조종하는 시간과 그 뒤 못 하는 시간
 
-module.exports = ({ C, exec, MORE, KK, NECRO, killCheck, surviving, shownName, clearShow, pvp }) => {
+module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, shownName, clearShow, pvp }) => {
   const reset = (p) => {
     p.mod = { damage: 1, speed: 1 };
     p.gun = null;
@@ -360,11 +360,57 @@ module.exports = ({ C, exec, MORE, KK, NECRO, killCheck, surviving, shownName, c
           }
         },
       };
-    const clears = { attacks: 1, bullets: 1, minions: 1 };
+    // 소환: 이름, 편, 수. 순서는 상관없다
+    roots.summon = {
+      d: '뭐든지 소환. summon("수학", "ally", 3)', top: true, words: true, vals: SUMMON.VALS,
+      call: (...a) => {
+        let name = '';
+        let side = 'ally';
+        let n = 1;
+        for (const v of a) {
+          if (typeof v === 'number') n = v;
+          else if (typeof v !== 'string') throw new ScriptError('TypeError', 'summon("수학", "ally") 처럼 이름과 편을 써요');
+          else if (SUMMON.sideOf(v)) side = SUMMON.sideOf(v);
+          else name = v;
+        }
+        if (!name) throw new ScriptError('TypeError', '누구를 부를지 써요. summon("수학", "ally") 처럼');
+        if (name !== 'all' && name !== '전부' && !SUMMON.find(name)) throw new ScriptError('NameError', `"${name.slice(0, 20)}" 은(는) 없어요. ${SUMMON.KINDS.map((k) => k.name.replace(' 선생님', '')).join(', ')}, all 중에 골라요`);
+        if (n < 1) return;
+        if (side === 'ally') pierce(n);
+        if (p.state === 'alive') SUMMON.summon(party, p, name, side, Math.min(INF, Math.floor(n)), now);
+      },
+    };
+    const sideOf = (v) => {
+      const s = typeof v === 'string' ? SUMMON.sideOf(v) : '';
+      if (!s) throw new ScriptError('ValueError', '편은 "ally"(아군) 나 "enemy"(적) 로 써요');
+      return s;
+    };
+    const SIDE = [['"ally"', '아군으로'], ['"enemy"', '적으로']];
+    const summoned = (u) => ({
+      name: 'summon',
+      del: () => { if (!u.dead) gone(u.x, u.y, u.s.name); SUMMON.remove(party, u); },
+      attrs: {
+        name: read('누구인지', () => u.s.name),
+        side: { d: '편 (ally 아군, enemy 적)', text: true, vals: SIDE, get: () => (u.kind === SUMMON.FOE ? 'enemy' : 'ally'), set: (v) => (u = SUMMON.turn(party, u, sideOf(v), p)) },
+        hp: { d: '체력 (적일 때만 닳음)', vals: HPS, get: () => u.hp, set: (v) => { u.hp = clamp(v, 1, INF); u.maxHp = Math.max(u.maxHp, u.hp); } },
+        damage: { d: '데미지 (배)', vals: MULS, get: () => u.power, set: (v) => { if (u.kind !== SUMMON.FOE) pierce(v); SUMMON.setPower(u, clamp(v, 0, INF)); } },
+        x: field('가로 위치', u, 'x', 0, C.W),
+        y: field('세로 위치', u, 'y', 0, C.H),
+      },
+    });
+    roots.summons = {
+      name: 'summons', d: '내가 소환한 것들', items: () => SUMMON.all(party).map(summoned), item: summoned,
+      attrs: {
+        count: read('지금 몇 명', () => SUMMON.all(party).reduce((n, u) => Math.min(INF, n + u.n), 0)),
+        side: { d: '전부 편 바꾸기', text: true, vals: SIDE, get: () => SUMMON.all(party).map((u) => (u.kind === SUMMON.FOE ? 'enemy' : 'ally')).filter((v, i, l) => l.indexOf(v) === i).join(', ') || 'None', set: (v) => { const s = sideOf(v); for (const u of SUMMON.all(party)) SUMMON.turn(party, u, s, p); } },
+        clear: { d: '전부 돌려보내기', noarg: true, call: () => { for (const u of SUMMON.all(party)) SUMMON.remove(party, u); } },
+      },
+    };
+    const clears = { attacks: 1, bullets: 1, minions: 1, summons: 1 };
     for (const k of Object.keys(clears)) roots[k].del = roots[k].attrs.clear.call;
     roots.delete = {
       d: '지우기. delete enemy 하면 선생님이 사라져요', top: true,
-      vals: [['enemy', '선생님 (바로 이기기)'], ['attacks', '선생님의 공격 전부'], ['bullets', '탄 전부'], ['minions', '부른 것들 전부'], ['me', '나... 진짜?']],
+      vals: [['enemy', '선생님 (바로 이기기)'], ['attacks', '선생님의 공격 전부'], ['bullets', '탄 전부'], ['minions', '부른 것들 전부'], ['summons', '내가 소환한 것 전부'], ['me', '나... 진짜?']],
       call: (o = roots.enemy) => {
         if (!o || !o.del) throw new ScriptError('TypeError', `${o && o.name ? o.name : show(o)} 은(는) 못 지워요. delete enemy 처럼 써요`);
         o.del();
