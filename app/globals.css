@@ -1801,6 +1801,7 @@ b {
 }
 .cp-edit {
   display: flex;
+  align-items: flex-start; /* 늘리면 입력 칸이 창 높이로 눌려서 커서가 글자와 어긋난다 */
   flex: 0 1 auto;
   max-height: 45%;
   overflow: auto;

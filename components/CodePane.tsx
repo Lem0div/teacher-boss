@@ -39,6 +39,7 @@ export default function CodePane({ socket, outRef, jobs, game, boss, onClose }: 
   const [hide, setHide] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
+  const edit = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const past = useRef({ at: memory.past.length });
   const want = useRef<number | null>(null); // 글을 바꾼 뒤 커서를 둘 자리
@@ -70,6 +71,18 @@ export default function CodePane({ socket, outRef, jobs, game, boss, onClose }: 
     area.current?.setSelectionRange(want.current, want.current);
     want.current = null;
   }, [text]);
+  // 커서가 있는 줄이 늘 보이게. 입력 칸은 안에서 스크롤하지 않고 바깥(cp-edit)만 스크롤한다
+  useLayoutEffect(() => {
+    const [t, box] = [area.current, edit.current];
+    if (!t || !box) return;
+    t.scrollTop = t.scrollLeft = 0;
+    const before = text.slice(0, caret).split('\n');
+    const h = t.offsetHeight / text.split('\n').length;
+    const y = (before.length - 1) * h;
+    if (y < box.scrollTop) box.scrollTop = y;
+    else if (y + h + 12 > box.scrollTop + box.clientHeight) box.scrollTop = y + h + 12 - box.clientHeight;
+    if (before[before.length - 1].length < 12) box.scrollLeft = 0;
+  }, [text, caret]);
 
   const hints: Hint[] = hide ? [] : Script.complete(text.slice(0, caret), schema);
   const sel = Math.min(pick, hints.length - 1);
@@ -193,7 +206,7 @@ export default function CodePane({ socket, outRef, jobs, game, boss, onClose }: 
           </div>
         ))}
       </div>
-      <div className="cp-edit">
+      <div className="cp-edit" ref={edit}>
         <pre className="cp-mark">{Array.from({ length: lines }, (_, i) => (i ? '...' : '>>>')).join('\n')}</pre>
         <div className="cp-text">
           <pre aria-hidden>
