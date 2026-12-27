@@ -173,6 +173,8 @@ const KINDS: Record<Kind, { name: string; color: string; skill: string; big: str
   necro: { name: '네크로맨서', color: '#8a63d2', skill: '해골 무효화', big: '해골 무효화!', word: '소멸!', mine: '해골이 안 나와요', end: '해골이 돌아왔다', endMine: '다시 해골을 부를 수 있어요 (Q, E)', endAll: '해골이 다시 나와요', boss: '해골이 저절로 나와요. Q 해골 강화, E 대왕 해골.', foe: '해골이 끝없이 쫓아오는 보스!' },
   kk: { name: 'kk킬러', color: '#4a4458', skill: '룰렛 부수기', big: '룰렛 부수기!', word: '와장창!', mine: '룰렛을 못 돌려요', end: '룰렛 수리 끝', endMine: '1배부터 다시 돌려요 (Q, E)', endAll: '룰렛이 다시 돌아가요', boss: '룰렛을 돌릴수록 세져요. Q 데미지, E 속도.', foe: '룰렛을 돌릴수록 세지는 보스!' },
 };
+// 코드 창 공격 중 오래 보이는 것 (codeskill.js 의 LIST)
+type CodeFx = { id: string; pid: string; x: number; y: number; ang: number; life: number; max: number; pts: number[] };
 type BossSkill = { id: string; name: string; icon: string; cd: number; desc: string; big: boolean; star: number; aim: '' | 'spot' | 'move' | 'dir'; r: number };
 // 보스 스킬 칸: 1~3번은 1성(1페이즈부터), 4~5번은 2성(2페이즈부터), 6번은 3성(3페이즈부터)
 const SLOT_STAR = [1, 1, 1, 2, 2, 3];
@@ -358,6 +360,7 @@ export default function PartyPage() {
       rings: [] as Ring[],
       booms: [] as Boom[],
       lasers: [] as Laser[],
+      codes: [] as CodeFx[],
       myShots: [] as MyShot[],
       banners: [] as Banner[],
       big: [] as BigText[],
@@ -689,6 +692,45 @@ export default function PartyPage() {
           burst(x, y, 16, ['#ffd84d', '#ff5d4a', '#4dff9a'], 340, 6, 0.5);
           fx.shake = Math.max(fx.shake, 6);
           sfx('boom', 1.2, 0.5);
+          break;
+        }
+        case 'cs': {
+          // 코드 창에서 부른 공격
+          const id = String(e[2]);
+          const x = n(3);
+          const y = n(4);
+          const ang = n(5);
+          const own = String(e[1]) === socket.id;
+          if (!id.endsWith('hit')) floater((own ? local.x : x) + (Math.random() - 0.5) * 60, (own ? local.y : y) - 72, `${id}()`, '#4dff9a', 18, 0.8);
+          const long = n(6) || (id === 'lightning' ? 0.35 : id === 'slash' ? 0.3 : 0);
+          if (id === 'drone') fx.codes = fx.codes.filter((c) => !(c.id === id && c.pid === String(e[1]) && c.ang === ang));
+          if (long && fx.codes.length < 60) fx.codes.push({ id, pid: String(e[1]), x, y, ang, life: long, max: long, pts: e.slice(7).map(Number) });
+          if (id === 'cross') for (let i = 0; i < 8; i++) fx.lasers.push({ x, y, ang: ang + (i * Math.PI) / 4, len: 2200, color: '#4dff9a', life: 0.32, w: 20 });
+          if (id === 'cross' || id === 'beam') sfx('laser', 0.9, 0.5);
+          if (id === 'nova' || id === 'missile') {
+            ring(x, y, 24, '#4dff9a', 0.4, 2.4, 6);
+            sfx('throw', 1.2, 0.6);
+          }
+          if (id === 'lightning') {
+            fx.shake = Math.max(fx.shake, 6);
+            for (let i = 7; i < e.length; i += 2) burst(n(i), n(i + 1), 6, ['#ffffff', '#ffe45c'], 240, 5, 0.35);
+            sfx('brk', 1.3, 0.6);
+          }
+          if (id === 'slash') sfx('throw', 0.7, 0.8);
+          if (id === 'sky' || id === 'blackhole') sfx('rise', 1.4, 0.4);
+          if (id === 'skyhit') {
+            fx.lasers.push({ x, y: y - 1400, ang: Math.PI / 2, len: 1400, color: '#7fd8ff', life: 0.45, w: 120 });
+            boom(x, y, 90, '쾅!', '#7fd8ff', 0.5);
+            fx.shake = Math.max(fx.shake, 14);
+            sfx('boom', 0.8, 0.7);
+          }
+          if (id === 'holehit') {
+            boom(x, y, 130, '펑!', '#a45bff', 0.55);
+            ring(x, y, 70, '#a45bff', 0.5, 2, 9);
+            burst(x, y, 30, ['#a45bff', '#ffffff', '#4dff9a'], 420, 6, 0.7);
+            fx.shake = Math.max(fx.shake, 12);
+            sfx('boom', 0.7, 0.7);
+          }
           break;
         }
         case 'crun':
@@ -3930,6 +3972,126 @@ export default function PartyPage() {
             beam(ctx, pos.x, pos.y, pos.x + Math.cos(ang) * 2200, pos.y + Math.sin(ang) * 2200, 26, '#ff9f1c', t);
             if (Math.random() < 0.6) burst(pos.x + Math.cos(ang) * 16, pos.y + Math.sin(ang) * 16, 1, ['#ffd84d', '#ffffff'], 200, 4, 0.25);
           }
+          // 코드 창 공격 (회오리, 블랙홀, 드론…)
+          for (const c of fx.codes) {
+            c.life -= dt;
+            const who = s.players.find((p) => p.id === c.pid);
+            const at = who && posOf(who);
+            const age = c.max - c.life;
+            const fade = clampN(c.life / 0.25, 0, 1);
+            ctx.save();
+            if (c.id === 'beam' && who && at && who.state === 'alive') {
+              const a = aimOf(who);
+              beam(ctx, at.x, at.y, at.x + Math.cos(a) * 2200, at.y + Math.sin(a) * 2200, 40 * fade + 4, '#4dff9a', t);
+            } else if (c.id === 'sky') {
+              ctx.globalAlpha = 0.25 + 0.3 * (age / c.max);
+              ctx.fillStyle = '#7fd8ff';
+              const w = 160 * (1 - (age / c.max) * 0.7);
+              ctx.fillRect(c.x - w / 2, c.y - 1400, w, 1400);
+              ctx.globalAlpha = 1;
+              circlePath(ctx, c.x, c.y, 90);
+              ctx.lineWidth = 4;
+              ctx.strokeStyle = '#2b8fd0';
+              dashed(ctx, true, t, 10);
+              ctx.stroke();
+              dashed(ctx, false);
+            } else if (c.id === 'lightning') {
+              ctx.globalAlpha = fade;
+              ctx.lineJoin = 'round';
+              ctx.beginPath();
+              let px = at ? at.x : c.x;
+              let py = at ? at.y : c.y;
+              ctx.moveTo(px, py);
+              for (let i = 0; i < c.pts.length; i += 2) {
+                const [qx, qy] = [c.pts[i], c.pts[i + 1]];
+                for (let k = 1; k < 7; k++) ctx.lineTo(px + ((qx - px) * k) / 7 + (Math.random() - 0.5) * 44, py + ((qy - py) * k) / 7 + (Math.random() - 0.5) * 44);
+                ctx.lineTo(qx, qy);
+                px = qx;
+                py = qy;
+              }
+              for (const [w, col] of [[13, INK], [8, '#ffe45c'], [3, '#ffffff']] as const) {
+                ctx.lineWidth = w;
+                ctx.strokeStyle = col;
+                ctx.stroke();
+              }
+            } else if (c.id === 'slash') {
+              const k = clampN(age / 0.16, 0, 1);
+              ctx.globalAlpha = fade;
+              ctx.translate(c.x, c.y);
+              ctx.rotate(c.ang);
+              ctx.beginPath();
+              ctx.arc(0, 0, 270, -1.1, -1.1 + 2.2 * k);
+              ctx.arc(-50, 0, 225, -1.1 + 2.2 * k, -1.1, true);
+              ctx.closePath();
+              ctx.fillStyle = '#d8ffe8';
+              ctx.fill();
+              ctx.lineWidth = 5;
+              ctx.strokeStyle = INK;
+              ctx.stroke();
+            } else if (c.id === 'tornado') {
+              ctx.globalAlpha = fade;
+              ctx.translate(c.x + Math.cos(c.ang) * 260 * age, c.y + Math.sin(c.ang) * 260 * age);
+              for (let i = 0; i < 6; i++) {
+                const w = 26 + i * 13;
+                ctx.beginPath();
+                ctx.ellipse(Math.sin(t * 9 + i) * 8, 60 - i * 24, w, w * 0.32, 0, 0, Math.PI * 2);
+                ctx.fillStyle = i % 2 ? '#c9f5e0' : '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 4;
+                ctx.strokeStyle = INK;
+                ctx.stroke();
+              }
+            } else if (c.id === 'blackhole') {
+              ctx.translate(c.x, c.y);
+              const k = Math.min(1, age / 0.3);
+              ctx.globalAlpha = 0.16;
+              circlePath(ctx, 0, 0, 260 * k);
+              ctx.fillStyle = '#6a35c9';
+              ctx.fill();
+              ctx.globalAlpha = 1;
+              ctx.lineWidth = 6;
+              ctx.strokeStyle = '#a45bff';
+              for (let i = 0; i < 3; i++) {
+                ctx.beginPath();
+                for (let j = 0; j <= 14; j++) {
+                  const a = -t * 6 + (i * Math.PI * 2) / 3 + j * 0.2;
+                  ctx.lineTo(Math.cos(a) * (40 + j * 7) * k, Math.sin(a) * (40 + j * 7) * k);
+                }
+                ctx.stroke();
+              }
+              circlePath(ctx, 0, 0, (44 + Math.sin(t * 20) * 3) * k);
+              ctx.fillStyle = '#1b1024';
+              ctx.fill();
+              ctx.lineWidth = 4;
+              ctx.strokeStyle = '#ffffff';
+              ctx.stroke();
+            } else if (c.id === 'drone' && at && who?.state === 'alive') {
+              const a = t * 2 + (c.ang * Math.PI) / 2;
+              ctx.translate(at.x + Math.cos(a) * 52, at.y + Math.sin(a) * 52);
+              ctx.lineWidth = 3;
+              ctx.strokeStyle = INK;
+              ctx.beginPath();
+              ctx.moveTo(-15, -9);
+              ctx.lineTo(15, -9);
+              ctx.stroke();
+              for (const k of [-15, 15]) {
+                ctx.beginPath();
+                ctx.ellipse(k, -11, 9 * Math.abs(Math.sin(t * 40)) + 2, 2.5, 0, 0, Math.PI * 2);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.stroke();
+              }
+              circlePath(ctx, 0, 0, 10);
+              ctx.fillStyle = '#3dbf6e';
+              ctx.fill();
+              ctx.stroke();
+              circlePath(ctx, 0, 1, 4);
+              ctx.fillStyle = '#ffffff';
+              ctx.fill();
+            }
+            ctx.restore();
+          }
+          fx.codes = fx.codes.filter((c) => c.life > 0);
           // 플레이어 레이저 스킬
           for (const l of fx.lasers) {
             const a = l.life / 0.32;

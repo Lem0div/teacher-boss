@@ -8,7 +8,7 @@ const MAX_SHOTS = 300;
 const BUG = { first: 10, secs: 8, cd: 20, tough: { builder: 0.25, necro: 0.4, kk: 0.4 }, weak: 3 };
 const CTL = { ms: 2500, rest: 5000 }; // 코드 보스가 도전자를 조종하는 시간과 그 뒤 못 하는 시간
 
-module.exports = ({ C, exec, killCheck, surviving, shownName, clearShow, pvp }) => {
+module.exports = ({ C, exec, MORE, killCheck, surviving, shownName, clearShow, pvp }) => {
   const reset = (p) => {
     p.mod = { damage: 1, speed: 1 };
     p.gun = null;
@@ -344,11 +344,21 @@ module.exports = ({ C, exec, killCheck, surviving, shownName, clearShow, pvp }) 
     });
     for (const [k, d] of [['fire', '유도탄 쏘기'], ['laser', '레이저 쏘기'], ['bomb', '폭탄 떨어뜨리기'], ['heal', '모두 회복 (최대 5)'], ['shield', '모두 무적 (최대 4초)']])
       roots[k] = {
-        d, vals: k === 'heal' || k === 'shield' ? [['4', '']] : [['100', ''], ['x', '변수 x 만큼'], ['inf', '무한']],
+        d, top: true, vals: k === 'heal' || k === 'shield' ? [['4', '']] : [['100', ''], ['x', '변수 x 만큼'], ['inf', '무한']],
         call: (v = 1) => {
           if (typeof v !== 'number') throw new ScriptError('TypeError', `${k}( ) 안에는 숫자를 넣어요`);
           if (k !== 'heal' && k !== 'shield') pierce(v);
           if (p.state === 'alive' && party.shots.length < MAX_SHOTS && p.bombs.length < 60) exec(party, p, k, v, now);
+        },
+      };
+    for (const [k, s] of Object.entries(MORE.LIST))
+      roots[k] = {
+        d: s.d, top: true, vals: [['10', ''], ['100', ''], ['x', '변수 x 만큼'], ['inf', '무한']],
+        call: (v = 1) => {
+          if (typeof v !== 'number') throw new ScriptError('TypeError', `${k}( ) 안에는 숫자를 넣어요`);
+          if (v <= 0) throw new ScriptError('ValueError', `${k}( ) 에는 0보다 큰 숫자를 넣어요`);
+          pierce(v);
+          if (p.state === 'alive') MORE.cast(party, p, k, v, now);
         },
       };
     const print = (msg) => say(party, p, String(msg).slice(0, 300), 0);

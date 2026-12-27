@@ -2595,7 +2595,7 @@ function update(party, now, dt) {
     for (const p of party.players.values())
       if (p.state === 'alive') for (const k of ['q', 'e']) if (isAuto(p, p.job[k])) skill(party, p.id, k, p.shootAngle, now);
   if (party.status === 'playing') {
-    BUILD.update(party, now);
+    BUILD.update(party, now, dt);
     DEV.update(party, now);
   }
   NECRO.update(party, dt, now);
@@ -2976,7 +2976,7 @@ function snapshot(party, now) {
 
 const NECRO = require('./necro')({ C, hitMinion, dealDamage, vulnerable: bossVulnerable, isAuto });
 const BUILD = require('./builder')({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerable: bossVulnerable });
-const DEV = require('./devtool')({ C, exec: BUILD.exec, killCheck, surviving, shownName, clearShow: SHOW.clear, pvp: () => PVP });
+const DEV = require('./devtool')({ C, exec: BUILD.exec, MORE: BUILD.MORE, killCheck, surviving, shownName, clearShow: SHOW.clear, pvp: () => PVP });
 const PVP = require('./pvp')({ shownName, C, M, enlarge, teacherOf, sanitizeInput, resetToWaiting, doAction, hasHazard, follow, AUTO_MS, SHOW, DEV, kindOf: (name) => (JOBS.find((j) => j.hidden && j.hidden === nameKey(name)) || {}).id || '' });
 
 // 코드 창을 쓰는 사람 (PVP 에서는 보스)

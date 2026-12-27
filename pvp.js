@@ -48,6 +48,18 @@ const SKILLS = [
   { id: 'gravity', star: 3, name: '중력 실험실', icon: 'plane', cd: 45, desc: '점프로 플라스크를 피하게 한다', show: { type: 'gravity', name: '중력 실험실', how: 'W로 점프! 굴러오는 플라스크를 피해!' } },
   { id: 'type', star: 3, name: 'Spelling Bee', icon: 'star', cd: 45, desc: '영어 단어를 치게 한다', show: { type: 'type', name: 'Spelling Bee', how: '키보드로 영어 단어를 쳐!' } },
 ];
+// 코드 보스(빌더)가 코드 창에서만 부르는 기술. 고르는 목록에는 안 나온다
+const CODE = [
+  { id: 'laser', star: 1, name: '굵은 레이저', cd: 4, desc: '한 줄로 아주 굵게', a: { type: 'line', mode: 'aim', count: 1, warn: 0.9, width: 56, dmg: 2, active: 0.4 } },
+  { id: 'cross', star: 1, name: '십자 레이저', cd: 9, desc: '네 방향 레이저가 천천히 돈다', a: { type: 'sweep', arms: 4, rot: 0.35, dur: 1.8, warn: 1.1, width: 16, dmg: 1 } },
+  { id: 'nova', star: 1, name: '노바', cd: 4, desc: '사방으로 탄이 퍼진다', a: { type: 'ring', n: 26, speed: 175, r: 7, shape: 2, color: 3 } },
+  { id: 'shotgun', star: 1, name: '산탄', cd: 3, desc: '노린 쪽으로 부채꼴 탄', a: { type: 'fan', n: 9, speed: 230, spread: 0.13, r: 7, shape: 2, color: 7 } },
+  { id: 'missile', star: 1, name: '미사일', cd: 8, desc: '따라가는 미사일 다섯', a: { type: 'homing', count: 5, speed: 125, turn: 1.5, life: 2.6, r: 8, shape: 3, color: 5 } },
+  { id: 'meteor', star: 1, name: '운석', cd: 8, desc: '노린 곳 둘레에 운석 일곱', a: { type: 'slam', r: 62, warn: 1.1, dmg: 1, extra: 6 } },
+  { id: 'pulse', star: 1, name: '충격파', cd: 8, desc: '빈틈으로 빠져나가야 하는 고리 둘', a: { type: 'shockwave', speed: 185, thick: 18, dmg: 1, gaps: 3, warn: 0.9, count: 2, gap: 0.9 } },
+  { id: 'windmill', star: 1, name: '바람개비', cd: 7, desc: '탄이 바람개비처럼 돈다', a: { type: 'cross', arms: 4, dur: 2, interval: 0.14, speed: 170, rotSpeed: 1.1, r: 6, shape: 4, color: 2 } },
+  { id: 'tsunami', star: 2, name: '해일', cd: 13, desc: '맵을 덮는 파도. 빈 곳 한 군데만 안전', a: { type: 'wave', speed: 330, w: 110, gap: 190, shift: 220, count: 1, warn: 1.8, dmg: 2 } },
+];
 const DEFAULT = ['book', 'ruler', 'magnet', 'rush', 'spell', 'solve'];
 // 같이 나오면 피할 수 없는 큰 기술끼리는 앞의 것이 끝나야 나간다. 나머지는 마음대로 겹쳐 쓸 수 있다
 const CLASH = { tiles: ['tiles', 'gaze', 'mugung'], hide: ['tiles', 'gaze', 'mugung'], mugung: ['tiles', 'gaze', 'mugung', 'graph'], graph: ['graph', 'mugung'] };
@@ -58,7 +70,8 @@ const BODY = new Set(['charge', 'jump', 'hide']); // 몸으로 하는 기술
 module.exports = (G) => {
   const { C, M } = G;
   const skillOf = (id) => SKILLS.find((k) => k.id === id);
-  const acts = new Map(SKILLS.filter((k) => k.a).map((k) => [k.id, G.enlarge({ name: k.name, ...k.a })]));
+  const codeOf = (id) => skillOf(id) || CODE.find((k) => k.id === id);
+  const acts = new Map([...SKILLS, ...CODE].filter((k) => k.a).map((k) => [k.id, G.enlarge({ name: k.name, ...k.a })]));
 
   function create(now) {
     const party = { id: 'pvp', pvp: true, teacher: null, diff: DIFF, hostId: null, players: new Map(), createdAt: now, bossId: null, bossP: null, kind: '', // 특수 보스: 'builder' | 'necro' | 'kk'
@@ -294,7 +307,7 @@ module.exports = (G) => {
   function word(party, id, x, y) {
     const b = party.boss;
     const p = party.bossP;
-    const k = skillOf(id);
+    const k = codeOf(id);
     if (party.bt < b.trans || party.bt < b.stun) return '지금은 움직일 수 없어요';
     const wait = Math.max(p.wordAt, p.wordCds[id] || 0) - party.bt;
     if (wait > 0) return `${id}() 는 ${Math.ceil(wait * 10) / 10}초 뒤에 나가요`;
@@ -310,7 +323,7 @@ module.exports = (G) => {
     p.wordCds[id] = party.bt + k.cd;
     return '';
   }
-  const WORDS = SKILLS.filter((k) => k.star < 3).map((k) => ({ skill: k.id, id: k.id === 'stop' ? 'redlight' : k.id, /* stop() 은 코드 끄기 */ d: `${k.name}: ${k.desc}` }));
+  const WORDS = [...CODE, ...SKILLS].filter((k) => k.star < 3).map((k) => ({ skill: k.id, id: k.id === 'stop' ? 'redlight' : k.id, /* stop() 은 코드 끄기 */ d: `${k.name}: ${k.desc}` }));
 
   function view(party, now) {
     const p = party.bossP;

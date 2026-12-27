@@ -10,7 +10,9 @@ const PVP = { value: 20, repeat: 8, run: 1000 }; // 사람이 하는 보스 상�
 const NUMBER = 3; // 문제의 보기는 건드리지 않는다
 
 module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerable }) => {
+  const MORE = require('./codeskill')({ C, SHOT, jobIndex, hitMinion, dealDamage, vulnerable, bomb });
   const reset = (p) => {
+    p.casts = []; // 코드 창 공격 중 오래 남는 것 (codeskill.js)
     p.line = []; // 지금 치는 줄
     p.lastLine = []; // 마지막에 실행한 줄 (빈 줄에서 엔터를 치면 다시 실행)
     p.env = { x: 1 };
@@ -118,12 +120,13 @@ module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerab
     return !!r.line;
   }
 
-  function update(party, now) {
+  function update(party, now, dt = 0) {
     for (const p of party.players.values()) {
       if (!p.job.build) continue;
       if (p.state !== 'alive' || !party.boss) {
         p.prog = null;
         p.bombs = [];
+        p.casts = [];
         p.next = null;
         continue;
       }
@@ -140,6 +143,7 @@ module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerab
         }
       }
       if (p.next && !p.prog && now >= p.runAt) run(party, p, now);
+      MORE.update(party, p, now, dt);
       const due = p.bombs.filter((q) => now >= q.at);
       if (due.length) p.bombs = p.bombs.filter((q) => now < q.at);
       for (const q of due) if (party.boss) bomb(party, p, q.dmg, now);
@@ -149,5 +153,5 @@ module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerab
   // 화면에 보낼 것: 치는 줄, x, 마지막 줄, heal·shield 쿨타임(ms), 실행 중인지
   const cd = (p, id, now) => Math.max(0, (p.wordAt[id] || 0) - now);
   const view = (p, now) => [p.line.join(' '), p.env.x, p.lastLine.join(' '), cd(p, 'heal', now), cd(p, 'shield', now), p.prog ? (p.loop ? 2 : 1) : 0];
-  return { reset, press, update, view, exec };
+  return { reset, press, update, view, exec, MORE };
 };

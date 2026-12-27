@@ -18,7 +18,7 @@ export default function SoundControl() {
     redraw((n) => n + 1);
     const key = (e: KeyboardEvent) => {
       const el = e.target as HTMLInputElement;
-      if (e.code !== 'KeyM' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || (el?.tagName === 'INPUT' && el.type !== 'range')) return;
+      if (e.code !== 'KeyM' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || el?.tagName === 'TEXTAREA' || (el?.tagName === 'INPUT' && el.type !== 'range')) return;
       // 게임 쪽에서 글자로 썼는지 확인한 다음에
       setTimeout(() => {
         if (!justTyped()) change({ mute: !settings.mute });
