@@ -1,5 +1,5 @@
 'use client';
-// 빌더의 코드 창 (Y). 파이썬 프롬프트처럼 한 줄 치고 Enter 로 실행한다. 닫는 키는 Ctrl+X 하나뿐이고 나머지는 전부 글자로 들어간다
+// 빌더의 코드 창 (R). 파이썬 프롬프트처럼 한 줄 치고 Enter 로 실행한다. 닫는 키는 Ctrl+X 하나뿐이고 나머지는 전부 글자로 들어간다
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import type { Socket } from 'socket.io-client';
 import Script, { type Hint, type Schema } from '@/shared/script';

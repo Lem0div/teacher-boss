@@ -58,6 +58,7 @@ const CODE = [
   { id: 'meteor', star: 1, name: '운석', cd: 8, desc: '노린 곳 둘레에 운석 일곱', a: { type: 'slam', r: 62, warn: 1.1, dmg: 1, extra: 6 } },
   { id: 'pulse', star: 1, name: '충격파', cd: 8, desc: '빈틈으로 빠져나가야 하는 고리 둘', a: { type: 'shockwave', speed: 185, thick: 18, dmg: 1, gaps: 3, warn: 0.9, count: 2, gap: 0.9 } },
   { id: 'windmill', star: 1, name: '바람개비', cd: 7, desc: '탄이 바람개비처럼 돈다', a: { type: 'cross', arms: 4, dur: 2, interval: 0.14, speed: 170, rotSpeed: 1.1, r: 6, shape: 4, color: 2 } },
+  { id: 'robot', star: 1, name: '로봇 부대', cd: 6, desc: '노린 곳에 쫓아가는 로봇 넷', a: { type: 'summon', kind: 'chase', look: 'robot', count: 4, hp: 30, speed: 115, life: 10, r: 14, dmg: 1 } },
   { id: 'tsunami', star: 2, name: '해일', cd: 13, desc: '맵을 덮는 파도. 빈 곳 한 군데만 안전', a: { type: 'wave', speed: 330, w: 110, gap: 190, shift: 220, count: 1, warn: 1.8, dmg: 2 } },
 ];
 const DEFAULT = ['book', 'ruler', 'magnet', 'rush', 'spell', 'solve'];

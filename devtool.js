@@ -1,4 +1,4 @@
-// 빌더의 궁극기: 코드 창. 여기 적힌 것만 읽고 바꿀 수 있다. 말은 shared/script.js 가 해석한다
+// 빌더의 코드 창 (R, 언제나). 여기 적힌 것만 읽고 바꿀 수 있다. 말은 shared/script.js 가 해석한다
 const { INF, ScriptError, parse, run, show } = require('./shared/script');
 const Gun = require('./shared/gun');
 const MAX_TEXT = 3000;
@@ -8,7 +8,7 @@ const MAX_SHOTS = 300;
 const BUG = { first: 10, secs: 8, cd: 20, tough: { builder: 0.25, necro: 0.4, kk: 0.4 }, weak: 3 };
 const CTL = { ms: 2500, rest: 5000 }; // 코드 보스가 도전자를 조종하는 시간과 그 뒤 못 하는 시간
 
-module.exports = ({ C, exec, MORE, KK, killCheck, surviving, shownName, clearShow, pvp }) => {
+module.exports = ({ C, exec, MORE, KK, NECRO, killCheck, surviving, shownName, clearShow, pvp }) => {
   const reset = (p) => {
     p.mod = { damage: 1, speed: 1 };
     p.gun = null;
@@ -334,7 +334,6 @@ module.exports = ({ C, exec, MORE, KK, killCheck, surviving, shownName, clearSho
           time: read('싸운 시간 (초)', () => Math.round((now - party.startedAt) / 100) / 10),
         },
       },
-      x: { d: '빠른 코드의 변수 x', vals: [['100', ''], ['inf', '무한']], get: () => p.env.x, set: (v) => (p.env.x = v) },
       print: { d: '글자 띄우기', call: (...a) => print(a.map(show).join(' ')) },
       stop: { d: '돌고 있는 코드 다 끄기', noarg: true, call: () => { for (const j of p.jobs) j.dead = true; print('다 껐어요'); } },
       help: { d: '쓸 수 있는 것 보기', noarg: true, call: () => { for (const [k, r] of Object.entries(roots)) if (r.d) print(`${k}${r.call ? '( )' : ''}  ${r.d}`); } },
@@ -346,13 +345,27 @@ module.exports = ({ C, exec, MORE, KK, killCheck, surviving, shownName, clearSho
     });
     for (const [k, d] of [['fire', '유도탄 쏘기'], ['laser', '레이저 쏘기'], ['bomb', '폭탄 떨어뜨리기'], ['heal', '모두 회복 (최대 5)'], ['shield', '모두 무적 (최대 4초)']])
       roots[k] = {
-        d, top: true, vals: k === 'heal' || k === 'shield' ? [['4', '']] : [['100', ''], ['x', '변수 x 만큼'], ['inf', '무한']],
+        d, top: true, vals: k === 'heal' || k === 'shield' ? [['4', '']] : [['100', ''], ['inf', '무한']],
         call: (v = 1) => {
           if (typeof v !== 'number') throw new ScriptError('TypeError', `${k}( ) 안에는 숫자를 넣어요`);
           if (k !== 'heal' && k !== 'shield') pierce(v);
-          if (p.state === 'alive' && party.shots.length < MAX_SHOTS && p.bombs.length < 60) exec(party, p, k, v, now);
+          if (p.state === 'alive' && party.shots.length < MAX_SHOTS && p.bombs.length < 60) {
+            const why = exec(party, p, k, v, now);
+            if (why && !p.again) say(party, p, why, 1);
+          }
         },
       };
+    // 로봇 부하: 네크로맨서의 해골처럼 안 죽고 수 제한이 없다
+    for (const [k, d, big] of [['robot', '로봇 부하 부르기. 숫자만큼 (안 죽고, 몇 대든)', false], ['titan', '대왕 로봇 부르기. 숫자만큼 (몇 대든)', true]])
+      roots[k] = {
+        d, top: true, vals: [['1', '한 대'], ['100', '백 대'], ['inf', '무한']],
+        call: (v = 1) => {
+          if (typeof v !== 'number') throw new ScriptError('TypeError', `${k}( ) 안에는 몇 대인지 숫자를 넣어요`);
+          pierce(v);
+          if (p.state === 'alive' && v >= 1) NECRO.robots(party, p, Math.min(INF, Math.floor(v)), big, now);
+        },
+      };
+    roots.explode = { d: '로봇을 전부 돌격시켜 터뜨리기', noarg: true, top: true, call: () => p.state === 'alive' && NECRO.burst(party, p, { dmg: NECRO.CFG.ROBOT.rush, bigDmg: NECRO.CFG.ROBOT.bigRush }, now) };
     // kk킬러의 능력. 숫자를 넣으면 그만큼 돌린다
     const kk = {};
     for (const [k, name] of Object.entries(KK.names))
@@ -378,7 +391,7 @@ module.exports = ({ C, exec, MORE, KK, killCheck, surviving, shownName, clearSho
     roots.kk = { name: 'kk', d: 'kk킬러의 능력 (룰렛, 산타)', attrs: kk };
     for (const [k, s] of Object.entries(MORE.LIST))
       roots[k] = {
-        d: s.d, top: true, vals: [['10', ''], ['100', ''], ['x', '변수 x 만큼'], ['inf', '무한']],
+        d: s.d, top: true, vals: [['10', ''], ['100', ''], ['inf', '무한']],
         call: (v = 1) => {
           if (typeof v !== 'number') throw new ScriptError('TypeError', `${k}( ) 안에는 숫자를 넣어요`);
           if (v <= 0) throw new ScriptError('ValueError', `${k}( ) 에는 0보다 큰 숫자를 넣어요`);

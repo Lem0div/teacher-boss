@@ -9,7 +9,7 @@ import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
 import Movement from '@/shared/movement';
 import Roll, { type Perk } from '@/shared/roll';
-import Builder from '@/shared/builder';
+import Script from '@/shared/script';
 import Gun, { type Gun as GunSpec } from '@/shared/gun';
 import CodePane, { type CodeOut } from '@/components/CodePane';
 import { BULLET_COLORS, dashPips, bone, kkMark, skeletonArt, robotArt, toyBlock, devTag, ball, slotIcon, PROOF, drawProof, wheel, wheelRot, ROLL_VIEW, bigNum,
@@ -46,7 +46,7 @@ type PPlayer = {
   ctl?: string; // 코드 보스가 나를 조종하는 중
   jobs?: number; // 코드 창에서 돌고 있는 코드 수
   kk?: [number, number, number]; // 빌더가 코드로 돌린 룰렛: 데미지, 연사, 대시 배수
-  bd?: [string, number, string, number, number, number, number]; // 빌더: 치는 줄, x, 마지막 줄, heal과 shield 남은 쿨타임(ms), 실행 중
+  bd?: [number]; // 빌더: 드론 수
   color: string;
   job: string;
   x: number;
@@ -170,7 +170,7 @@ type PvpInfo = { bossId: string; bossName: string; look: string; picks: string[]
 // 히든 이름만 고를 수 있는 특수 보스와, 그때 도전자가 쓰는 막는 기술(F)
 type Kind = 'builder' | 'necro' | 'kk';
 const KINDS: Record<Kind, { name: string; color: string; skill: string; big: string; word: string; mine: string; end: string; endMine: string; endAll: string; boss: string; foe: string }> = {
-  builder: { name: '빌더', color: '#2fbf71', skill: '버그발생', big: '버그 발생!', word: 'ERROR!', mine: '코드를 못 써요', end: '버그 수정됨', endMine: '다시 코드를 쓸 수 있어요 (Y)', endAll: '코드가 다시 돌아가요', boss: 'Y 로 코드 창을 열어 코드로 싸워요.', foe: '코드로 나까지 조종하는 보스!' },
+  builder: { name: '빌더', color: '#2fbf71', skill: '버그발생', big: '버그 발생!', word: 'ERROR!', mine: '코드를 못 써요', end: '버그 수정됨', endMine: '다시 코드를 쓸 수 있어요 (R)', endAll: '코드가 다시 돌아가요', boss: 'R 로 코드 창을 열어 코드로 싸워요.', foe: '코드로 나까지 조종하는 보스!' },
   necro: { name: '네크로맨서', color: '#8a63d2', skill: '해골 무효화', big: '해골 무효화!', word: '소멸!', mine: '해골이 안 나와요', end: '해골이 돌아왔다', endMine: '다시 해골을 부를 수 있어요 (Q, E)', endAll: '해골이 다시 나와요', boss: '해골이 저절로 나와요. Q 해골 강화, E 대왕 해골.', foe: '해골이 끝없이 쫓아오는 보스!' },
   kk: { name: 'kk킬러', color: '#4a4458', skill: '룰렛 부수기', big: '룰렛 부수기!', word: '와장창!', mine: '룰렛을 못 돌려요', end: '룰렛 수리 끝', endMine: '1배부터 다시 돌려요 (Q, E)', endAll: '룰렛이 다시 돌아가요', boss: '룰렛을 돌릴수록 세져요. Q 데미지, E 속도.', foe: '룰렛을 돌릴수록 세지는 보스!' },
 };
@@ -206,8 +206,7 @@ const cdOf = (p: { pets?: number }, k?: { cd: number; less?: number; min?: numbe
 const autoOn = (p: { pets?: number }, k?: { cd: number; less?: number }) => !!k?.less && cdOf(p, k) <= 100;
 const mulText = (m: number) => (m >= Roll.MAX ? 'MAX' : 'x' + (m >= 1e5 ? bigNum(m) : m < 10 ? Math.round(m * 10) / 10 : Math.round(m).toLocaleString()));
 // 빌더의 변수 값. 끝없이 커지다가 ∞
-const numText = (v: number) => (v < 0 ? '-' : '') + (Math.abs(v) >= Builder.INF ? '∞' : bigNum(Math.abs(v)));
-const tokens = (line: string) => (line ? line.split(' ') : []);
+const numText = (v: number) => (v < 0 ? '-' : '') + (Math.abs(v) >= Script.INF ? '∞' : bigNum(Math.abs(v)));
 const dmgText = (m: number, pvp: boolean) => {
   const v = Roll.dmg('dmg', m, pvp);
   return v < 10 ? Math.round(v * 10) / 10 : Math.round(v).toLocaleString();
@@ -271,7 +270,7 @@ export default function PartyPage() {
   const teachersRef = useRef<Teacher[]>([]);
   const skillsRef = useRef<BossSkill[]>([]);
   const isPvp = PartyId === 'pvp';
-  // 빌더의 코드 창 (Y 로 열고 Ctrl+X 로 닫는다)
+  // 빌더의 코드 창 (R 로 열고 Ctrl+X 로 닫는다)
   const [codeOpen, setCodeOpen] = useState(false);
   const [codeJobs, setCodeJobs] = useState(0);
   const codeRef = useRef(false);
@@ -331,8 +330,6 @@ export default function PartyPage() {
     let sentEp = -1;
     let rtt = 0;
     let wasPlaying = false;
-    let codeMsg = { text: '', at: -1e9 }; // 빌더 터미널의 오류 한 줄
-    let blockAt = 0;
     const skillReadyAt = { q: 0, e: 0 }; // 서버 답이 오기 전에도 쿨타임이 바로 돌게
     let newSnap = false;
     const rp = new Map<string, { x: number; y: number }>();
@@ -733,10 +730,6 @@ export default function PartyPage() {
           }
           break;
         }
-        case 'crun':
-          ring(n(2), n(3), 24, '#4dff9a', 0.4, 1.4, 5);
-          if (String(e[1]) === socket.id) sfx('good', 1.2, 0.5);
-          break;
         case 'cx': {
           // 명령어 하나가 실행됨
           const p = playerOf(String(e[1]));
@@ -748,8 +741,8 @@ export default function PartyPage() {
           if (id === 'laser' && mine) fx.lasers.push({ x, y, ang: aimAngle(), len: 2200, color: '#4dff9a', life: 0.3, w: 14 + Math.min(20, Math.log10(n(3) + 1) * 4) });
           if (id === 'fire' && mine) sfx('pop', 1.4, 0.4);
           if (id === 'laser' && mine) sfx('laser', 1.2, 0.4);
-          const text = id === 'let' ? `x = ${numText(n(3))}` : id === 'print' ? numText(n(3)) : `${id}(${numText(n(3))})`;
-          floater(x + (Math.random() - 0.5) * 90, y - 72 - Math.random() * 16, text, id === 'let' || id === 'print' ? '#ffd84d' : '#4dff9a', 18, 0.8);
+          const text = `${id}(${numText(n(3))})`;
+          floater(x + (Math.random() - 0.5) * 90, y - 72 - Math.random() * 16, text, '#4dff9a', 18, 0.8);
           break;
         }
         case 'bug': {
@@ -790,11 +783,6 @@ export default function PartyPage() {
           if (String(e[1]) !== socket.id) break;
           if (codeOut.current) codeOut.current(String(e[2]), !!n(3));
           else floater(local.x + (Math.random() - 0.5) * 60, local.y - 80, String(e[2]).slice(0, 40), n(3) ? '#ff8b8b' : '#ffffff', 16, 1.2);
-          break;
-        case 'cmsg':
-          if (String(e[1]) !== socket.id) break;
-          codeMsg = { text: String(e[2]), at: performance.now() };
-          sfx('pop', 0.5);
           break;
         case 'sk':
           if (e[4] === 'empower') {
@@ -1316,14 +1304,14 @@ export default function PartyPage() {
         } else if (area && document.activeElement !== area && !e.ctrlKey && !e.metaKey) area.focus();
         return;
       }
-      if ((me?.bd || (amBoss() && s?.pvp?.code)) && code === 'KeyY' && !e.ctrlKey && !e.metaKey) {
+      if ((me?.bd || (amBoss() && s?.pvp?.code)) && code === 'KeyR' && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         if (e.repeat || introOn() || s?.status !== 'playing' || s.show?.k === 'type') return;
         if (amBoss()) {
           if (s.pvp?.bug?.[0]) return sfx('warn');
           aimSlot = -1;
         } else if (s.pvp) {
-          codeMsg = { text: 'PVP에서는 코드 창을 못 열어요', at: performance.now() };
+          if (local) floater(local.x, local.y - 80, 'PVP에서는 코드 창을 못 열어요', '#ff8b8b', 16, 1.2);
           return;
         }
         onBlur(); // 누르고 있던 이동 키를 놓은 것으로
@@ -1399,21 +1387,6 @@ export default function PartyPage() {
           if (!e.repeat && !introOn()) socket.emit('bossPower', code[3].toLowerCase());
           return;
         }
-      }
-
-      // 빌더: 키 8개로 코딩
-      const bk = me?.bd && /^Key[QERTZXCV]$/.test(code) && !e.ctrlKey && !e.metaKey ? code[3].toLowerCase() : '';
-      if (bk) {
-        const now = Date.now();
-        if (e.repeat || introOn() || !me || me.state !== 'alive' || s?.status !== 'playing' || now - typedAt < 700 || now - blockAt < Builder.GAP) return;
-        blockAt = now;
-        const ang = aimAngle();
-        socket.emit('skill', { key: bk, angle: ang });
-        const i = Builder.KEYS.findIndex((k) => k.key === bk);
-        codeMsg.at = -1e9;
-        sfx('pop', 0.8 + i * 0.1);
-        burst(local.x, local.y - 20, 4, [Builder.KEYS[i].color, '#ffffff'], 130, 4, 0.3);
-        return;
       }
 
       const sk = skillMap[code];
@@ -3206,112 +3179,6 @@ export default function PartyPage() {
       txt(ctx, label, x + size / 2, y + size + 16, 12, ready || active ? INK : 'rgba(43,34,51,0.5)', 'center', '#fff', 'title', 4);
     };
 
-    // 빌더: 키 8칸 + 터미널 + 명령어 표
-    const drawBuilder = (ctx: Ctx, me: PPlayer, x0: number, yS: number, S: number, gap: number, t: number) => {
-      const [line, x, lastLine, , , busy] = me.bd!;
-      const toks = tokens(line);
-      const last = toks[toks.length - 1] || '';
-      const bits = /^b[01]+$/.test(last) ? last.slice(1) : '';
-      const num = parseInt(bits || '0', 2);
-      const word = bits ? Builder.WORDS[num] : undefined;
-      Builder.KEYS.forEach((b, i) => {
-        const bx = x0 + i * (S + gap);
-        // 이진수를 치는 중이면 Q 와 T 를 누르면 무엇이 되는지 보여준다
-        const to = !bits ? '' : b.key === 'q' ? String(num) : b.key === 't' && word ? word.text : '';
-        drawSlot(ctx, bx, yS, S, b.key.toUpperCase(), b.icon, b.key === 'v' && !line && lastLine ? (busy === 2 ? '멈추기' : '다시 실행') : b.name, 0, 0, b.color);
-        if (!to) return;
-        ctx.save();
-        ctx.lineWidth = 4;
-        ctx.setLineDash([9, 7]);
-        ctx.lineDashOffset = -t * 45;
-        ctx.strokeStyle = b.color;
-        ctx.beginPath();
-        ctx.roundRect(bx - 4, yS - 4, S + 8, S + 8, 13);
-        ctx.stroke();
-        ctx.restore();
-        txt(ctx, `→ ${to}`, bx + S / 2 + 8, yS - 13, 15, b.color, 'center', INK, 'title', 4);
-      });
-      // 터미널: 윗줄은 오류나 마지막 코드, 아랫줄은 지금 치는 코드
-      const parts = (l: string) => tokens(l).map((q) => Builder.paint(q));
-      const now = parts(line);
-      const old = parts(lastLine);
-      const err = performance.now() - codeMsg.at < 2600 ? codeMsg.text : '';
-      ctx.font = font(17, 'title');
-      const len = (l: [string, string][]) => ctx.measureText(l.map((q) => q[0]).join('')).width;
-      const wNow = len(now) + 50;
-      ctx.font = font(12, 'title');
-      const wTop = (err ? ctx.measureText(err).width : len(old) + 80) + 30;
-      const w = Math.min(W - 40, Math.max(300, wNow, wTop));
-      const x1 = W / 2 - w / 2;
-      const y1 = yS - 88;
-      card(ctx, x1, y1, w, 52, err ? '#3a1a20' : '#16211d', 8, 2.5);
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(x1 + 6, y1, w - 12, 52);
-      ctx.clip();
-      const put = (list: [string, string][], px: number, py: number, size: number) => {
-        for (const [str, c] of list) {
-          txt(ctx, str, px, py, size, c, 'left', '', 'title');
-          ctx.font = font(size, 'title');
-          px += ctx.measureText(str).width;
-        }
-      };
-      if (err) txt(ctx, err, x1 + 12, y1 + 18, 12, '#ff8b8b', 'left', '', 'title');
-      else if (lastLine) {
-        ctx.globalAlpha *= 0.75;
-        put([[busy === 2 ? 'V 멈추기 ' : busy ? '실행 중 ' : 'V 다시 ', '#8fb8a4'], ...old], x1 + 12, y1 + 18, 12);
-        ctx.globalAlpha /= 0.75;
-      } else txt(ctx, `첫 코드: fire(5)  →  R T Z R E R Q V`, x1 + 12, y1 + 18, 12, '#8fb8a4', 'left', '', 'title');
-      // 줄이 길면 끝쪽이 보이게 민다
-      put([['> ', '#4dff9a'], ...now, [t % 1 < 0.55 ? '_' : ' ', '#4dff9a']], x1 + 12 - Math.max(0, wNow - w), y1 + 42, 17);
-      ctx.restore();
-      // 변수
-      const vx = `x = ${numText(x)}`;
-      ctx.font = font(15, 'title');
-      const vw = ctx.measureText(vx).width + 20;
-      card(ctx, x1, y1 - 30, vw, 25, '#ffe98a', 7, 2.2);
-      txt(ctx, vx, x1 + vw / 2, y1 - 12, 15, INK, 'center', '', 'title');
-    };
-    const drawRecipes = (ctx: Ctx, me: PPlayer, y0: number) => {
-      const [line, , , heal, shield] = me.bd!;
-      const last = tokens(line).pop() || '';
-      const bits = /^b[01]+$/.test(last) ? last.slice(1) : '';
-      const w = 178;
-      const x = W - w - 8;
-      const h = 18;
-      const nums = [2, 3, 4, 5, 8, 10, 16, 50, 100, 255];
-      const h1 = 26 + h * 8;
-      ctx.save();
-      ctx.globalAlpha *= 0.94;
-      card(ctx, x, y0, w, h1 + 22 + 5 * 15 + 8, '#fffdf7', 10, 2);
-      ctx.restore();
-      txt(ctx, '명령어', x + 10, y0 + 17, 13, INK, 'left');
-      txt(ctx, '이진수 + T', x + w - 10, y0 + 17, 11, '#e0701a', 'right');
-      Builder.WORDS.forEach((q, i) => {
-        const y = y0 + 23 + i * h;
-        const code = i.toString(2);
-        const wait = q.id === 'heal' ? heal : q.id === 'shield' ? shield : 0;
-        if (bits && code.startsWith(bits)) {
-          ctx.fillStyle = code === bits ? '#ffd84d' : '#fff1b8';
-          ctx.beginPath();
-          ctx.roundRect(x + 4, y, w - 8, h - 1, 4);
-          ctx.fill();
-        }
-        const c = wait > 0 ? 'rgba(43,34,51,0.4)' : INK;
-        txt(ctx, code, x + 38, y + 13, 13, wait > 0 ? c : '#1f8f52', 'right');
-        txt(ctx, q.text + (q.id === 'x' || q.id === 'let' ? '' : '( )'), x + 46, y + 13, 13, c, 'left');
-        txt(ctx, wait > 0 ? `${Math.ceil(wait / 1000)}초` : q.desc, x + w - 9, y + 13, 10.5, 'rgba(43,34,51,0.62)', 'right');
-      });
-      txt(ctx, '숫자', x + 10, y0 + h1 + 14, 13, INK, 'left');
-      txt(ctx, '이진수 + Q', x + w - 10, y0 + h1 + 14, 11, '#d8402e', 'right');
-      nums.forEach((v, i) => {
-        const cx = x + (i % 2 ? 84 : 10);
-        const y = y0 + h1 + 31 + Math.floor(i / 2) * 15;
-        txt(ctx, String(v), cx, y, 12, INK, 'left');
-        txt(ctx, v.toString(2), cx + 26, y, 12, '#1f8f52', 'left');
-      });
-    };
-
     // ======================= 렌더 루프 =======================
     let raf = 0;
     let lastT = performance.now();
@@ -3628,6 +3495,15 @@ export default function PartyPage() {
               drawNumber(ctx, r.x, r.y, m[2], m[6], m[4] / 100, t);
               continue;
             }
+            if (m[6] === 'robot') {
+              // 빌더 보스의 로봇
+              ctx.beginPath();
+              ctx.ellipse(r.x, r.y + m[2] + 5, m[2], m[2] * 0.3, 0, 0, Math.PI * 2);
+              ctx.fillStyle = 'rgba(43,34,51,0.18)';
+              ctx.fill();
+              drawArt(ctx, robotArt(Math.floor(t * 11 + m[5]) % 8), r.x, r.y, 26, 28, { scale: 0.95 });
+              continue;
+            }
             if (m[6] === 'skel' || m[6] === 'skelking') {
               // 네크로맨서 보스의 해골
               const king = m[6] === 'skelking';
@@ -3875,7 +3751,6 @@ export default function PartyPage() {
                 ctx.globalAlpha = 1;
               }
             }
-            if (p.bd) txt(ctx, `x = ${numText(p.bd[1])}`, pos.x, pos.y - 63, 16, '#4dff9a', 'center', INK, 'title', 4);
             if (p.dev) devTag(ctx, pos.x, pos.y - 44, 13, t);
             else txt(ctx, p.name, pos.x, pos.y - 42, 13, isMe ? RED : INK, 'center', '#fff', 'title', 4);
           }
@@ -4086,7 +3961,7 @@ export default function PartyPage() {
           fx.codes = fx.codes.filter((c) => c.life > 0);
           // 드론: 몇 대든 48대까지 그리고 수를 적는다
           for (const p of s.players) {
-            const total = p.bd?.[6] || 0;
+            const total = p.bd?.[0] || 0;
             if (!total || p.state !== 'alive') continue;
             const at = posOf(p);
             const show = Math.min(48, total);
@@ -4320,7 +4195,7 @@ export default function PartyPage() {
                 ctx.stroke();
               }
               const pct = Math.max(0, Math.ceil((b.hp / b.maxHp) * 100));
-              txt(ctx, teacherRef.current?.dummy ? b.endless || b.hp >= Builder.INF ? '체력 ∞' : `체력 ${Math.ceil(b.hp).toLocaleString()}` : b.left != null ? (b.proof ? '증거를 주워!' : `${phName} · ${b.left}초`) : `${phName} · ${pct}%`, 590 - b.phases * 16, 30, 13, pc, 'right');
+              txt(ctx, teacherRef.current?.dummy ? b.endless || b.hp >= Script.INF ? '체력 ∞' : `체력 ${Math.ceil(b.hp).toLocaleString()}` : b.left != null ? (b.proof ? '증거를 주워!' : `${phName} · ${b.left}초`) : `${phName} · ${pct}%`, 590 - b.phases * 16, 30, 13, pc, 'right');
               const gv = ghostOf('boss', b.hp, b.maxHp, dt);
               const barCol = b.shield ? '#9cc3ff' : frozen ? '#8fd3ff' : b.stun > 0 ? '#ffd84d' : RED;
               gauge(ctx, 248, 38, 346, 16, b.hp / b.maxHp, gv / b.maxHp, barCol);
@@ -4401,7 +4276,6 @@ export default function PartyPage() {
             if (playing) drawMinimap(ctx, s, posOf);
             {
               const me = s.players.find((p) => p.id === socket.id);
-              if (playing && me?.bd && me.state !== 'out' && !codeRef.current) drawRecipes(ctx, me, 50 + (s.seal ? 70 : frozen ? 40 : 0) + 36 + s.players.length * 27);
             }
 
             // 파티원
@@ -4475,7 +4349,7 @@ export default function PartyPage() {
               });
               if (v.code) {
                 const off = v.bug?.[0] || 0;
-                drawSlot(ctx, x + 6, H - 80, S, 'Y', 'build', off ? '버그!' : v.jobs ? `${v.jobs}개 실행 중` : '코드 창', off * 1000, 8000, '#ffb800', !off && (!!v.jobs || codeRef.current));
+                drawSlot(ctx, x + 6, H - 80, S, 'R', 'build', off ? '버그!' : v.jobs ? `${v.jobs}개 실행 중` : '코드 창', off * 1000, 8000, '#ffb800', !off && (!!v.jobs || codeRef.current));
               }
               if (v.pw && v.kind) {
                 const off = (v.bug?.[0] || 0) * 1000;
@@ -4503,23 +4377,17 @@ export default function PartyPage() {
 
             // 내 스킬바 (관전 중에는 관전 안내가 그 자리에 나온다)
             if (myS && myS.state !== 'out' && myS.state !== 'down' && playing && myJob && !(spectating && target)) {
-              const near = myS.state === 'alive' && (local.y - cam.y) * cam.z + H / 2 > H - 110 && Math.abs((local.x - cam.x) * cam.z) < (myS.bd ? 370 : 210);
+              const near = myS.state === 'alive' && (local.y - cam.y) * cam.z + H / 2 > H - 110 && Math.abs((local.x - cam.x) * cam.z) < 210;
               ctx.globalAlpha = near ? 0.28 : 1;
               const S = 50;
               const R = 60;
               const gap = 14;
-              const total = myS.bd ? S * 11 + gap * 10 : S * 4 + R + gap * 4;
+              const total = S * 4 + R + gap * 4;
               let x = W / 2 - total / 2;
               const yS = H - 84;
               const rollText = (i: number) => (myS.roll ? rollView(shownRoll(myS.id, myS.roll), i, !!s.pvp) : '');
-              drawSlot(ctx, x, yS + (R - S), S, '자동', BASIC_ICON[myJob.id] || 'star', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myS.pets ? `해골 ${myS.pets.toLocaleString()}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
+              drawSlot(ctx, x, yS + (R - S), S, '자동', BASIC_ICON[myJob.id] || 'star', myS.rapid > 0 ? `밤샘 ${(myS.rapid / 1000).toFixed(1)}` : myS.pets ? `${myS.bd ? '로봇' : '해골'} ${myS.bd ? numText(myS.pets) : myS.pets.toLocaleString()}` : myJob.basic.name, 0, 0, myJob.color, myS.rapid > 0);
               x += S + gap;
-              if (myS.bd) {
-                drawBuilder(ctx, myS, x, yS + (R - S), S, gap, t);
-                x += (S + gap) * 8;
-                drawSlot(ctx, x, yS + (R - S), S, 'Y', 'build', myS.jobs ? `${myS.jobs}개 실행 중` : '코드 창', 0, 0, '#ffb800', !!myS.jobs || codeRef.current);
-                x += S + gap;
-              } else {
               drawSlot(ctx, x, yS + (R - S), S, 'Q', slotIcon(myJob.id, myJob.q), rollText(0) || myJob.q.name, (myS.pets || 0) >= (myJob.q.always || Infinity) ? 0 : Math.max(myS.cdQ, skillReadyAt.q - nowMs), cdOf(myS, myJob.q), myJob.color);
               x += S + gap;
               drawSlot(ctx, x, yS + (R - S), S, 'E', slotIcon(myJob.id, myJob.e), rollText(1) || myJob.e.name, autoOn(myS, myJob.e) ? 0 : Math.max(myS.cdE, skillReadyAt.e - nowMs), cdOf(myS, myJob.e), myJob.color);
@@ -4542,6 +4410,12 @@ export default function PartyPage() {
                 txt(ctx, emp ? (always ? '상시 10배!' : `10배 ${((myS.emp || 0) / 1000).toFixed(1)}`) : label, sx + S / 2, cy - 16 - Math.abs(Math.sin(t * 5)) * 3, 14, c, 'center', INK, 'title', 4);
               });
               x += S + gap;
+              if (myS.bd) {
+                // 빌더: 궁극기 대신 언제나 열 수 있는 코드 창
+                drawSlot(ctx, x, yS, R, 'R', 'build', s.pvp ? 'PVP 잠김' : myS.jobs ? `${myS.jobs}개 실행 중` : '코드 창', s.pvp ? 1 : 0, 0, '#ffb800', !!myS.jobs || codeRef.current);
+                if (!s.pvp) txt(ctx, '언제나!', x + R / 2, yS - 14, 14, '#e09a00', 'center', INK, 'title', 4);
+                x += R + gap;
+              } else {
               const uf = myS.roll && myS.roll[1] >= Roll.MAX ? 1 : clampN(myS.ult / (myS.ultMax || 200), 0, 1);
               const ready = uf >= 1 && myS.beam <= 0 && myS.whirl <= 0;
               if (ready) {
@@ -4897,16 +4771,8 @@ export default function PartyPage() {
                 )}
                 <div className="controls">
                   <span className="key sm">WASD</span> 이동 <span className="key sm">마우스</span> 조준(자동 공격) <span className="key sm">SPACE</span> 대시{' '}
-                  {jobs.find((j) => j.id === players.find((p) => p.id === myId)?.job)?.build ? (
-                    <>
-                      <span className="key sm">E</span> 0 <span className="key sm">R</span> 1 <span className="key sm">Q</span> 숫자로 <span className="key sm">T</span> 명령어로 <span className="key sm">V</span> 실행 <span className="key sm">Y</span> 코드 창
-                    </>
-                  ) : (
-                    <>
-                      <span className="key sm">Q</span>
-                      <span className="key sm">E</span> 스킬 <span className="key sm">R</span> 궁극기
-                    </>
-                  )}
+                  <span className="key sm">Q</span>
+                  <span className="key sm">E</span> 스킬 <span className="key sm">R</span> {jobs.find((j) => j.id === players.find((p) => p.id === myId)?.job)?.build ? '코드 창' : '궁극기'}
                 </div>
                 <div style={{ marginTop: 14, textAlign: 'center' }}>
                   {isHost ? (

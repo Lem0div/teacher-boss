@@ -514,7 +514,7 @@ function skill(party, id, key, angle, now) {
   if (!canAct(party, p) || inIntro(party) || SHOW.is(party, 'type')) return false;
   if (typeof angle !== 'number' || !isFinite(angle)) angle = -Math.PI / 2;
 
-  if (p.job.build) return !!party.boss && BUILD.press(party, p, key, angle, now);
+  if (p.job.build && (key === 'r' || !party.boss)) return false; // 빌더의 R 은 코드 창
 
   if (key === 'q' || key === 'e') {
     const at = key === 'q' ? 'qAt' : 'eAt';
@@ -753,6 +753,11 @@ function useSkill(party, p, spec, angle, now) {
       p.empUntil = now + spec.dur;
       ev('sk', 'empower');
       break;
+    case 'robot':
+    case 'titan':
+      NECRO.robots(party, p, 1, spec.type === 'titan', now);
+      ev('sk', spec.type);
+      break;
     case 'giant':
       NECRO.summon(party, p, 1, spec.dmg);
       ev('sk', 'giant');
@@ -915,7 +920,7 @@ function gainUlt(p, v) {
 }
 
 // kk킬러가 데미지를 골랐을 때 커지는 배수
-const dmgMul = (p, pvp) => (p && p.job.q.type === 'roll' ? Roll.dmg(p.perk, p.roll.perk, pvp) : p && p.job.build ? (pvp ? 0.25 : p.job.build * p.mod.damage * (p.kk ? Roll.dmg('dmg', p.kk.damage) : 1)) : 1);
+const dmgMul = (p, pvp) => (p && p.job.q.type === 'roll' ? Roll.dmg(p.perk, p.roll.perk, pvp) : p && p.job.build ? (pvp ? 0.5 : p.job.build * p.mod.damage * (p.kk ? Roll.dmg('dmg', p.kk.damage) : 1)) : 1);
 const ENDLESS = 1e15; // 코드 창에서 체력을 inf 로 바꾸면 안 깎인다
 function dealDamage(party, owner, baseDmg, x, y, now) {
   const b = party.boss;
@@ -2929,7 +2934,7 @@ function snapshot(party, now) {
       beam: Math.max(0, p.beamUntil - now),
       whirl: Math.max(0, p.whirlUntil - now),
       buff: Math.max(0, p.buffUntil - now),
-      bd: p.job.build ? BUILD.view(p, now) : undefined,
+      bd: p.job.build ? BUILD.view(p) : undefined,
       gun: p.gun || undefined,
       ctl: p.ctl ? p.ctl.mode : undefined, // 코드 보스가 움직이는 중
       jobs: p.jobs.length || undefined, // 코드 창에서 돌고 있는 코드 수
@@ -3003,7 +3008,7 @@ function snapshot(party, now) {
 
 const NECRO = require('./necro')({ C, hitMinion, dealDamage, vulnerable: bossVulnerable, isAuto });
 const BUILD = require('./builder')({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerable: bossVulnerable });
-const DEV = require('./devtool')({ C, exec: BUILD.exec, MORE: BUILD.MORE, KK, killCheck, surviving, shownName, clearShow: SHOW.clear, pvp: () => PVP });
+const DEV = require('./devtool')({ C, exec: BUILD.exec, MORE: BUILD.MORE, KK, NECRO, killCheck, surviving, shownName, clearShow: SHOW.clear, pvp: () => PVP });
 const PVP = require('./pvp')({ shownName, C, M, enlarge, teacherOf, sanitizeInput, resetToWaiting, doAction, hasHazard, follow, AUTO_MS, SHOW, DEV, kindOf: (name) => (JOBS.find((j) => j.hidden && j.hidden === nameKey(name)) || {}).id || '' });
 
 // 코드 창을 쓰는 사람 (PVP 에서는 보스)

@@ -2,7 +2,6 @@
 // 캐릭터/선생님/아이콘/탄은 미리 작은 캔버스에 3배 해상도로 그려두고(캐시), 하얀 스티커 테두리를 두른다.
 // 선은 전부 진한 잉크색(INK)으로 두껍게, 색은 단색으로 깔끔하게.
 
-import Builder from '@/shared/builder';
 
 export const INK = '#2b2233';
 export const PAPER = '#fbf6ea';
@@ -741,13 +740,25 @@ export function toyBlock(ctx: Ctx, x: number, y: number, s: number, color: strin
 }
 function drawIcon(ctx: Ctx, name: string) {
   const Y = '#ffd84d';
-  if (name.startsWith('blk:')) {
-    // 빌더의 코드 키캡
-    const b = Builder.KEYS.find((k) => k.key === name[4]);
-    rrect(ctx, 1.5, 3, 21, 19.5, 4, shade(b?.color || Y, -0.25), 1.8);
-    rrect(ctx, 3.5, 2, 17, 15.5, 3, b?.color || Y, 1.4);
-    const sign = { q: '10', e: '0', r: '1', t: 'fn', z: '( )', x: '+×', c: '←', v: '▶' }[name[4]] || '';
-    txt(ctx, sign, 12, sign.length > 2 ? 13.6 : 14.4, sign.length > 2 ? 9.5 : sign.length > 1 ? 11 : 14, '#ffffff', 'center', INK, 'title', 2.6);
+  if (name === 'robot' || name === 'titan') {
+    // 로봇 얼굴 (대왕은 왕관)
+    const big = name === 'titan';
+    ctx.beginPath();
+    ctx.moveTo(12, 7);
+    ctx.lineTo(12, 3);
+    path(ctx, null, 2);
+    circle(ctx, 12, 3, 1.8, '#ff5d4a', 1.4);
+    rrect(ctx, 3.5, 7, 17, 13.5, 3.5, big ? '#7fc4ff' : '#4fd58a', 2);
+    rrect(ctx, 6, 9.8, 12, 6, 2, '#1e2a26', 1.4);
+    circle(ctx, 9.3, 12.8, 1.4, '#4dff9a', 0, null);
+    circle(ctx, 14.7, 12.8, 1.4, '#4dff9a', 0, null);
+    if (big) {
+      ctx.beginPath();
+      ctx.moveTo(5.5, 7.5);
+      for (const [x, y] of [[5, 1.8], [9, 4.8], [12, 0.8], [15, 4.8], [19, 1.8], [18.5, 7.5]]) ctx.lineTo(x, y);
+      ctx.closePath();
+      path(ctx, Y, 1.8);
+    }
     return;
   }
   if (name === 'build') {

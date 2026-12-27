@@ -5,8 +5,7 @@
 //   node sim.js --jobs honor,leader --teacher math --diff final --level pro
 // 봇은 사람처럼 일부 탄만 보고, 위치를 조금 틀리게 인식하고, 가끔 실수한다.
 // 협동 기믹(모여!/흩어져!/봉인 발판/부활)도 실력에 따라 확률적으로 수행한다.
-// 빌더 봇이 치는 코드: fire(5), x = x * 2, repeat(3) fire(x), laser(x), x = x + 5
-const CODES = ['rtzrerqv', 'rrrtetxxreqv', 'reetzrrqzrtzetv', 'retzetv', 'rrrtetxrerqv'];
+const CODES = ['laser(5)', 'missile(3)', 'meteor(3)', 'fire(8)', 'robot(3)']; // 빌더 봇이 치는 코드
 const G = require('./game');
 const M = require('./shared/movement');
 
@@ -383,14 +382,10 @@ function botAct(party, p, bot, now) {
   const all = [...party.players.values()];
   const hurtAlly = all.some((t) => t.state === 'alive' && t.hp < t.maxHp);
   const scared = nearDanger > 150 || curDanger > 600;
-  if (p.job.build) {
-    // 빌더: 사람처럼 한 글자씩(0.17초마다) 친다. x 를 키우고 쏘기를 번갈아
-    if (!bot.keys) bot.keys = CODES[(bot.code = ((bot.code ?? -1) + 1) % CODES.length)];
-    if (now >= (bot.keyAt || 0) && G.skill(party, p.id, bot.keys[0], ang, now)) {
-      bot.keys = bot.keys.slice(1);
-      bot.keyAt = now + (bot.keys ? 170 : 300);
-    }
-    return;
+  if (p.job.build && !party.pvp && now >= (bot.keyAt || 0)) {
+    // 빌더: 1초에 한 줄씩 코드를 친다
+    bot.keyAt = now + 1000;
+    G.code(party, p.id, CODES[Math.floor(Math.random() * CODES.length)], now);
   }
   for (const key of ['q', 'e']) {
     const spec = p.job[key];

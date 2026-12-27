@@ -7,6 +7,7 @@ const CFG = {
   SPEED: 200, // 걷는 속도
   HIT_S: 1, // 붙어서 때리는 간격(초)
   RUSH_SPEED: 780,
+  ROBOT: { dmg: 0.3, bigDmg: 1, rush: 8, bigRush: 40 }, // 빌더의 로봇: 한 번 때릴 때, 폭발할 때 (직업 배수가 곱해진다)
   BIG: { r: 42, speed: 170, hitS: 0.5 },
 };
 const BOMB = 2; // 부하 종류: 시간 안에 부숴야 하는 것
@@ -38,6 +39,26 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable, isAuto }) => {
       }
       party.allies.push({ id: ++party.aid, owner: p.id, n: 1, x, y, vx: 0, vy: 0, r: big ? CFG.BIG.r : CFG.R, big: big || 0, side: Math.random() * Math.PI * 2, hitAt: 0, rush: 0 });
     }
+  }
+  // 빌더의 로봇 n 대. 자리가 차면 있는 로봇에 나눠서 합친다 (n 이 아무리 커도 된다)
+  function robots(party, p, n, big, now) {
+    p.pets = Math.min(1e15, p.pets + n);
+    const list = mine(party, p.id, !!big);
+    const max = big ? CFG.MAX_BIG : CFG.MAX;
+    while (n > 0 && list.length < max) {
+      n--;
+      const a = Math.random() * Math.PI * 2;
+      const d = big ? 70 : 30 + Math.random() * 45;
+      const o = { id: ++party.aid, owner: p.id, n: 1, x: Math.max(20, Math.min(C.W - 20, p.x + Math.cos(a) * d)), y: Math.max(20, Math.min(C.H - 20, p.y + Math.sin(a) * d)), vx: 0, vy: 0, r: big ? CFG.BIG.r : CFG.R, big: big ? 1 : 0, side: Math.random() * Math.PI * 2, hitAt: 0, rush: 0 };
+      party.allies.push(o);
+      list.push(o);
+      if (p.robotAt !== now) party.events.push(['al', Math.round(o.x), Math.round(o.y), big ? 1 : 0]);
+      p.robotAt = now;
+    }
+    if (n <= 0) return;
+    if (n >= 1e14) for (const o of list) o.n = 1e15; // inf 는 나누지 않는다
+    else if (n >= list.length) for (const o of list) o.n = Math.min(1e15, o.n + n / list.length);
+    else list.sort((o, m) => o.n - m.n).slice(0, n).forEach((o) => o.n++);
   }
   // 전부 폭발: 지금까지 소환한 해골이 모두 달려가 터진다
   function burst(party, p, u, now) {
@@ -114,7 +135,7 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable, isAuto }) => {
       a.x += a.vx * dt;
       a.y += a.vy * dt;
       if ((t || boss) && party.bt >= a.hitAt && Math.hypot(o.x - a.x, o.y - a.y) < reach + 10) {
-        const dmg = a.rush || (t && t.kind === NUMBER ? NUMBER_DMG : (a.big || p.job.passive.dmg) * power(p, now)) * a.n;
+        const dmg = a.rush || (t && t.kind === NUMBER ? NUMBER_DMG : (p.job.build ? (a.big ? CFG.ROBOT.bigDmg : CFG.ROBOT.dmg) : a.big || p.job.passive.dmg) * power(p, now)) * a.n;
         a.struck = party.bt; // 때리는 동작용
         a.side2 = o.x < a.x ? -1 : 1;
         a.hitAt = party.bt + (a.big ? CFG.BIG.hitS : CFG.HIT_S);
@@ -137,5 +158,5 @@ module.exports = ({ C, hitMinion, dealDamage, vulnerable, isAuto }) => {
     return u >= 0 && u < 1.1 ? a.side2 * Math.max(1, Math.min(100, Math.round(u * 100))) : 0;
   };
   const view = (party, now) => party.allies.map((a) => [Math.round(a.x), Math.round(a.y), Math.round(a.vx), Math.round(a.vy), a.big ? 1 : 0, a.id, a.rush ? 1 : 0, a.n, party.players.has(a.owner) && power(party.players.get(a.owner), now) > 1 ? 1 : 0, swing(party, a), party.players.get(a.owner)?.job.build ? 1 : 0]);
-  return { CFG, power, summon, burst, update, view };
+  return { CFG, power, summon, robots, burst, update, view };
 };

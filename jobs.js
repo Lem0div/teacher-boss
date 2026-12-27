@@ -12,6 +12,7 @@
 //   shield  : 살아있는 파티원 전원 dur(ms) 무적
 //   haste   : 살아있는 파티원 전원 dur(ms) 동안 이동 속도 move배 + 쓰는 순간 inv(ms) 무적
 //   empower : dur(ms) 동안 내 해골의 데미지 mul 배. 해골 less 마리마다 쿨타임 1초 감소(min 까지), always 마리부터는 항상 켜짐 (히든 직업)
+//   robot, titan : 안 죽는 로봇 / 대왕 로봇 하나 소환 (빌더, 데미지는 necro.js 의 ROBOT)
 //   giant   : 대왕 해골 하나 소환, 0.5초마다 dmg
 // 궁극기 type (R, 게이지 max 를 채우면 사용. cd(ms)가 있으면 때려서 채우지 않고 시간으로 참)
 //   timeStop : 퍼지는 파동이 보스에 닿으면 dur(ms) 동안 보스·탄·광역기가 멈춤
@@ -29,7 +30,6 @@
 // hidden: 이 이름인 사람만 쓸 수 있는 히든 직업 (소문자로 적기. 대소문자는 상관없음)
 // 기본 공격 speed: 탄 속도(px/초)
 // range: 사거리(px). 있으면 그만큼만 날아가고 사라진다 (없으면 화면 끝까지)
-const { KEYS } = require('./shared/builder');
 module.exports = [
   {
     id: 'model',
@@ -155,11 +155,11 @@ module.exports = [
     hp: 15,
     move: 1.15,
     hidden: 'developer',
-    build: 5, // 모든 데미지 배수 (PVP 는 0.25). 있으면 스킬 대신 키 8개로 코딩 (shared/builder.js)
-    desc: '히든 캐릭터! 키 8개로 진짜 코딩을 한다. 0과 1을 쳐서 숫자나 명령어로 바꾸고 실행! 변수 x 를 키우면 끝없이 강해진다.',
+    build: 5, // 모든 데미지 배수 (PVP 는 0.5). 있으면 R 이 궁극기 대신 코드 창 (devtool.js)
+    desc: '히든 캐릭터! R 로 코드 창을 열어 게임을 직접 바꾼다. 게이지가 필요 없어서 언제나 쓸 수 있다. 안 죽는 로봇 부하도 끝없이 부른다.',
     basic: { name: '0과 1', cd: 170, dmg: 14, speed: 850, r: 6, count: 1, spread: 0 },
-    q: { ...KEYS[0], type: 'code', cd: 0 },
-    e: { ...KEYS[1], type: 'code', cd: 0 },
-    ult: { name: 'fire(5)', desc: 'R T Z R E R Q V', type: 'build', max: 100 },
+    q: { name: '로봇 소환', type: 'robot', cd: 200 },
+    e: { name: '대왕 로봇', type: 'titan', cd: 1500 },
+    ult: { name: '코드 창', desc: '코드를 쳐서 게임을 바꾼다. 언제나 쓸 수 있고 여는 동안 무적', type: 'build', max: 100 },
   },
 ];

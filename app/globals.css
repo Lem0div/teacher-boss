@@ -1739,23 +1739,6 @@ b {
 }
 
 /* 빌더 블록 8개 */
-.blocks {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 4px;
-  padding: 6px 0;
-  text-align: center;
-}
-.blocks span {
-  display: grid;
-  justify-items: center;
-}
-.blocks small {
-  font-size: 11px;
-  white-space: nowrap;
-}
-
 /* 빌더의 코드 창 */
 .codepane {
   position: absolute;
