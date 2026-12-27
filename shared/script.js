@@ -542,6 +542,18 @@ function* run(prog, world) {
     random: (a, b) => (a === undefined ? Math.random() : b === undefined ? Math.random() * num(a) : num(a) + Math.random() * (num(b) - num(a))),
     sin: (a) => Math.sin((num(a) * Math.PI) / 180), // 각도는 도(0~360)로
     cos: (a) => Math.cos((num(a) * Math.PI) / 180),
+    tan: (a) => {
+      const d = ((num(a) % 180) + 180) % 180;
+      if (Math.abs(d - 90) < 1e-9) throw new ScriptError('ValueError', 'tan(90) 은 값이 없어요');
+      return Math.tan((d * Math.PI) / 180);
+    },
+    // a 에서 b 를 보는 각도 (0~360). 0 은 오른쪽, 90 은 아래
+    angle: (a, b) => {
+      const at = (o) => (isObj(o) && o.pos ? [o.pos.x, o.pos.y] : isList(o) && o.list.length === 2 ? o.list.map(num) : isObj(o) && own(o.attrs, 'x') && own(o.attrs, 'y') ? [o.attrs.x.get(), o.attrs.y.get()] : null);
+      const [p, q] = [at(a), at(b)];
+      if (!p || !q) throw new ScriptError('TypeError', 'angle(me, enemy) 처럼 둘을 써요. 마우스 쪽 각도는 me.angle');
+      return ((Math.atan2(q[1] - p[1], q[0] - p[0]) * 180) / Math.PI + 360) % 360;
+    },
     len: (a) => (typeof a === 'string' ? a.length : itemsOf(a).length),
     range: (a, b, c = 1) => {
       const [from, to] = b === undefined ? [0, num(a)] : [num(a), num(b)];
@@ -783,7 +795,7 @@ function* run(prog, world) {
   }
   yield* exec(prog);
 }
-const SOFT = ['list', 'sum', 'pick', 'arrange', 'sorted', 'shuffle']; // 변수 이름으로 써도 되는 것
+const SOFT = ['angle', 'tan', 'list', 'sum', 'pick', 'arrange', 'sorted', 'shuffle']; // 변수 이름으로 써도 되는 것
 const FUEL = 1500; // 한 틱에 하는 일의 양
 const describe = (o) =>
   `${o.name}  ` +
@@ -803,7 +815,7 @@ const SNIPS = [
   ['a = [1, 2, 3]', '리스트 만들기. a[0] 은 첫 번째'],
   ['while True:', '계속 반복 (stop() 으로 끄기)'],
 ];
-const FNS = { print: '글자 띄우기', wait: '몇 초 기다리기. wait(2) 는 2초 뒤에 다음 줄', sleep: 'wait 와 같다', range: '숫자 줄 세우기', random: '아무 숫자. random(1, 10)', sin: '사인 (각도는 0~360)', cos: '코사인 (각도는 0~360)', round: '반올림', min: '작은 쪽', max: '큰 쪽', abs: '음수를 양수로', len: '몇 개인지', list: '리스트로 만들기. list(range(5))', arrange: '작은 것부터 줄 세우기. arrange(a, "desc") 는 큰 것부터, arrange(team, "hp") 는 체력순', sorted: '줄 세운 새 리스트 (원래 것은 그대로)', shuffle: '마구 섞기', pick: '아무거나 하나 고르기', sum: '전부 더하기' };
+const FNS = { print: '글자 띄우기', wait: '몇 초 기다리기. wait(2) 는 2초 뒤에 다음 줄', sleep: 'wait 와 같다', range: '숫자 줄 세우기', random: '아무 숫자. random(1, 10)', sin: '사인 (각도는 0~360)', cos: '코사인 (각도는 0~360)', tan: '탄젠트 (각도는 0~360)', angle: 'a 에서 b 쪽 각도. angle(me, enemy)', round: '반올림', min: '작은 쪽', max: '큰 쪽', abs: '음수를 양수로', len: '몇 개인지', list: '리스트로 만들기. list(range(5))', arrange: '작은 것부터 줄 세우기. arrange(a, "desc") 는 큰 것부터, arrange(team, "hp") 는 체력순', sorted: '줄 세운 새 리스트 (원래 것은 그대로)', shuffle: '마구 섞기', pick: '아무거나 하나 고르기', sum: '전부 더하기' };
 function complete(text, schema) {
   const lines = text.split('\n');
   const line = lines[lines.length - 1];

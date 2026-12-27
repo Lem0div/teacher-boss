@@ -416,6 +416,11 @@ lib/socket.ts
 - 화면에는 `tags` 로 보내고 `lib/looks.ts` 의 `drawTag` 가 그린다
 - `range 150` 처럼 괄호를 빼먹어도 된다. `wait(1/30)` 이 두 틱 걸리던 것을 한 틱으로
 
+## 75. 72차: tan, angle
+
+- `tan(각도)`, `angle(me, enemy)` 는 me 에서 enemy 쪽 각도. 각도는 전부 0~360, 0 은 오른쪽, 90 은 아래 (y 가 아래로 커진다). 마우스 쪽은 `me.angle`
+- 이펙트 없이 움직이기: `me.x += cos(me.angle) * 20`, `me.y += sin(me.angle) * 20`
+
 ## 5. 직업 (공부 테마 6종)
 
 | 직업 (역할) | 체력 | 이동 | 기본 / Q / E | R 궁극기 |
