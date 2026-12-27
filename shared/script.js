@@ -100,8 +100,14 @@ function parse(source) {
     const ind = /^ */.exec(raw)[0].length;
     // a = 1; b = 2 처럼 한 줄에 여러 개. if 나 for 로 시작하는 줄은 : 뒤에서 나눈다
     const makes = (q) => !!q && (['def', 'function'].includes(q[1]) || q[1] === 'skill');
-    const whole = toks.length && (['if', 'elif', 'else', 'for', 'while', 'def', 'function'].includes(toks[0][1]) || (toks[0][1] === 'skill' && toks[1] && toks[1][1] !== '(') || (toks[0][1] === 'export' && makes(toks[1])));
-    const list = whole ? [toks] : split(toks);
+    const whole = (q) => ['if', 'elif', 'else', 'for', 'while', 'def', 'function'].includes(q[0][1]) || (q[0][1] === 'skill' && q[1] && q[1][1] !== '(') || (q[0][1] === 'export' && makes(q[1]));
+    const list = [];
+    for (const q of split(toks)) {
+      // me.hp = 9; while True: a(); wait(1) 의 while 은 줄 끝까지 가져간다
+      const last = list[list.length - 1];
+      if (last && whole(last)) last.push(['op', ';'], ...q);
+      else list.push(q);
+    }
     for (const q of list) lines.push({ ind, toks: q });
   }
   let n = 0;

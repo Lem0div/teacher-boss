@@ -1,5 +1,6 @@
 // 홈 교실의 놀이(미니게임, 보스, PVP 상태) 그리기. 규칙은 서버의 home.js
 import { BASIC_ICON, BOSS_BOX, INK, bossArt, drawArt, drawDrop, iconArt, spiky, txt } from './art';
+import { createEffects } from './effects';
 import { drawBubble, drawLook, drawSummon, type Bubbles } from './looks';
 import { sfx } from './sound';
 import Room from '@/shared/room';
@@ -36,6 +37,7 @@ export function createHomeWorld() {
   let floats: Float[] = [];
   const boss = { x: 0, y: 0, init: false };
   const ball = { x: 0, y: 0, rot: 0, init: false };
+  const effects = createEffects(); // 코드 창의 effect
   const bubbles: Bubbles = new Map();
   const units = new Map<number, { x: number; y: number }>();
   let rays: { x: number; y: number; a: number; w: number; t: number }[] = [];
@@ -103,7 +105,8 @@ export function createHomeWorld() {
           rings.push({ x: p.x, y: p.y, r: 60, color: '#4dff9a', t: 0 });
         }
         sfx('skill', 1.2, a === me ? 1 : 0.4);
-      } else if (k === 'cboom') {
+      } else if (k === 'fx') effects.add(String(a), Number(b), Number(c), Number(d), Number(e[5]));
+      else if (k === 'cboom') {
         const color = d ? '#3dbf6e' : '#ff9f1c';
         if (rings.length < 60) rings.push({ x: Number(a), y: Number(b), r: Number(c), color, t: 0 });
         burst(Number(a), Number(b), 14, [color, '#ffd84d', '#ffffff'], 300);
@@ -333,6 +336,7 @@ export function createHomeWorld() {
     }
     rings = rings.filter((r) => r.t < 0.4);
     ctx.globalAlpha = 1;
+    effects.draw(ctx);
     for (const key of bubbles.keys()) {
       const [kind, id] = [key[0], key.slice(2)];
       const at2 = kind === 'b' ? (st?.boss ? { x: boss.x, y: boss.y - 120 * (st.boss.size || 1) } : undefined) : kind === 'u' ? units.get(Number(id)) : posOf(id);

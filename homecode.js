@@ -3,7 +3,7 @@ const { INF, ScriptError, show } = require('./shared/script');
 const { W, H, TOP, BOARD } = require('./shared/room');
 const TRICK = require('./trick');
 const Gun = require('./shared/gun');
-const { freezeRoot, holdShot } = require('./runner');
+const { freezeRoot, effectRoot, holdShot } = require('./runner');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const id = (name) => (String(name).trim().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '') || '이름없음').replace(/^(\d)/, '_$1');
 const GUN = { dmg: 1, cd: 420, count: 1, spread: 0.1, speed: 520, r: 7 };
@@ -275,6 +275,7 @@ module.exports = ({ SUMMON, shownName, teacherOf, api }) => {
       const k = SUMMON.find(o);
       return named[id(o)] || (k && named[k.id]) || team[id(o)] || (k && b && k.id === b.id ? boss : null);
     };
+    roots.effect = effectRoot({ roots, find: named2, me: [p.x, p.y], mid: [W / 2, H / 2], emit: (e) => void (w.ev.filter((q) => q[0] === 'fx').length < 40 && ev(...e)) });
     roots.freeze = freezeRoot(
       [['enemy, 2', '교실의 선생님을 2초'], ['team, 2', '모두'], ...Object.keys(team).filter((k) => team[k].pos !== p).map((k) => [`team.${k}, 2`, '친구']), ['summons, 2', '소환한 것 전부'], ['bullets, 2', '날아다니는 탄'], ['ball, 2', '축구공'], ['game, 2', '사람 빼고 전부']],
       named2,

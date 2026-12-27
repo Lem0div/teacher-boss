@@ -399,6 +399,15 @@ lib/socket.ts
 - `append remove pop insert index count reverse shuffle clear length`, 함수는 `list sum pick shuffle`
 - `friends = [team.철수, me]` 를 `freeze(friends, 2)` 로 한꺼번에 얼릴 수 있다. 숫자와 글자만 든 리스트는 export 할 때 같이 올라간다
 
+## 73. 70차: 이펙트 effect(무엇, 몇 개, 어디, 크기)
+
+- `effect("별", 10, enemy, 2)`. 보이기만 하고 데미지는 없다. 데미지는 `boom`, `nova`
+- 무엇: 별, 하트, 불, 물, 연기, 눈, 음표, 꽃, 번개, 고리, 색종이, 해골, 폭발, 반짝. 그 밖의 글자나 이모지는 그대로 튀어나온다
+- 몇 개: 최대 200. 어디: `me`, `enemy`, `team.철수`, `summons`, `bullets`, `game`(가운데), `[가로, 세로]`. 안 쓰면 내 자리. 크기: 1 이 보통, 0.2~10
+- 이름과 검사는 `runner.js` 의 `effectRoot`, 그림은 `lib/effects.ts`. PVP 코드 보스는 도전자 화면을 가릴 수 있어서 못 쓴다
+- 고침: `me.hp = 9; while True: a(); wait(1)` 처럼 줄 중간에 나온 while, for, if 도 줄 끝까지를 묶는다
+- 서버는 1초에 30틱. `while` 은 한 틱에 한 바퀴
+
 ## 5. 직업 (공부 테마 6종)
 
 | 직업 (역할) | 체력 | 이동 | 기본 / Q / E | R 궁극기 |

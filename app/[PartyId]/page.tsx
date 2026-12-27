@@ -12,6 +12,7 @@ import Touch, { isTouch } from '@/components/Touch';
 import Roll, { type Perk } from '@/shared/roll';
 import Script from '@/shared/script';
 import Gun, { type Gun as GunSpec } from '@/shared/gun';
+import { createEffects } from '@/lib/effects';
 import { drawBubble, drawLook, drawSummon, bindKeys, bindText, keyChar, type Bind, type Bubbles } from '@/lib/looks';
 import { drawHomeSlot } from '@/lib/homeFx';
 import CodePane, { type CodeOut } from '@/components/CodePane';
@@ -813,6 +814,9 @@ export default function PartyPage() {
           sfx('skill', 1.2, mine ? 1 : 0.4);
           break;
         }
+        case 'fx': // 코드 창의 effect
+          effects.add(String(e[1]), n(2), n(3), n(4), n(5));
+          break;
         case 'cboom':
           ring(n(1), n(2), n(3) * 0.5, '#ff9f1c', 0.4, 2, 8);
           boom(n(1), n(2), Math.min(120, n(3) * 0.6), '펑!', '#ff9f1c', 0.4);
@@ -1291,6 +1295,7 @@ export default function PartyPage() {
       mouse.y = ((e.clientY - r.top) / r.height) * H;
       if (stateRef.current?.tr?.flip) Object.assign(mouse, { x: W - mouse.x, y: H - mouse.y }); // 화면이 거꾸로일 때
     };
+    const effects = createEffects();
     const bubbles: Bubbles = new Map(); // say() 로 띄운 말풍선
     const bubble = (ctx: Ctx, key: string, x: number, y: number) => drawBubble(bubbles, ctx, key, x, y);
     const slide = { x: 0, y: 0 }; // 빙판에서 미끄러지는 속도
@@ -4196,6 +4201,7 @@ export default function PartyPage() {
           ctx.globalAlpha = 1;
 
           // 파티클 (종이 조각)
+          effects.draw(ctx);
           for (const p of fx.particles) {
             ctx.globalAlpha = Math.max(0, Math.min(1, (p.life / p.max) * 1.6));
             ctx.fillStyle = p.color;

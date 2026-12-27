@@ -1,7 +1,7 @@
 // 코드 창에서 친 코드를 돌리는 부분. 전투(devtool.js)와 교실(homecode.js)이 같이 쓴다
 //   world(ctx, p, now) -> { roots, vars, print },  ctx 는 파티나 교실
 const SHARE = require('./share');
-const { INF, ScriptError, namesIn, parse, run, isList, packList, unpackList, LIST_HINT } = require('./shared/script');
+const { INF, ScriptError, namesIn, parse, run, show, isList, packList, unpackList, LIST_HINT } = require('./shared/script');
 const MAX_TEXT = 3000;
 const MAX_JOBS = 5; // 동시에 도는 코드 수 (스킬은 따로 센다)
 const MAX_SKILLS = 8;
@@ -21,6 +21,48 @@ const freezeRoot = (vals, find, all) => ({
     const list = t && t.items ? t.items() : [t];
     if (list.some((q) => !q || !q.halt)) throw new ScriptError('TypeError', `${t && t.name ? t.name : typeof o === 'string' ? o : '그것'} 은(는) ${t && t.miss ? t.miss('').replace(/^\s*은\(는\) /, '') : '못 얼려요. freeze(enemy, 2), freeze(team.철수, 2), freeze(bullets, 2) 처럼 써요'}`);
     for (const q of list) q.halt(secs);
+  },
+});
+// effect(무엇, 몇 개, 어디, 크기). 보이기만 한다. 그리는 것은 lib/effects.ts
+const EFFECTS = {
+  star: '별', heart: '하트', fire: '불', water: '물', smoke: '연기', snow: '눈', note: '음표', flower: '꽃', bolt: '번개', ring: '고리', paper: '색종이', skull: '해골', boom: '폭발', spark: '반짝',
+};
+const EFFECT_ALIAS = { 불꽃: 'fire', 물방울: 'water', 꽃잎: 'flower', 전기: 'bolt', 원: 'ring', 펑: 'boom', 반짝이: 'spark', confetti: 'paper', lightning: 'bolt', explosion: 'boom', circle: 'ring', music: 'note', bomb: 'boom' };
+const kindOf = (v) => Object.keys(EFFECTS).find((k) => k === v.toLowerCase() || EFFECTS[k] === v) || (Object.hasOwn(EFFECT_ALIAS, v.toLowerCase()) ? EFFECT_ALIAS[v.toLowerCase()] : [...v].slice(0, 10).join(''));
+const xyOf = (o) => (o && o.pos ? [o.pos.x, o.pos.y] : o && o.attrs && o.attrs.x && o.attrs.x.get && o.attrs.y ? [o.attrs.x.get(), o.attrs.y.get()] : null);
+//   me 는 '어디' 를 안 썼을 때의 자리, mid 는 화면 가운데, emit 은 이벤트 보내기
+const effectRoot = ({ roots, find, me, mid, emit }) => ({
+  d: '이펙트 (보이기만 해요). effect(무엇, 몇 개, 어디, 크기). 이모지나 글자도 돼요', top: true, words: 'new',
+  vals: [['"별", 10, me, 1', '내 자리에 별 10개'], ['"하트", 10, enemy, 2', '선생님 자리에 큰 하트'], ['"불", 20, [500, 300], 1', '가로 500, 세로 300 에 불'], ['"😂", 10, me, 2', '이모지'], ...Object.values(EFFECTS).slice(2).map((k) => [`"${k}", 10, me, 1`, ''])],
+  call: (what, n = 10, where, size = 1, ...more) => {
+    const how = 'effect("별", 10, enemy, 2) 처럼 써요';
+    let v = what;
+    if (v && typeof v === 'object') v = v.fn ? v.name : Object.keys(roots).find((k) => roots[k] === v) || v.name; // effect(boom, ...) 처럼 따옴표를 뺐을 때
+    if (typeof v === 'number') v = show(v);
+    if (typeof v !== 'string' || !v.trim()) throw new ScriptError('TypeError', `무엇을 띄울지 써요. ${how}`);
+    if (typeof n !== 'number') throw new ScriptError('TypeError', `두 번째는 몇 개인지 숫자로 써요. ${how}`);
+    let at = where;
+    if (typeof at === 'number' && typeof size === 'number' && more.length) {
+      at = { list: [at, size] }; // effect("별", 10, 500, 300, 2)
+      size = more[0];
+    }
+    if (typeof at === 'number') throw new ScriptError('TypeError', '자리는 [가로, 세로] 로 묶어요. effect("별", 10, [500, 300], 2) 처럼');
+    if (typeof size !== 'number') throw new ScriptError('TypeError', `네 번째는 크기를 숫자로 써요 (1이 보통). ${how}`);
+    if (typeof at === 'string') {
+      const name = at;
+      at = find(name);
+      if (!at) throw new ScriptError('NameError', `${name.slice(0, 20)} 이(가) 어디인지 몰라요. ${how}`);
+    }
+    let spots;
+    if (at === undefined || at === null) spots = [me];
+    else if (at.name === 'game') spots = [mid];
+    else if (at.list && at.list.length === 2 && at.list.every((q) => typeof q === 'number')) spots = [at.list];
+    else if (at.items) spots = at.items().slice(0, 20).map(xyOf);
+    else spots = [xyOf(at)];
+    if (spots.some((q) => !q)) throw new ScriptError('TypeError', at.miss ? `${at.name} 은(는) ${at.miss('').replace(/^\s*은\(는\) /, '')}` : `그 자리는 못 찾아요. ${how}`);
+    const count = Math.floor(Math.max(0, Math.min(200, n)));
+    const big = Math.round(Math.max(0.2, Math.min(10, size)) * 100) / 100;
+    if (count) for (const [x, y] of spots) emit(['fx', kindOf(v.trim()), count, Math.round(x), Math.round(y), big]);
   },
 });
 // 날아가는 탄: 속도를 적어 뒀다가 풀릴 때 돌려준다. t 는 지금 시각
@@ -241,4 +283,4 @@ module.exports = ({ world, ready, push, awake }) => {
   }
   return { reset, say, code, press, binds, update, info, skillRoot };
 };
-Object.assign(module.exports, { freezeRoot, thaw, holdShot });
+Object.assign(module.exports, { freezeRoot, effectRoot, thaw, holdShot });

@@ -95,7 +95,7 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
   }
   // [버그가 끝날 때까지, 다시 쓸 때까지] 초
   const bugView = (party) => [party.bug.on ? Math.max(0.1, Math.round((party.bug.until - party.bt) * 10) / 10) : 0, Math.max(0, Math.round((party.bug.at - party.bt) * 10) / 10)];
-  const { freezeRoot, holdShot } = require('./runner');
+  const { freezeRoot, effectRoot, holdShot } = require('./runner');
   // 사람을 얼리기. 움직임과 대시만 막는다
   const haltPlayer = (party, q, s, now) => {
     if (q.state !== 'alive') return;
@@ -573,6 +573,7 @@ module.exports = ({ SUMMON, C, exec, MORE, KK, NECRO, killCheck, surviving, show
       const k = SUMMON.find(o);
       return named[id(o)] || (k && named[k.id]) || roots.team.attrs[id(o)] || (k && k.name === party.teacher.name ? boss : null);
     };
+    roots.effect = effectRoot({ roots, find: named2, me: [p.x, p.y], mid: [C.W / 2, C.H / 2], emit: (e) => void (party.events.filter((q) => q[0] === 'fx').length < 40 && party.events.push(e)) });
     roots.freeze = freezeRoot(
       [['enemy, 2', '선생님을 2초'], ['bullets, 2', '날아오는 탄'], ['minions, 2', '선생님이 부른 것들'], ['summons, 2', '내가 소환한 것 전부'], ...Object.keys(roots.team.attrs).filter((k) => roots.team.attrs[k].pos !== p).map((k) => [`team.${k}, 2`, '친구']), ['game, 2', '사람 빼고 전부']],
       named2,
