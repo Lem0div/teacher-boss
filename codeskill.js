@@ -11,7 +11,7 @@ const LIST = {
   slash: { d: '앞을 크게 베기 (가까울 때), 탄 지움', unit: 6 },
   tornado: { d: '앞으로 가는 회오리. 탄을 삼킴', unit: 0.8, secs: 3.5, every: 0.25 },
   blackhole: { d: '적 자리에 블랙홀. 탄과 부하를 빨아들이다 터짐', unit: 5, secs: 2.5 },
-  drone: { d: '8초 동안 따라다니며 쏘는 드론 (최대 4대)', unit: 0.6, secs: 8, every: 0.35 },
+  drone: { d: '8초 동안 따라다니며 쏘는 드론 (몇 대든)', unit: 0.6, secs: 8, every: 0.35, volley: 12 },
 };
 const MAX = 40; // 한 사람이 동시에 띄울 수 있는 수
 const SHOTS = 300;
@@ -79,14 +79,18 @@ module.exports = ({ C, SHOT, jobIndex, hitMinion, dealDamage, vulnerable, bomb }
       if (inside(b, C.BOSS_R)) hitBoss(party, p, dmg, now);
       return show(party, p, id, p.x, p.y, a);
     }
-    if (p.casts.length >= MAX) return;
     if (id === 'drone') {
-      const mine = p.casts.filter((c) => c.id === id);
-      if (mine.length >= 4) mine[0].until = 0; // 제일 오래된 것과 바꾼다
-      const k = [0, 1, 2, 3].find((i) => !mine.some((c) => c.k === i && c.until)) ?? 0;
-      add({ k });
-      return show(party, p, id, p.x, p.y, k, s.secs);
+      // 수에 제한이 없다. 같은 순간에 부른 것은 한 묶음으로 센다
+      const last = p.drones[p.drones.length - 1];
+      if (last && last.at === now) {
+        last.n++;
+        last.dmg = Math.min(1e15, last.dmg + dmg);
+        return;
+      }
+      p.drones.push({ at: now, n: 1, dmg, until: now + s.secs * 1000 });
+      return show(party, p, id, p.x, p.y);
     }
+    if (p.casts.length >= MAX) return;
     const t = id === 'sky' || id === 'blackhole' ? aimed(party) : p;
     add({ x: t.x, y: t.y, a });
     show(party, p, id, t.x, t.y, a, s.secs);
@@ -116,10 +120,6 @@ module.exports = ({ C, SHOT, jobIndex, hitMinion, dealDamage, vulnerable, bomb }
       if (c.id === 'beam') rays(party, p, [p.shootAngle], 24, c.dmg, now);
       else if (c.id === 'meteor') bomb(party, p, c.dmg, now);
       else if (c.id === 'tornado') area(party, p, c.x, c.y, TORNADO.r, c.dmg, now);
-      else if (c.id === 'drone') {
-        const [x, y] = [p.x + Math.cos(now / 500 + (c.k * Math.PI) / 2) * 52, p.y + Math.sin(now / 500 + (c.k * Math.PI) / 2) * 52];
-        shot(party, p, x, y, Math.atan2(party.boss.y - y, party.boss.x - x), c.dmg, true);
-      }
     }
     if (now < c.until) return true;
     if (c.id === 'sky') {
@@ -133,8 +133,24 @@ module.exports = ({ C, SHOT, jobIndex, hitMinion, dealDamage, vulnerable, bomb }
     }
     return false;
   }
+  // 드론이 아무리 많아도 탄은 한 번에 volley 발까지. 대신 데미지를 모아서 쏜다
+  const count = (p) => p.drones.reduce((n, d) => n + d.n, 0);
+  function drones(party, p, now) {
+    p.drones = p.drones.filter((d) => now < d.until);
+    if (!p.drones.length || now < p.droneAt) return;
+    const s = LIST.drone;
+    p.droneAt = now + s.every * 1000;
+    const n = Math.min(s.volley, count(p));
+    const dmg = Math.min(1e15, p.drones.reduce((v, d) => v + d.dmg, 0)) / n;
+    for (let i = 0; i < n; i++) {
+      const a = now / 500 + (i / n) * Math.PI * 2;
+      const [x, y] = [p.x + Math.cos(a) * 52, p.y + Math.sin(a) * 52];
+      shot(party, p, x, y, Math.atan2(party.boss.y - y, party.boss.x - x), dmg, true);
+    }
+  }
   function update(party, p, now, dt) {
+    if (party.boss) drones(party, p, now);
     if (p.casts.length) p.casts = p.casts.filter((c) => party.boss && step(party, p, c, now, dt));
   }
-  return { LIST, cast, update };
+  return { LIST, cast, update, count };
 };

@@ -313,9 +313,14 @@ lib/socket.ts
 
 ## 63. 60차: 코드 창 공격 늘리기, M 키
 - 코드 창(Y)에 M 을 치면 소리가 꺼지던 것을 고침 (`SoundControl.tsx` 가 textarea 도 글자 칸으로 본다).
-- 보스전 빌더의 새 공격 11개 (`codeskill.js` 의 LIST): beam, cross, sky, lightning, missile, nova, meteor, slash, tornado, blackhole, drone. 전부 `이름(숫자)` 이고 inf 도 된다. 오래 남는 것은 한 사람이 40개까지, 드론은 4대까지. 화면은 `['cs', …]` 이벤트로 그린다.
+- 보스전 빌더의 새 공격 11개 (`codeskill.js` 의 LIST): beam, cross, sky, lightning, missile, nova, meteor, slash, tornado, blackhole, drone. 전부 `이름(숫자)` 이고 inf 도 된다. 오래 남는 것은 한 사람이 40개까지. 화면은 `['cs', …]` 이벤트로 그린다.
 - PVP 빌더 보스의 새 기술 9개 (`pvp.js` 의 CODE): laser, cross, nova, shotgun, missile, meteor, pulse, windmill, tsunami. 코드로만 부르고 1~6번 칸에는 못 끼운다. 쿨타임이 있고 다 합쳐 1.2초에 하나인 규칙은 전과 같다.
 - 빈 칸 추천 목록에도 공격 이름이 뜬다. 빠른 코드(이진수)의 명령어는 그대로 8개.
+
+## 64. 61차: 드론 무제한, 코드 창에서 kk킬러 능력
+- `drone()` 은 수 제한이 없다(한 대는 그대로 8초). 탄은 한 번에 12발까지 나가고 나머지는 데미지로 모은다. 화면에는 48대까지 그리고 "드론 N대"를 적는다 (`codeskill.js` 의 drones).
+- 보스전 빌더: `kk.damage() kk.rate() kk.move() kk.hp() kk.dash()` 는 kk킬러와 같은 룰렛(0.5, 1, 2, 3배, 3승)이고 다섯 가지를 따로 쌓는다(`p.kk`, game.js 의 KK). 숫자를 넣으면 그만큼 돌리고 inf 는 만랩까지. `kk.santa(숫자)` 는 산타 돌격.
+- PVP 빌더 보스: `kk.damage()`, `kk.speed()`. kk킬러 보스의 Q, E 와 같은 룰렛(`pvp.js` 의 spin)이라 2.5초에 한 번, 데미지 최고 2.5배. 버그발생을 맞으면 1배로 돌아간다.
 
 ## 5. 직업 (공부 테마 6종)
 

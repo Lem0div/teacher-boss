@@ -12,6 +12,8 @@ const NUMBER = 3; // 문제의 보기는 건드리지 않는다
 module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerable }) => {
   const MORE = require('./codeskill')({ C, SHOT, jobIndex, hitMinion, dealDamage, vulnerable, bomb });
   const reset = (p) => {
+    p.drones = []; // 드론 묶음 { at, n, dmg, until }
+    p.droneAt = 0;
     p.casts = []; // 코드 창 공격 중 오래 남는 것 (codeskill.js)
     p.line = []; // 지금 치는 줄
     p.lastLine = []; // 마지막에 실행한 줄 (빈 줄에서 엔터를 치면 다시 실행)
@@ -127,6 +129,7 @@ module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerab
         p.prog = null;
         p.bombs = [];
         p.casts = [];
+        p.drones = [];
         p.next = null;
         continue;
       }
@@ -152,6 +155,6 @@ module.exports = ({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerab
 
   // 화면에 보낼 것: 치는 줄, x, 마지막 줄, heal·shield 쿨타임(ms), 실행 중인지
   const cd = (p, id, now) => Math.max(0, (p.wordAt[id] || 0) - now);
-  const view = (p, now) => [p.line.join(' '), p.env.x, p.lastLine.join(' '), cd(p, 'heal', now), cd(p, 'shield', now), p.prog ? (p.loop ? 2 : 1) : 0];
+  const view = (p, now) => [p.line.join(' '), p.env.x, p.lastLine.join(' '), cd(p, 'heal', now), cd(p, 'shield', now), p.prog ? (p.loop ? 2 : 1) : 0, MORE.count(p)];
   return { reset, press, update, view, exec, MORE };
 };

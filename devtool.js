@@ -8,7 +8,7 @@ const MAX_SHOTS = 300;
 const BUG = { first: 10, secs: 8, cd: 20, tough: { builder: 0.25, necro: 0.4, kk: 0.4 }, weak: 3 };
 const CTL = { ms: 2500, rest: 5000 }; // 코드 보스가 도전자를 조종하는 시간과 그 뒤 못 하는 시간
 
-module.exports = ({ C, exec, MORE, killCheck, surviving, shownName, clearShow, pvp }) => {
+module.exports = ({ C, exec, MORE, KK, killCheck, surviving, shownName, clearShow, pvp }) => {
   const reset = (p) => {
     p.mod = { damage: 1, speed: 1 };
     p.gun = null;
@@ -194,6 +194,8 @@ module.exports = ({ C, exec, MORE, killCheck, surviving, shownName, clearShow, p
       while (Object.hasOwn(roots.enemy.attrs, k)) k += '_2';
       roots.enemy.attrs[k] = { d: '도전자', ...foe(q, k) };
     }
+    const wheel = (key, d) => ({ d, noarg: true, call: () => { const why = pvp().spin(party, key); if (why) no(why); } });
+    roots.kk = { name: 'kk', d: 'kk킬러의 룰렛', attrs: { damage: wheel('q', '데미지 룰렛 (최고 2.5배, 2.5초에 한 번)'), speed: wheel('e', '이동 속도와 쿨타임 룰렛 (2.5초에 한 번)') } };
     for (const w of pvp().WORDS)
       roots[w.id] = {
         d: w.d, noarg: true, top: true,
@@ -351,6 +353,29 @@ module.exports = ({ C, exec, MORE, killCheck, surviving, shownName, clearShow, p
           if (p.state === 'alive' && party.shots.length < MAX_SHOTS && p.bombs.length < 60) exec(party, p, k, v, now);
         },
       };
+    // kk킬러의 능력. 숫자를 넣으면 그만큼 돌린다
+    const kk = {};
+    for (const [k, name] of Object.entries(KK.names))
+      kk[k] = {
+        d: `${name} 룰렛 돌리기 (계속 곱해짐)`, vals: [['1', '한 번'], ['10', '열 번'], ['inf', '만랩까지']],
+        call: (n = 1) => {
+          if (typeof n !== 'number') throw new ScriptError('TypeError', `kk.${k}( ) 안에는 돌릴 횟수를 넣어요`);
+          if (p.state !== 'alive') return;
+          const [was, now2, r] = KK.spin(party, p, k, clamp(Math.floor(n), 1, 500), now);
+          if (p.again) return;
+          const f = (v) => 'x' + (Math.round(v * 100) / 100).toLocaleString('en-US');
+          print(was >= KK.MAX ? `${name} 은(는) 이미 만랩이에요` : `${name} ${n > 1 ? '' : (KK.dice[r].cube ? '3승!! ' : `x${KK.dice[r].mul}! `)}${f(was)} → ${f(now2)}${now2 >= KK.MAX ? ' 만랩!!' : ''}`);
+        },
+      };
+    kk.santa = {
+      d: '산타 돌격 (3번 돌진, 탄 지움)', vals: [['10', ''], ['100', ''], ['inf', '무한']],
+      call: (v = 1) => {
+        if (typeof v !== 'number' || v <= 0) throw new ScriptError('ValueError', 'kk.santa( ) 에는 0보다 큰 숫자를 넣어요');
+        pierce(v);
+        if (p.state === 'alive') KK.santa(party, p, v * 4);
+      },
+    };
+    roots.kk = { name: 'kk', d: 'kk킬러의 능력 (룰렛, 산타)', attrs: kk };
     for (const [k, s] of Object.entries(MORE.LIST))
       roots[k] = {
         d: s.d, top: true, vals: [['10', ''], ['100', ''], ['x', '변수 x 만큼'], ['inf', '무한']],

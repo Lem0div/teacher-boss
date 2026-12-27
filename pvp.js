@@ -280,6 +280,13 @@ module.exports = (G) => {
       return true;
     }
     if (party.kind !== 'kk') return false;
+    return !spin(party, key);
+  }
+  // 룰렛 한 번. kk킬러 보스의 Q, E 와 빌더 보스의 kk.damage(), kk.speed(). 못 돌리면 이유를 돌려준다
+  function spin(party, key) {
+    const w = party.bossP.pw;
+    if (party.bt < w[key]) return `룰렛은 ${Math.ceil((w[key] - party.bt) * 10) / 10}초 뒤에 돌릴 수 있어요`;
+    if (party.kind === 'builder' && key === 'q') w.dmg = party.mod.damage; // 코드로 바꾼 값에서 이어서
     w[key] = party.bt + SPIN.cd;
     let r = Math.random();
     const mul = (SPIN.odds.find(([q]) => (r -= q) < 0) || SPIN.odds[1])[1];
@@ -289,7 +296,7 @@ module.exports = (G) => {
     party.mod.speed = Math.min(2, w.rate);
     party.mod.cooldown = 1 / w.rate;
     party.events.push(['bspin', key, mul, Math.round(w[stat] * 100) / 100]);
-    return true;
+    return '';
   }
   // 막는 기술에 맞았다: 해골이 사라지고 룰렛 배수가 처음으로 (party.mod 는 devtool 이 되돌린다)
   function broken(party) {
@@ -350,5 +357,5 @@ module.exports = (G) => {
   const maxHp = (n) => Math.round(P.HP * (1 + P.HP_EXTRA * (Math.max(1, n) - 1)));
   const publicSkills = SKILLS.map(({ id, name, icon, cd, desc, big, star }) => ({ id, name, icon, cd, desc, star, big: !!big, aim: AIM[id] || '', r: acts.get(id)?.r || 0 }));
 
-  return { power, broken, word, WORDS, P, DIFF, SKILLS, publicSkills, create, size, claim, choose, prepare, back, leave, verdict, aim, press, move, moveTo, control, view, maxHp };
+  return { power, spin, broken, word, WORDS, P, DIFF, SKILLS, publicSkills, create, size, claim, choose, prepare, back, leave, verdict, aim, press, move, moveTo, control, view, maxHp };
 };

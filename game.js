@@ -295,6 +295,7 @@ function resetPlayer(p, i, n) {
   p.pets = 0; // 지금까지 모은 해골 수
   BUILD.reset(p);
   DEV.reset(p);
+  p.kk = null; // 빌더가 코드로 돌린 룰렛
   p.roll = { perk: 1, rate: 1 }; // kk킬러: 지금까지 쌓인 배수
   p.revives = 0;
   p.lag = p.lag || 0; // 왕복 지연(초). 클라이언트가 1초마다 알려줌
@@ -488,7 +489,7 @@ function stopShoot(party, id) {
   if (p) p.shooting = false;
 }
 
-const dashOf = (p) => Roll.dash(p.perk, p.roll.perk, p.roll.rate);
+const dashOf = (p) => (p.kk ? Roll.dash('dash', p.kk.dash, p.kk.rate) : Roll.dash(p.perk, p.roll.perk, p.roll.rate));
 function dash(party, id, now) {
   const p = getP(party, id);
   if (!canAct(party, p) || p.ctl || SHOW.is(party, 'type') || p.dashFull - now > (dashOf(p).max - 1) * dashOf(p).cd + DASH_SLACK) return false;
@@ -650,6 +651,31 @@ function applyRoll(p, stat, r, now, pvp) {
   p.maxHp = hp;
   p.hp = Math.min(p.hp, hp);
 }
+// 빌더가 코드로 돌리는 kk킬러의 룰렛. 고른 능력 하나가 아니라 다섯 가지를 따로 쌓는다 (p.kk). 규칙은 kk킬러와 같다
+const KK = {
+  names: { damage: '데미지', rate: '연사 속도', move: '이동 속도', hp: '체력', dash: '대시' },
+  spin(party, p, stat, times, now) {
+    if (!p.kk) p.kk = { damage: 1, rate: 1, move: 1, hp: 1, dash: 1 };
+    const old = dashOf(p);
+    const was = p.kk[stat];
+    let k = 1;
+    for (let i = 0; i < times && p.kk[stat] < Roll.MAX; i++) p.kk[stat] = Roll.stack(p.kk[stat], ROLL[(k = rollDice())]);
+    p.dashFull = now + (Math.max(0, p.dashFull - now) / old.cd) * dashOf(p).cd;
+    if (stat === 'hp' && p.maxHp < ENDLESS) {
+      const max = Math.max(1, Math.round((p.maxHp * p.kk.hp) / was));
+      p.hp = Math.min(max, p.hp + Math.max(0, max - p.maxHp));
+      p.maxHp = max;
+    }
+    if (now - (p.wheelAt || 0) > 300) {
+      p.wheelAt = now;
+      party.events.push(['roll', p.id, Math.round(p.x), Math.round(p.y), stat === 'rate' ? 'rate' : 'perk', k]);
+    }
+    return [was, p.kk[stat], k];
+  },
+  santa: (party, p, dmg) => party.sleds.length < 30 && callSled(party, p, { dmg, passes: 3 }),
+  dice: ROLL,
+  MAX: Roll.MAX,
+};
 function updateRollers(party, dt) {
   for (const p of party.players.values()) {
     if (p.job.q.type !== 'roll' || p.state !== 'alive') continue;
@@ -889,7 +915,7 @@ function gainUlt(p, v) {
 }
 
 // kk킬러가 데미지를 골랐을 때 커지는 배수
-const dmgMul = (p, pvp) => (p && p.job.q.type === 'roll' ? Roll.dmg(p.perk, p.roll.perk, pvp) : p && p.job.build ? (pvp ? 0.25 : p.job.build * p.mod.damage) : 1);
+const dmgMul = (p, pvp) => (p && p.job.q.type === 'roll' ? Roll.dmg(p.perk, p.roll.perk, pvp) : p && p.job.build ? (pvp ? 0.25 : p.job.build * p.mod.damage * (p.kk ? Roll.dmg('dmg', p.kk.damage) : 1)) : 1);
 const ENDLESS = 1e15; // 코드 창에서 체력을 inf 로 바꾸면 안 깎인다
 function dealDamage(party, owner, baseDmg, x, y, now) {
   const b = party.boss;
@@ -2364,7 +2390,7 @@ function updatePotions(party) {
 }
 
 // 지금 이동 속도 배율 (직업 x 속도 버프)
-const moveMul = (p, now) => p.job.move * (p.job.q.type === 'roll' ? Roll.move(p.perk, p.roll.perk) : 1) * (now < p.hasteUntil ? p.haste : 1) * p.mod.speed;
+const moveMul = (p, now) => p.job.move * (p.job.q.type === 'roll' ? Roll.move(p.perk, p.roll.perk) : p.kk ? Roll.move('move', p.kk.move) : 1) * (now < p.hasteUntil ? p.haste : 1) * p.mod.speed;
 
 // ---------- 한 틱 ----------
 function update(party, now, dt) {
@@ -2415,7 +2441,7 @@ function update(party, now, dt) {
   // 기본 공격 자동 연사
   for (const p of party.players.values()) {
     if (p.state !== 'alive' || !p.shooting || p.job.basic.off) continue;
-    const basic = p.job.q.type === 'roll' ? Roll.shot(p.job.basic, p.roll.rate) : Gun.shot(p.job.basic, p.gun);
+    const basic = p.job.q.type === 'roll' ? Roll.shot(p.job.basic, p.roll.rate) : p.kk ? Roll.shot(Gun.shot(p.job.basic, p.gun), p.kk.rate) : Gun.shot(p.job.basic, p.gun);
     const cd = basic.cd / (now < p.rapidUntil ? p.job.q.rate || 1 : 1);
     const since = now - p.lastShot;
     if (since < cd) continue;
@@ -2910,6 +2936,7 @@ function snapshot(party, now) {
       pets: p.pets || undefined,
       emp: NECRO.power(p, now) > 1 ? Math.max(1, p.empUntil - now) : undefined,
       roll: p.job.q.type === 'roll' ? [r2(p.roll.perk), r2(p.roll.rate), p.perk] : undefined,
+      kk: p.kk ? [p.kk.damage, p.kk.rate, p.kk.dash].map(r2) : undefined, // 빌더가 코드로 돌린 룰렛
       aim: Math.round(p.shootAngle * 100) / 100,
       ult: Math.floor(p.ult),
       ultMax: p.job.ult.max,
@@ -2976,7 +3003,7 @@ function snapshot(party, now) {
 
 const NECRO = require('./necro')({ C, hitMinion, dealDamage, vulnerable: bossVulnerable, isAuto });
 const BUILD = require('./builder')({ C, SHOT, jobIndex, useSkill, hitMinion, dealDamage, vulnerable: bossVulnerable });
-const DEV = require('./devtool')({ C, exec: BUILD.exec, MORE: BUILD.MORE, killCheck, surviving, shownName, clearShow: SHOW.clear, pvp: () => PVP });
+const DEV = require('./devtool')({ C, exec: BUILD.exec, MORE: BUILD.MORE, KK, killCheck, surviving, shownName, clearShow: SHOW.clear, pvp: () => PVP });
 const PVP = require('./pvp')({ shownName, C, M, enlarge, teacherOf, sanitizeInput, resetToWaiting, doAction, hasHazard, follow, AUTO_MS, SHOW, DEV, kindOf: (name) => (JOBS.find((j) => j.hidden && j.hidden === nameKey(name)) || {}).id || '' });
 
 // 코드 창을 쓰는 사람 (PVP 에서는 보스)

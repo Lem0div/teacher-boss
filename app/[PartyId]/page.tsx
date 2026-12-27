@@ -45,7 +45,8 @@ type PPlayer = {
   gun?: GunSpec; // 코드 창에서 바꾼 기본 공격
   ctl?: string; // 코드 보스가 나를 조종하는 중
   jobs?: number; // 코드 창에서 돌고 있는 코드 수
-  bd?: [string, number, string, number, number, number]; // 빌더: 치는 줄, x, 마지막 줄, heal과 shield 남은 쿨타임(ms), 실행 중
+  kk?: [number, number, number]; // 빌더가 코드로 돌린 룰렛: 데미지, 연사, 대시 배수
+  bd?: [string, number, string, number, number, number, number]; // 빌더: 치는 줄, x, 마지막 줄, heal과 shield 남은 쿨타임(ms), 실행 중
   color: string;
   job: string;
   x: number;
@@ -703,7 +704,6 @@ export default function PartyPage() {
           const own = String(e[1]) === socket.id;
           if (!id.endsWith('hit')) floater((own ? local.x : x) + (Math.random() - 0.5) * 60, (own ? local.y : y) - 72, `${id}()`, '#4dff9a', 18, 0.8);
           const long = n(6) || (id === 'lightning' ? 0.35 : id === 'slash' ? 0.3 : 0);
-          if (id === 'drone') fx.codes = fx.codes.filter((c) => !(c.id === id && c.pid === String(e[1]) && c.ang === ang));
           if (long && fx.codes.length < 60) fx.codes.push({ id, pid: String(e[1]), x, y, ang, life: long, max: long, pts: e.slice(7).map(Number) });
           if (id === 'cross') for (let i = 0; i < 8; i++) fx.lasers.push({ x, y, ang: ang + (i * Math.PI) / 4, len: 2200, color: '#4dff9a', life: 0.32, w: 20 });
           if (id === 'cross' || id === 'beam') sfx('laser', 0.9, 0.5);
@@ -1241,9 +1241,11 @@ export default function PartyPage() {
     // 대시 3칸이 다 찰 때까지 남은 시간. 서버 값과 내 화면 값 중 큰 쪽 (서버가 대시를 거부하면 뒤로 끌려감)
     let heldFxAt = 0;
     let dashCdWas = Movement.DASH_CD;
+    const rollDash = (m?: PPlayer | null): [NonNullable<PPlayer['roll']>[2], number, number] | undefined => m?.roll && [m.roll[2], m.roll[0], m.roll[1]];
     const myDash = () => {
-      const q = meNow()?.roll;
-      const d = q ? Roll.dash(q[2], q[0], q[1]) : { max: Movement.DASH_MAX, cd: Movement.DASH_CD, free: false };
+      const kk = meNow()?.kk;
+      const q: [NonNullable<PPlayer['roll']>[2], number, number] | undefined = kk ? ['dash', kk[2], kk[1]] : rollDash(meNow());
+      const d = q ? Roll.dash(q[0], q[1], q[2]) : { max: Movement.DASH_MAX, cd: Movement.DASH_CD, free: false };
       if (d.cd !== dashCdWas) {
         // 충전이 빨라지면 남은 시간도 같은 비율로 줄인다
         const now = Date.now();
@@ -1544,7 +1546,7 @@ export default function PartyPage() {
       }
       // 발사음/총구 이펙트는 직업 연사 속도에 맞춰 화면에서만
       const job = jobOf(me.job);
-      const basic = job && me.roll ? Roll.shot(job.basic, me.roll[1]) : job && Gun.shot(job.basic, me.gun);
+      const basic = job && me.roll ? Roll.shot(job.basic, me.roll[1]) : job && me.kk ? Roll.shot(Gun.shot(job.basic, me.gun), me.kk[1]) : job && Gun.shot(job.basic, me.gun);
       const cd = (basic?.cd ?? 250) / (me.rapid > 0 ? 1.6 : 1);
       if (!basic?.off && now - lastShotFx >= cd) {
         // 서버와 같은 연사 속도가 되도록 쿨타임 단위로 누적
@@ -3860,6 +3862,19 @@ export default function PartyPage() {
                   ctx.globalAlpha = 1;
                 }
               });
+            if (p.kk) {
+              // 코드로 돌린 룰렛
+              txt(ctx, `데미지 x${dmgText(p.kk[0], false)}`, pos.x - 5, pos.y - 82, 15, '#ffd84d', 'right', INK, 'title', 4);
+              txt(ctx, `연사 ${mulText(p.kk[1])}`, pos.x + 5, pos.y - 82, 15, '#ffd84d', 'left', INK, 'title', 4);
+              for (const k of ['perk', 'rate']) {
+                const q = wheels.get(`${p.id}:${k}`);
+                const age = q ? performance.now() - q.at : 1e9;
+                if (!q || age >= 950) continue;
+                ctx.globalAlpha = age > 750 ? (950 - age) / 200 : 1;
+                wheel(ctx, pos.x + (q.right ? 48 : -48), pos.y - 130, 30 * Math.min(1, 0.6 + age / 200), wheelRot(q.k, age / WHEEL_SPIN), true);
+                ctx.globalAlpha = 1;
+              }
+            }
             if (p.bd) txt(ctx, `x = ${numText(p.bd[1])}`, pos.x, pos.y - 63, 16, '#4dff9a', 'center', INK, 'title', 4);
             if (p.dev) devTag(ctx, pos.x, pos.y - 44, 13, t);
             else txt(ctx, p.name, pos.x, pos.y - 42, 13, isMe ? RED : INK, 'center', '#fff', 'title', 4);
@@ -4065,9 +4080,22 @@ export default function PartyPage() {
               ctx.lineWidth = 4;
               ctx.strokeStyle = '#ffffff';
               ctx.stroke();
-            } else if (c.id === 'drone' && at && who?.state === 'alive') {
-              const a = t * 2 + (c.ang * Math.PI) / 2;
-              ctx.translate(at.x + Math.cos(a) * 52, at.y + Math.sin(a) * 52);
+            }
+            ctx.restore();
+          }
+          fx.codes = fx.codes.filter((c) => c.life > 0);
+          // 드론: 몇 대든 48대까지 그리고 수를 적는다
+          for (const p of s.players) {
+            const total = p.bd?.[6] || 0;
+            if (!total || p.state !== 'alive') continue;
+            const at = posOf(p);
+            const show = Math.min(48, total);
+            for (let i = 0; i < show; i++) {
+              const row = Math.floor(i / 12);
+              const inRow = Math.min(12, show - row * 12);
+              const a = t * 2 * (row % 2 ? -1 : 1) + ((i % 12) / inRow) * Math.PI * 2;
+              ctx.save();
+              ctx.translate(at.x + Math.cos(a) * (52 + row * 27), at.y + Math.sin(a) * (52 + row * 27));
               ctx.lineWidth = 3;
               ctx.strokeStyle = INK;
               ctx.beginPath();
@@ -4088,10 +4116,10 @@ export default function PartyPage() {
               circlePath(ctx, 0, 1, 4);
               ctx.fillStyle = '#ffffff';
               ctx.fill();
+              ctx.restore();
             }
-            ctx.restore();
+            if (total > 4) txt(ctx, `드론 ${numText(total)}대`, at.x, at.y + 62 + Math.floor((show - 1) / 12) * 27 + 16, 16, '#4dff9a', 'center', INK, 'title', 4);
           }
-          fx.codes = fx.codes.filter((c) => c.life > 0);
           // 플레이어 레이저 스킬
           for (const l of fx.lasers) {
             const a = l.life / 0.32;
