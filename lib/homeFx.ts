@@ -1,5 +1,6 @@
 // 홈 교실에서 쓰는 스킬 이펙트. 보기만 좋고 피해는 없다 (전투 규칙은 game.js)
 import { BASIC_ICON, INK, drawArt, skeletonArt, iconArt, slotIcon, wheel, wheelRot, ROLL_VIEW, spiky, txt } from './art';
+import { fa, fy } from './meadow';
 import Room from '@/shared/room';
 import type { Job } from './types';
 
@@ -25,6 +26,7 @@ export function createHomeFx() {
   let bits: Bit[] = [];
   let shake = 0;
 
+  // 자리는 화면에 그리는 높이(fy)로 받는다
   const burst = (x: number, y: number, n: number, colors: string[], sp = 180) => {
     for (let i = 0; i < n && bits.length < 400; i++) {
       const a = Math.random() * Math.PI * 2;
@@ -40,7 +42,7 @@ export function createHomeFx() {
     const spec = specOf(job, key);
     const { type } = spec;
     const k = spec as { count?: number; spread?: number; speed?: number };
-    burst(at.x + Math.cos(ang) * 16, at.y + Math.sin(ang) * 16, 12, [job.color, '#ffffff']);
+    burst(at.x + Math.cos(ang) * 16, fy(at.y) + Math.sin(ang) * 16, 12, [job.color, '#ffffff']);
     if (type === 'spread') {
       const n = k.count || 5;
       for (let i = 0; i < n; i++) shoot(at, ang + (i - (n - 1) / 2) * (k.spread || 0.15), job, 0.9, 560);
@@ -74,11 +76,11 @@ export function createHomeFx() {
         else s.vy *= -1;
         s.x = Math.max(8, Math.min(W - 8, s.x));
         s.y = Math.max(TOP, Math.min(H - 8, s.y));
-        burst(s.x, s.y, 4, [s.color, '#ffffff'], 110);
+        burst(s.x, fy(s.y), 4, [s.color, '#ffffff'], 110);
         return s.life > 0;
       }
       if (out || s.life <= 0) {
-        burst(s.x, s.y, s.sc > 2 ? 26 : 7, [s.color, '#ffffff', '#ffd84d'], s.sc > 2 ? 300 : 150);
+        burst(s.x, fy(s.y), s.sc > 2 ? 26 : 7, [s.color, '#ffffff', '#ffd84d'], s.sc > 2 ? 300 : 150);
         if (s.sc > 2) shake = 6;
         return false;
       }
@@ -98,11 +100,9 @@ export function createHomeFx() {
     ctx.beginPath();
     ctx.arc(x, y, Math.max(0, r), 0, Math.PI * 2);
   };
-  const ray = (ctx: Ctx, p: Pos, ang: number, w: number, color: string, t: number) => {
+  const ray = (ctx: Ctx, p: Pos, turn: number, w: number, color: string, t: number) => {
+    const ang = fa(turn);
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, TOP, W, H - TOP);
-    ctx.clip();
     ctx.lineCap = 'round';
     for (const [lw, c] of [
       [w + 8, INK],
@@ -133,7 +133,8 @@ export function createHomeFx() {
     ctx.globalAlpha = 1;
   };
   const wave = (ctx: Ctx, p: Pos, r: number, color: string, a: number, w = 8) => {
-    circle(ctx, p.x, p.y, r);
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y + 30, r, r * 0.5, 0, 0, Math.PI * 2); // 땅에 누운 동그라미
     ctx.globalAlpha = a * 0.12;
     ctx.fillStyle = color;
     ctx.fill();
@@ -201,7 +202,7 @@ export function createHomeFx() {
           for (let i = 0; i < 3; i++) txt(ctx, a.type === 'heal' ? '+' : '♥', q.x + (i - 1) * 20, q.y - 14 - ((f * 60 + i * 16) % 56), 24, a.type === 'heal' ? '#3dbf6e' : '#ff5a8a', 'center', '#fff', 'title', 5);
     }
     if (under) return;
-    for (const s of shots) drawArt(ctx, iconArt(s.icon), s.x, s.y, 12, 12, { scale: s.sc, rot: s.sc > 2 || s.bounce ? t * 9 : Math.atan2(s.vy, s.vx) + Math.PI / 4 });
+    for (const s of shots) drawArt(ctx, iconArt(s.icon), s.x, fy(s.y), 12, 12, { scale: s.sc, rot: s.sc > 2 || s.bounce ? t * 9 : fa(Math.atan2(s.vy, s.vx)) + Math.PI / 4 });
     for (const b of bits) {
       circle(ctx, b.x, b.y, b.r * (b.life / b.max));
       ctx.fillStyle = b.color;

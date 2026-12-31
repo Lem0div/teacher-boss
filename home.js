@@ -21,13 +21,14 @@ const GAMES = {
   chairs: { name: '의자 뺏기', how: '음악이 멈추면 의자에 앉아! 의자는 하나 모자라', secs: 0, min: 2 },
 };
 const READY = 3; // 미니게임 시작 전 준비(초)
+const SUNRISE = 30; // 해돋이 보기 (초)
 const SHOW = 5; // 결과를 보여주는 시간(초)
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // 장난 (여러 개를 같이 켤 수 있다)
 const PRANKS = {
-  dark: ['불 끄기', '손전등만 켜진 교실', '#8a63d2'],
+  dark: ['불 끄기', '손전등만 켜진 초원', '#8a63d2'],
   ice: ['빙판 바닥', '미끄러진다! 바로 못 멈춘다', '#4cc9f0'],
   size: ['크기 뽑기', '누구는 거인, 누구는 꼬마', '#ff9f1c'],
 };
@@ -35,7 +36,7 @@ const COLS = Math.floor(W / TILE);
 const ROWS = Math.floor((H - TOP) / TILE);
 
 module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
-  const fresh = () => ({ tags: {}, tints: {}, pvp: false, boss: null, game: null, ball: null, dark: false, ice: false, size: false, party: 0, partyAt: 0, units: [], flip: false, speed: 1, freeze: 0, dance: 0, later: [], past: [], pastAt: 0, shots: [], ev: [], id: 0, was: false });
+  const fresh = () => ({ tags: {}, tints: {}, pvp: false, boss: null, game: null, ball: null, dark: false, ice: false, size: false, party: 0, partyAt: 0, sun: 0, units: [], flip: false, speed: 1, freeze: 0, dance: 0, later: [], past: [], pastAt: 0, shots: [], ev: [], id: 0, was: false });
   let w = fresh();
 
   const canUse = (p) => !!p && p.job === 'builder' && jobFor('builder', p.name).id === 'builder';
@@ -83,7 +84,7 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
       w.shots = [];
       for (const q of people) Object.assign(q, { hp: HP, max: HP, dead: 0, kills: 0, out: false, inv: now + 2000 });
       if (w.boss) w.boss.hp = w.boss.max;
-      say(w.pvp ? 'PVP 상태!' : 'PVP 끝', w.pvp ? '서로 싸워라! 쓰러져도 계속 다시 나온다' : '다시 평화로운 교실', w.pvp ? '#e8475f' : '#3dbf6e');
+      say(w.pvp ? 'PVP 상태!' : 'PVP 끝', w.pvp ? '서로 싸워라! 쓰러져도 계속 다시 나온다' : '다시 평화로운 초원', w.pvp ? '#e8475f' : '#3dbf6e');
       return true;
     }
     if (cmd === 'ball') {
@@ -97,6 +98,11 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
       w[arg] = !w[arg];
       if (arg === 'size') for (const q of people) q.size = w.size ? rollSize() : 1;
       say(w[arg] ? name : `${name} 끝`, w[arg] ? how : '원래대로', color);
+      return true;
+    }
+    if (cmd === 'prank' && arg === 'sunrise') {
+      w.sun = SUNRISE;
+      say('해돋이!', '다 같이 소원을 빌자', '#ff9d3c');
       return true;
     }
     if (cmd === 'prank' && arg === 'party') {
@@ -685,6 +691,7 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
     stepCode(lobby, dt, now);
     if (now < w.freeze) return;
     dt *= w.speed;
+    if (w.sun > 0) w.sun = Math.max(0, w.sun - dt);
     if (w.party > 0) {
       w.party -= dt;
       w.partyAt -= dt;
@@ -716,7 +723,7 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
   // 화면에 보낼 것. 아무 일도 없으면 null (방금 끝났을 때는 한 번 더 보내서 지운다)
   function view(now = Date.now()) {
     w.now = now;
-    const on = w.pvp || !!w.boss || !!w.game || !!w.ball || w.dark || w.ice || w.size || w.flip || w.units.length > 0 || w.dance > w.now || w.freeze > w.now || w.ev.length > 0 || Object.keys(w.tags).length > 0 || Object.keys(w.tints).length > 0;
+    const on = w.pvp || !!w.boss || !!w.game || !!w.ball || w.dark || w.ice || w.size || w.flip || w.units.length > 0 || w.dance > w.now || w.freeze > w.now || w.sun > 0 || w.ev.length > 0 || Object.keys(w.tags).length > 0 || Object.keys(w.tints).length > 0;
     if (!on && !w.was) return null;
     w.was = on;
     const g = w.game;
@@ -737,6 +744,7 @@ module.exports = ({ SUMMON, jobFor, teacherOf, shownName, sanitizeInput }) => {
       flip: w.flip || undefined,
       dance: w.dance > now || undefined,
       still: w.freeze > now || undefined,
+      sun: w.sun > 0 ? Math.round((1 - w.sun / SUNRISE) * 1000) / 1000 : undefined,
       speed: w.speed !== 1 ? w.speed : undefined,
       units: w.units.length ? w.units.map((u) => [u.id, Math.round(u.x), Math.round(u.y), Math.round(u.r * u.size), u.s.look, u.side === 'enemy' ? 1 : 0, Math.round((u.hp / u.max) * 100)]) : undefined,
       ball: w.ball ? [Math.round(w.ball.x), Math.round(w.ball.y), w.ball.a, w.ball.b, Math.round(Math.hypot(w.ball.vx, w.ball.vy))] : undefined,
