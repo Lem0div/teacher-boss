@@ -1,6 +1,6 @@
 // 로비. 구름보다 높은 산 위의 고원을 앞에서 바라본 2D 그림이고, 하늘은 실제 한국 시간을 따라간다.
 // 서버의 세계(위에서 본 좌표)는 그대로다. 세로 위치를 fy 로 눌러서 "앞뒤 거리" 로 보여준다
-import { BOSS_BOX, INK, bossArt, drawArt, playerArt, PLAYER_BOX, txt } from './art';
+import { BOSS_BOX, INK, bossArt, drawArt, playerArt, PLAYER_BOX, txt, font } from './art';
 import Room from '@/shared/room';
 import { RISE, hourOf, sunHeight, sunrise } from './sun';
 import type { Teacher } from './types';
@@ -502,38 +502,97 @@ export function drawLanterns(ctx: Ctx, t: number, n: number, alpha: number) {
   }
   ctx.globalAlpha = 1;
 }
-// 하늘 가운데의 큰 시계 (한국 시간). 1분 전부터 25초 뒤까지는 행사 글자가 대신 나온다
-export function drawClock(ctx: Ctx, now: number, fest: { t: number; on: boolean; year: number; rise: number }) {
-  if (fest.t >= -60 && fest.t < 25) return;
-  const two = (n: number) => String(n).padStart(2, '0');
-  const hms = (s: number) => `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(Math.floor(s) % 60)}`;
-  const day = (now + 9 * 3600000) % 86400000;
-  // 숫자마다 자리를 정해 둬서 초가 바뀌어도 흔들리지 않는다
-  let x = 400 - (6 * 50 + 2 * 26) / 2;
-  for (const ch of hms(day / 1000)) {
-    const w = ch === ':' ? 26 : 50;
-    txt(ctx, ch, x + w / 2, ch === ':' ? 88 : 94, 82, '#ffffff', 'center', INK, 'title', 12);
-    x += w;
-  }
-  const left = fest.t < 0 ? -fest.t : -fest.rise;
-  if (fest.on && left > 0) txt(ctx, `${fest.t < 0 ? `${fest.year}년까지` : '첫 해돋이까지'} ${hms(Math.ceil(left))}`, 400, 126, 23, '#ffd84d', 'center', INK, 'title', 6);
+// ---------- 광장의 네온 전광판. 맵에 세워져 있어서 전망대에 와야 보인다 ----------
+function neon(ctx: Ctx, s: string, x: number, y: number, size: number, color: string, power: number) {
+  ctx.font = font(size, 'title');
+  ctx.textAlign = 'center';
+  ctx.lineJoin = 'round';
+  ctx.globalAlpha = 0.35 + 0.65 * power;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 26 * power;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(2.5, size * 0.09);
+  ctx.strokeText(s, x, y);
+  ctx.shadowBlur = 9 * power;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(s, x, y);
+  ctx.shadowBlur = 0;
+  ctx.globalAlpha = 1;
 }
-// 행사 글자: 1분 전부터 하늘에 큰 시계, 정각에 인사
-export function drawFestText(ctx: Ctx, T: number, year: number, t: number) {
-  if (T >= -60 && T < 0) {
-    const n = Math.ceil(-T);
-    const f = -T - Math.floor(-T); // 1 → 0
-    const last = n <= 10;
-    const size = last ? 150 * (1 + Math.max(0, f - 0.8) * 1.6) : 84;
-    if (!last) txt(ctx, `${year}년까지`, 400, 96, 24, '#ffffff', 'center', INK, 'title', 7);
-    txt(ctx, String(n), 400, last ? 225 : 185, size, last ? '#ff6b9a' : '#ffd84d', 'center', INK, 'title', last ? 16 : 11);
-  } else if (T >= 0 && T < 25) {
-    const pop = 1 + Math.max(0, 0.3 - T) * 1.5;
-    ctx.globalAlpha = clamp((25 - T) / 1.5);
-    txt(ctx, 'HAPPY NEW YEAR', 400, 122, 58 * pop, '#ffffff', 'center', INK, 'title', 13);
-    txt(ctx, String(year), 400, 222 + Math.sin(t * 3) * 4, 104 * pop, '#ffd84d', 'center', INK, 'title', 16);
-    ctx.globalAlpha = 1;
+export function drawBoard(ctx: Ctx, t: number, fest: { t: number; on: boolean; year: number }, rise: number) {
+  const T = fest.t;
+  const party = T >= 0 && T < 180;
+  if (!fest.on || (!party && T >= 0 && rise >= 0)) return; // 첫 해가 뜨면 해가 보이게 치운다
+  const [x0, x1, y0, y1] = [MID - 152, MID + 152, 74, 194];
+  ctx.save();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = INK;
+  for (const x of [x0 + 4, x1 - 4]) {
+    ctx.beginPath();
+    ctx.roundRect(x - 6, y0 + 20, 12, 326 - y0 - 20, 3);
+    ctx.fillStyle = '#5b5470';
+    ctx.fill();
+    ctx.stroke();
   }
+  ctx.beginPath();
+  ctx.roundRect(x0, y0, x1 - x0, y1 - y0, 18);
+  ctx.fillStyle = '#1b1533';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  // 네온 테두리 두 줄. 색이 천천히 돈다
+  const hue = (k: number) => `hsl(${(t * (party ? 160 : 28) + k) % 360} 100% 66%)`;
+  for (const [pad, k, w] of [[8, 0, 3.5], [15, 150, 2]]) {
+    ctx.beginPath();
+    ctx.roundRect(x0 + pad, y0 + pad, x1 - x0 - pad * 2, y1 - y0 - pad * 2, 14 - pad / 3);
+    ctx.shadowColor = ctx.strokeStyle = hue(k);
+    ctx.shadowBlur = 16;
+    ctx.lineWidth = w;
+    ctx.stroke();
+  }
+  ctx.shadowBlur = 0;
+  // 테두리를 도는 전구
+  const [bw, bh] = [x1 - x0 - 4, y1 - y0 - 4];
+  const round = 2 * (bw + bh);
+  for (let i = 0; i < 40; i++) {
+    let d = (i / 40) * round;
+    let p = [0, 0];
+    if (d < bw) p = [d, 0];
+    else if ((d -= bw) < bh) p = [bw, d];
+    else if ((d -= bh) < bw) p = [bw - d, bh];
+    else p = [0, bh - (d - bw)];
+    ctx.beginPath();
+    ctx.arc(x0 + 2 + p[0], y0 + 2 + p[1], 3.2, 0, 7);
+    ctx.fillStyle = (i + Math.floor(t * 4)) % 3 ? '#8a6a3a' : '#fff0a0';
+    ctx.fill();
+  }
+  // 별 장식
+  const buzz = 0.93 + 0.07 * Math.sin(t * 23) * Math.sin(t * 7); // 네온이 살짝 떨린다
+  neon(ctx, '★', x0 + 2, y0 + 12, 30, '#ffd84d', buzz);
+  neon(ctx, '★', x1 - 2, y0 + 12, 30, '#ffd84d', buzz);
+  if (party) {
+    neon(ctx, 'HAPPY NEW YEAR', MID, 114, 27, hue(90), 1);
+    neon(ctx, String(fest.year), MID, 174, 62, hue(0), Math.floor(t * 4) % 2 ? 1 : 0.7);
+  } else {
+    const left = Math.ceil(T < 0 ? -T : -rise);
+    const two = (n: number) => String(n).padStart(2, '0');
+    const last = T < 0 && left <= 60;
+    const color = last ? '#ff4f8f' : T < 0 ? '#39d8ff' : '#ff9d3c';
+    neon(ctx, T < 0 ? `${fest.year}년까지` : '첫 해돋이까지', MID, 114, 22, T < 0 ? '#ff6bd0' : '#ffd84d', buzz);
+    if (last) {
+      const f = -T - Math.floor(-T);
+      neon(ctx, String(left), MID, 173, left <= 10 ? 60 + Math.max(0, f - 0.8) * 50 : 58, color, 1);
+    } else {
+      // 숫자마다 자리를 정해 둬서 흔들리지 않는다
+      let x = MID - (6 * 34 + 2 * 18) / 2;
+      for (const ch of `${two(Math.floor(left / 3600))}:${two(Math.floor(left / 60) % 60)}:${two(left % 60)}`) {
+        const w = ch === ':' ? 18 : 34;
+        neon(ctx, ch, x + w / 2, ch === ':' ? 168 : 171, 54, color, ch === ':' && Math.floor(t * 2) % 2 ? 0.4 : buzz);
+        x += w;
+      }
+    }
+  }
+  ctx.restore();
 }
 function disc(ctx: Ctx, x: number, y: number, r: number, color: string) {
   ctx.beginPath();

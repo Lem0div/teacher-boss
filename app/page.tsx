@@ -11,7 +11,7 @@ import Roll, { type Perk } from '@/shared/roll';
 import { BASIC_ICON, slotIcon, INK, tinted, txt, devTag, dashPips } from '@/lib/art';
 import Touch, { isTouch } from '@/components/Touch';
 import { createHomeWorld, type HomeState } from '@/lib/homeWorld';
-import { PREVIEW_RISE, drawClock, drawFestText, drawFire, drawFireworks, drawLanterns, drawMeadow, drawPhotos, drawStand, far, festival, fireAt, fy, gy } from '@/lib/meadow';
+import { PREVIEW_RISE, drawBoard, drawFire, drawFireworks, drawLanterns, drawMeadow, drawPhotos, drawStand, far, festival, fireAt, fy, gy } from '@/lib/meadow';
 import { HOME_CD, createHomeFx, drawHomeSlot, homeIcon, specOf, type SkillKey } from '@/lib/homeFx';
 import { bindKeys, bindText, drawLook, keyChar, type Bind } from '@/lib/looks';
 import CodePane, { type CodeOut } from '@/components/CodePane';
@@ -837,6 +837,7 @@ export default function LobbyPage() {
         });
         ctx.save();
         ctx.translate(-px, 0);
+        drawBoard(ctx, s, world.state()?.sun != null ? { ...fest, t: 999, on: true } : fest, sunUp); // 해돋이 미리 보기 때는 해까지 남은 시간
         drawPhotos(ctx, teachersRef.current.filter((q) => !q.hidden && !q.dummy && !q.survive), s, dark, fest);
         ctx.restore();
         // PVP서버 문
@@ -955,8 +956,6 @@ export default function LobbyPage() {
         ctx.restore();
         world.dark(ctx, everyone(), cam);
         ctx.restore();
-        drawClock(ctx, now0, fest);
-        drawFestText(ctx, fest.t, fest.year, s);
         world.hud(ctx, dt);
 
         // 스킬 칸
