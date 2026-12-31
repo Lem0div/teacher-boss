@@ -11,7 +11,7 @@ import Roll, { type Perk } from '@/shared/roll';
 import { BASIC_ICON, slotIcon, INK, tinted, txt, devTag, dashPips } from '@/lib/art';
 import Touch, { isTouch } from '@/components/Touch';
 import { createHomeWorld, type HomeState } from '@/lib/homeWorld';
-import { drawFire, drawMeadow, drawPhotos, drawStand, far, fireAt, fy, gy } from '@/lib/meadow';
+import { PREVIEW_RISE, drawFestText, drawFire, drawFireworks, drawLanterns, drawMeadow, drawPhotos, drawStand, far, festival, fireAt, fy, gy } from '@/lib/meadow';
 import { HOME_CD, createHomeFx, drawHomeSlot, homeIcon, specOf, type SkillKey } from '@/lib/homeFx';
 import { bindKeys, bindText, drawLook, keyChar, type Bind } from '@/lib/looks';
 import CodePane, { type CodeOut } from '@/components/CodePane';
@@ -24,7 +24,7 @@ import { DIFF_COLOR, sec, type Config, type Diff, type Job, type LeaderRow, type
 type LobbyPlayer = { id: string; name: string; dev?: boolean; x: number; y: number; color: string; job: string; ep?: number; hp?: number; dead?: number; inv?: number; out?: boolean; pts?: number; size?: number; look?: string; spd?: number; ctl?: number; drv?: [string, string | number, string]; binds?: Bind[]; jobs?: number };
 // 빌더의 R 메뉴
 type HomeMenu = '' | 'main' | 'game' | 'boss' | 'prank';
-const MENU_TITLE: Record<string, string> = { main: '초원 메뉴', game: '미니게임', boss: '보스 소환', prank: '장난' };
+const MENU_TITLE: Record<string, string> = { main: '고원 메뉴', game: '미니게임', boss: '보스 소환', prank: '장난' };
 const HOME_MENU: [string, string, string][] = [
   ['game', '미니게임', '다 같이 하는 놀이'],
   ['boss', '보스 소환', '선생님 부르기'],
@@ -45,11 +45,12 @@ const HOME_GAMES: [string, string, string][] = [
 ];
 // 켜고 끌 수 있는 것들. 같이 켜도 된다
 const HOME_PRANKS: [string, string, string][] = [
-  ['dark', '불 끄기', '손전등만 켜진 초원'],
+  ['dark', '불 끄기', '손전등만 켜진 고원'],
   ['ice', '빙판 바닥', '미끄러져서 바로 못 멈춘다'],
   ['size', '크기 뽑기', '누구는 거인, 누구는 꼬마'],
   ['party', '폭죽 파티', '7초 동안 펑펑'],
   ['sunrise', '해돋이 보기', '30초 동안 해가 뜬다'],
+  ['newyear', '신년 행사 보기', '카운트다운과 불꽃놀이'],
 ];
 type PartyInfo = {
   id: string;
@@ -68,7 +69,7 @@ const W = 800;
 const H = 600;
 const { Z } = Room;
 // 교실 오른쪽 벽의 PVP서버 문. 걸어서 닿으면 들어간다
-const DOOR = { x: 752, y: 350, w: 84, h: 128 };
+const DOOR = { x: Room.DOOR.x * Room.Z, y: 350, w: 84, h: 128 }; // 고원 크기로
 const HOME_DASH = 1000; // 홈 대시 한 칸이 다시 차는 시간(ms)
 const cssVar = (c: string) => ({ '--c': c }) as CSSProperties;
 const LOGO_COLORS = ['#ff6b9a', '#ffd84d', '#4c9bff', '#3dbf6e', '#9b6bff', '#ff9f1c'];
@@ -334,7 +335,7 @@ function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs:
       content: (
         <>
           <p>
-            로비 초원에서 <b>WASD</b>로 걸어서 오른쪽의 <b>보라색 문</b>에 들어가면 돼. <b>한 명이 보스</b>가 되고 나머지(최대 6명)는 한 팀이 되어 싸워!
+            로비에서 <b>WASD</b>로 오른쪽 끝까지 걸어가서 <b>보라색 문</b>에 들어가면 돼. <b>한 명이 보스</b>가 되고 나머지(최대 6명)는 한 팀이 되어 싸워!
           </p>
           <p>
             <b>보스</b>는 선생님 모습과 <b>스킬 6개</b>를 골라. WASD로 움직이고, 마우스로 노리고, <b>1~6</b> 키로 스킬을 써. 떨어뜨리거나 돌진하는 스킬은 번호를 누르고 원하는 곳을 <b>클릭</b>! 스킬은 1성 3개, 2성 2개(2페이즈부터), 3성 1개(3페이즈부터)! 겹쳐서 쓸 수 있고, 기본 공격은 없어.
@@ -546,10 +547,11 @@ export default function LobbyPage() {
     socketRef.current = socket;
 
     // 내 캐릭터는 이 화면에서 바로 움직이고 위치를 서버에 알려준다 (조작이 밀리지 않게)
-    const my = { x: 0, y: 0, moveT: 0, dashLeft: 0, dashDx: 0, dashDy: 0, vy: 0, init: false, dashFull: 0, sentAt: 0, sx: 0, sy: 0, ep: 0 };
+    const my = { x: 0, y: 0, moveT: 0, dashLeft: 0, dashDx: 0, dashDy: 0, vy: 0, maxX: Room.W, init: false, dashFull: 0, sentAt: 0, sx: 0, sy: 0, ep: 0 };
     const fx = createHomeFx();
     const world = createHomeWorld();
     let aimAt = 0;
+    let cam = -1; // 카메라 왼쪽 끝 (세계 좌표). 아직 안 정했으면 -1
     const meNow = () => playersRef.current.find((p) => p.id === socket.id);
     const ready: Record<SkillKey, number> = { q: 0, e: 0, r: 0 };
     const mouse = { x: Room.W / 2, y: 320 };
@@ -655,9 +657,10 @@ export default function LobbyPage() {
     const onMouse = (e: MouseEvent) => {
       const r = canvasRef.current?.getBoundingClientRect();
       if (!r?.width) return;
-      mouse.x = ((e.clientX - r.left) / r.width) * Room.W;
+      mouse.x = ((e.clientX - r.left) / r.width) * Room.VIEW;
       mouse.y = ((e.clientY - r.top) / r.height) * Room.H;
-      if (world.state()?.flip) Object.assign(mouse, { x: Room.W - mouse.x, y: Room.H - mouse.y });
+      if (world.state()?.flip) Object.assign(mouse, { x: Room.VIEW - mouse.x, y: Room.H - mouse.y });
+      mouse.x += cam;
       mouse.y = gy(mouse.y); // 화면은 앞에서 본 그림이라 땅 위의 자리로 되돌린다
     };
     window.addEventListener('mousemove', onMouse);
@@ -816,8 +819,26 @@ export default function LobbyPage() {
           ctx.translate(W, H);
           ctx.rotate(Math.PI);
         }
-        const dark = drawMeadow(ctx, s, Date.now(), world.state()?.sun);
-        drawPhotos(ctx, teachersRef.current.filter((q) => !q.hidden && !q.dummy && !q.survive), s, dark, LOGO_COLORS);
+        const now0 = Date.now();
+        const fest = festival(now0, world.state()?.ny);
+        // 카메라: 나를 따라가고, 11시 59분과 첫 해가 뜰 때는 앞뒤 1분 동안 가운데 전망대에 고정
+        const end = Room.W - Room.VIEW;
+        const sunUp = world.state()?.sun != null ? (world.state()!.sun! - PREVIEW_RISE) * 30 : fest.rise; // 첫 해가 뜨고 몇 초
+        const to = Math.abs(fest.t) <= 60 || Math.abs(sunUp) <= 60 ? end / 2 : Math.max(0, Math.min(end, my.x - Room.VIEW / 2));
+        const was = cam;
+        cam = cam < 0 || !my.init ? to : cam + (to - cam) * (1 - Math.exp(-dt * 6));
+        if (was >= 0) mouse.x += cam - was; // 마우스는 화면에 가만히 있다
+        const px = cam * Z;
+        const dark = drawMeadow(ctx, s, now0, px, world.state()?.sun, (night) => {
+          const near = Math.max(1 - Math.max(0, Math.abs(fest.t) - 3000) / 600, 1 - Math.max(0, Math.abs(sunUp) - 1500) / 300);
+          drawLanterns(ctx, now0 / 1000, 26, Math.min(1, near) * Math.max(0.35, night));
+          drawFireworks(ctx, fest.t, 180);
+          drawFireworks(ctx, sunUp, 20);
+        });
+        ctx.save();
+        ctx.translate(-px, 0);
+        drawPhotos(ctx, teachersRef.current.filter((q) => !q.hidden && !q.dummy && !q.survive), s, dark, fest);
+        ctx.restore();
         // PVP서버 문
         const gate = () => {
           ctx.save();
@@ -866,6 +887,7 @@ export default function LobbyPage() {
         const angOf = (id: string) => (id === socket.id ? aim() : null);
         ctx.save();
         ctx.scale(Z, Z);
+        ctx.translate(-cam, 0);
         world.under(ctx, s, dt);
         fx.draw(ctx, s, true, posOf, everyone, angOf);
         const person = (q: LobbyPlayer) => {
@@ -897,7 +919,7 @@ export default function LobbyPage() {
           const spin = world.state()?.dance ? Math.sin(s * 9 + r.x) * 0.6 : 0;
           tinted(world.state()?.tints?.[`p:${p.id}`], () => {
           if (p.look) drawLook(ctx, p.look, r.x, ry, 26 * big, s, spin || Math.sin(s * 5) * 0.05);
-          else drawStand(ctx, p.job, p.color, r.x, ry, big * 1.2, s, r.moving > 0, r.ang < 0, alpha, spin);
+          else drawStand(ctx, p.job, p.color, r.x, ry, big * 1.3, s, r.moving > 0, r.ang < 0, alpha, spin);
           });
           if (p.ctl === 3) txt(ctx, '얼어붙었다!', r.x, ry + 52 * big, 18, '#2f9fe0', 'center', '#fff', 'title', 6);
           if (p.ctl === 1) txt(ctx, '조종당하는 중', r.x, ry + 52 * big, 18, '#2fbf71', 'center', '#fff', 'title', 6);
@@ -931,16 +953,17 @@ export default function LobbyPage() {
         fx.draw(ctx, s, false, posOf, everyone, angOf);
         world.over(ctx, s, dt, posOf);
         ctx.restore();
-        world.dark(ctx, everyone());
+        world.dark(ctx, everyone(), cam);
         ctx.restore();
+        drawFestText(ctx, fest.t, fest.year, s);
         world.hud(ctx, dt);
 
         // 스킬 칸
         const j = jobsRef.current.find((q) => q.id === jobRef.current);
         if (j) {
-          ctx.globalAlpha = fy(my.y) * Z > H - 110 && Math.abs(my.x * Z - W / 2) < 170 ? 0.35 : 1;
+          ctx.globalAlpha = fy(my.y) * Z > H - 110 && Math.abs((my.x - cam) * Z - W / 2) < 170 ? 0.35 : 1;
           const now = Date.now();
-          (['q', 'e', 'r'] as const).forEach((k, i) => drawHomeSlot(ctx, W / 2 - 138 + i * 78, H - 68, k.toUpperCase(), j.build && k === 'r' ? 'build' : homeIcon(j, k), j.build && k === 'r' ? '초원 메뉴' : specOf(j, k).name, Math.max(0, ready[k] - now), HOME_CD[k]));
+          (['q', 'e', 'r'] as const).forEach((k, i) => drawHomeSlot(ctx, W / 2 - 138 + i * 78, H - 68, k.toUpperCase(), j.build && k === 'r' ? 'build' : homeIcon(j, k), j.build && k === 'r' ? '고원 메뉴' : specOf(j, k).name, Math.max(0, ready[k] - now), HOME_CD[k]));
           drawHomeSlot(ctx, W / 2 + 96, H - 68, 'SPACE', 'dash', '대시', Math.max(0, my.dashFull - now - (Movement.DASH_MAX - 1) * HOME_DASH), HOME_DASH);
           (self?.binds || []).forEach(([key, label, left, max], i) => drawHomeSlot(ctx, W / 2 + 168 + (i % 4) * 56, H - 68 - Math.floor(i / 4) * 68, key, 'build', label, left, max));
           if (self?.drv) txt(ctx, `${self.drv[2]} 조종 중 · SPACE 돌진 · Q 끝내기`, W / 2, H - 100, 20, '#4dff9a', 'center', INK, 'title', 7);

@@ -79,13 +79,13 @@ function fall(m, input, dt, mul, floor) {
   }
 }
 
-// m: { x, y, moveT, dashLeft, dashDx, dashDy } 를 직접 바꾼다
+// m: { x, y, moveT, dashLeft, dashDx, dashDy } 를 직접 바꾼다. maxX 를 적으면 맵 너비 대신 쓴다 (로비)
 function move(m, input, dt, mul) {
   const k = mul == null ? 1 : mul;
 
   if (m.dashLeft > 0) {
     const t = Math.min(dt, m.dashLeft);
-    m.x = clamp(m.x + m.dashDx * DASH_SPEED * t, PLAYER_R, W - PLAYER_R);
+    m.x = clamp(m.x + m.dashDx * DASH_SPEED * t, PLAYER_R, (m.maxX || W) - PLAYER_R);
     m.y = clamp(m.y + m.dashDy * DASH_SPEED * t, PLAYER_R, H - PLAYER_R);
     m.dashLeft -= t;
     if (m.dashLeft <= 0) {
@@ -104,7 +104,7 @@ function move(m, input, dt, mul) {
   // dt 구간의 중간 시점 속도로 적분 (프레임 속도가 달라도 거의 같은 거리)
   const sp = BASE_SPEED * k * speedFactor((m.moveT || 0) + dt / 2);
   m.moveT = (m.moveT || 0) + dt;
-  m.x = clamp(m.x + d.x * sp * dt, PLAYER_R, W - PLAYER_R);
+  m.x = clamp(m.x + d.x * sp * dt, PLAYER_R, (m.maxX || W) - PLAYER_R);
   m.y = clamp(m.y + d.y * sp * dt, PLAYER_R, H - PLAYER_R);
 }
 

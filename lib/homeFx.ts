@@ -64,7 +64,7 @@ export function createHomeFx() {
       s.life -= dt;
       if (s.home && s.life < 2.5) {
         // 요약 정리: 게시판의 선생님 사진으로 날아간다
-        const to = Math.atan2(96 - s.y, 736 - s.x);
+        const to = Math.atan2(171 - s.y, 1952 - s.x);
         s.vx += (Math.cos(to) * 620 - s.vx) * Math.min(1, dt * 5);
         s.vy += (Math.sin(to) * 620 - s.vy) * Math.min(1, dt * 5);
       }

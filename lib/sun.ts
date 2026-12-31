@@ -1,8 +1,8 @@
-// 서울에서 보는 해의 높이(도)와 해 뜨는 시각. 실제 날짜와 시간으로 계산한다
+// 진주에서 보는 해의 높이(도)와 해 뜨는 시각. 실제 날짜와 시간으로 계산한다
 const RAD = Math.PI / 180;
 const DAY = 86400000;
 const KST = 9 * 3600000;
-const [LAT, LON] = [37.57, 126.98];
+const [LAT, LON] = [35.18, 128.11];
 export const RISE = -0.833; // 해의 윗부분이 지평선에 닿는 높이
 
 export function sunHeight(ms: number) {

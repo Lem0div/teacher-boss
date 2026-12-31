@@ -1,8 +1,8 @@
-// 로비의 초원. 앞에서 바라본 2D 그림이고, 하늘은 실제 한국 시간을 따라간다.
+// 로비. 구름보다 높은 산 위의 고원을 앞에서 바라본 2D 그림이고, 하늘은 실제 한국 시간을 따라간다.
 // 서버의 세계(위에서 본 좌표)는 그대로다. 세로 위치를 fy 로 눌러서 "앞뒤 거리" 로 보여준다
 import { BOSS_BOX, INK, bossArt, drawArt, playerArt, PLAYER_BOX, txt } from './art';
 import Room from '@/shared/room';
-import { hourOf, sunHeight } from './sun';
+import { RISE, hourOf, sunHeight, sunrise } from './sun';
 import type { Teacher } from './types';
 
 type Ctx = CanvasRenderingContext2D;
@@ -34,88 +34,173 @@ const SKY = (
 
 let seed = 11;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-const STARS = Array.from({ length: 90 }, () => [rnd() * 800, rnd() * 290, 0.7 + rnd() * 1.5, rnd() * 6]);
-const CLOUDS = Array.from({ length: 5 }, (_, i) => [i * 210 + rnd() * 90, 50 + rnd() * 120, 0.7 + rnd() * 0.6, 4 + rnd() * 5]);
-const TUFTS = Array.from({ length: 70 }, () => [rnd() * 800, 338 + rnd() * 255, rnd() * 6]).sort((a, b) => a[1] - b[1]);
-const FLIES = Array.from({ length: 16 }, () => [rnd() * 800, 330 + rnd() * 220, rnd() * 6]);
-const FIRE = { x: 380, y: 560 }; // 모닥불 (세계 좌표)
-const HILL = 306; // 해가 떠오르는 언덕 높이 (화면)
+const LAND = Room.W * Room.Z; // 고원의 가로 (화면 크기)
+const MID = LAND / 2; // 전망대
+const STARS = Array.from({ length: 110 }, () => [rnd() * 800, rnd() * 270, 0.7 + rnd() * 1.5, rnd() * 6]);
+const CLOUDS = Array.from({ length: 5 }, (_, i) => [i * 210 + rnd() * 90, 40 + rnd() * 100, 0.7 + rnd() * 0.6, 4 + rnd() * 5]);
+const TUFTS = Array.from({ length: 140 }, () => [rnd() * LAND, 338 + rnd() * 255, rnd() * 6]).sort((a, b) => a[1] - b[1]);
+const FLIES = Array.from({ length: 30 }, () => [rnd() * LAND, 330 + rnd() * 220, rnd() * 6]);
+const FIRE = { x: 980, y: 600 }; // 모닥불 (세계 좌표)
+const HILL = 300; // 해가 올라오는 구름바다 높이 (화면)
 
-let land: HTMLCanvasElement | null = null;
-function makeLand() {
-  const c = document.createElement('canvas');
-  c.width = 1600;
-  c.height = 1200;
-  const g = c.getContext('2d')!;
+// ---------- 신년 행사 ----------
+const YEAR = (now: number) => new Date(now + 9 * 3600000 + 43200000 * 14).getUTCFullYear(); // 연말이면 다음 해
+export function festival(now: number, preview?: number) {
+  const year = YEAR(now);
+  const zero = Date.UTC(year, 0, 1) - 9 * 3600000;
+  const t = preview ?? (now - zero) / 1000; // 정각에서 몇 초 지났나
+  return { year, t, on: preview != null || (t > -86400 && t < 86400), rise: (now - sunrise(zero + 3600000)) / 1000 };
+}
+
+// ---------- 땅과 산 (층마다 한 번만 그려 두고, 밤낮 색을 입힌다) ----------
+type Layer = { img: HTMLCanvasElement; dyed: HTMLCanvasElement; key: string; w: number };
+function layer(w: number, draw: (g: Ctx) => void): Layer {
+  const make = () => Object.assign(document.createElement('canvas'), { width: w * 2, height: 1200 });
+  const img = make();
+  const g = img.getContext('2d')!;
   g.scale(2, 2);
   g.lineJoin = 'round';
-  const ridge = (base: number, amp: number[], color: string, line: number) => {
+  draw(g);
+  return { img, dyed: make(), key: '', w };
+}
+function dye(l: Layer, colors: string[]) {
+  const key = colors.join();
+  if (l.key === key) return l.dyed;
+  l.key = key;
+  const g = l.dyed.getContext('2d')!;
+  g.globalCompositeOperation = 'copy';
+  g.drawImage(l.img, 0, 0);
+  g.globalCompositeOperation = 'source-atop';
+  for (const c of colors) {
+    g.fillStyle = c;
+    g.fillRect(0, 0, l.dyed.width, 1200);
+  }
+  return l.dyed;
+}
+const PEAK = (x: number, w: number, base: number, high: number, k: number) => {
+  // 뾰족뾰족한 산줄기. 가운데는 해가 보이게 낮다
+  const tri = (v: number) => Math.abs((((v % 1) + 1) % 1) * 2 - 1);
+  const gap = 1 - 0.93 * Math.exp(-(((x - w / 2) / 105) ** 2));
+  return base - gap * high * (0.45 * tri(x / 210 + k) + 0.33 * tri(x / 97 + k * 2.3) + 0.12 * tri(x / 31 + k) + 0.12);
+};
+function mountains(g: Ctx, w: number, base: number, high: number, k: number, color: string, snow: number) {
+  const path = () => {
     g.beginPath();
     g.moveTo(-10, 610);
-    for (let x = -10; x <= 810; x += 5) g.lineTo(x, base - amp.reduce((s, a, i) => s + a * Math.sin(x * 0.006 * (i + 1) * 1.7 + i * 2 + base), 0));
-    g.lineTo(810, 610);
+    for (let x = -10; x <= w + 10; x += 3) g.lineTo(x, PEAK(x, w, base, high, k));
+    g.lineTo(w + 10, 610);
     g.closePath();
-    g.fillStyle = color;
-    g.fill();
-    g.lineWidth = line;
-    g.strokeStyle = INK;
-    g.stroke();
   };
-  ridge(HILL - 6, [16, 9], '#a9d3b0', 1.5);
-  ridge(HILL + 8, [10, 6], '#86c987', 2);
-  // 먼 나무
-  const tree = (x: number, y: number, s: number, color: string) => {
+  path();
+  g.fillStyle = color;
+  g.fill();
+  if (snow) {
     g.save();
-    g.translate(x, y);
-    g.scale(s, s);
-    g.lineWidth = 2.5;
-    g.strokeStyle = INK;
-    g.fillStyle = '#a06a3c';
+    g.clip();
     g.beginPath();
-    g.roundRect(-6, -34, 12, 38, 3);
-    g.fill();
-    g.stroke();
-    g.beginPath();
-    for (const [a, b, r] of [[-20, -44, 19], [20, -44, 19], [0, -62, 25]]) {
-      g.moveTo(a + r, b);
-      g.arc(a, b, r, 0, Math.PI * 2);
-    }
-    g.stroke();
-    g.fillStyle = color;
-    g.fill();
-    g.fillStyle = 'rgba(255,255,255,0.22)';
-    g.beginPath();
-    g.arc(-6, -70, 9, 0, Math.PI * 2);
+    g.moveTo(-10, 0);
+    for (let x = -10; x <= w + 10; x += 9) g.lineTo(x, snow + (Math.round(x / 9) % 2 ? 9 : -5));
+    g.lineTo(w + 10, 0);
+    g.fillStyle = '#f7fbff';
     g.fill();
     g.restore();
-  };
-  for (const [x, s] of [[318, 0.45], [350, 0.55], [470, 0.42]]) tree(x, 312, s, '#5fae6d');
-  ridge(GROUND * Room.Z + 2, [3, 2], '#7ccf6c', 2.5);
-  // 앞으로 올수록 진한 풀밭
-  const grass = g.createLinearGradient(0, 320, 0, 600);
-  grass.addColorStop(0, 'rgba(180,235,130,0.55)');
-  grass.addColorStop(1, 'rgba(38,140,80,0.35)');
-  g.fillStyle = grass;
-  g.fillRect(0, 324, 800, 276);
-  for (let i = 0; i < 9; i++) {
-    const y = 345 + i * i * 3.4;
+  }
+  path();
+  g.lineWidth = 2;
+  g.strokeStyle = INK;
+  g.stroke();
+}
+function pine(g: Ctx, x: number, y: number, s: number) {
+  g.save();
+  g.translate(x, y);
+  g.scale(s, s);
+  g.lineWidth = 2.5;
+  g.strokeStyle = INK;
+  g.fillStyle = '#8a5a38';
+  g.beginPath();
+  g.roundRect(-5, -22, 10, 26, 2);
+  g.fill();
+  g.stroke();
+  for (const [y0, w, h] of [[-16, 30, 34], [-38, 24, 30], [-58, 17, 28]]) {
     g.beginPath();
-    for (let x = 0; x <= 800; x += 10) g.lineTo(x, y + Math.sin(x * 0.012 + i * 1.9) * (3 + i));
+    g.moveTo(-w, y0);
+    g.quadraticCurveTo(0, y0 + 9, w, y0);
+    g.lineTo(0, y0 - h);
+    g.closePath();
+    g.fillStyle = '#3f8f62';
+    g.fill();
+    g.stroke();
+    g.beginPath();
+    g.moveTo(-w * 0.36, y0 - h * 0.62);
+    g.lineTo(0, y0 - h);
+    g.lineTo(w * 0.36, y0 - h * 0.62);
+    g.quadraticCurveTo(0, y0 - h * 0.45, -w * 0.36, y0 - h * 0.62);
+    g.fillStyle = '#ffffff';
+    g.fill();
+  }
+  g.restore();
+}
+function plateau(g: Ctx) {
+  const top = GROUND * Room.Z;
+  const edge = (x: number) => top + Math.sin(x * 0.013) * 3 + Math.sin(x * 0.047) * 1.5;
+  const box = (x: number, y: number, w: number, h: number, c: string, r = 2) => {
+    g.beginPath();
+    g.roundRect(x, y, w, h, r);
+    g.fillStyle = c;
+    g.fill();
+    g.stroke();
+  };
+  for (const [x, k] of [[36, 1.5], [96, 1], [300, 1.2], [352, 0.8], [590, 1.15], [1012, 1.1], [1420, 0.9], [1466, 1.3], [1592, 1.2]]) pine(g, x, top + 8, k);
+  g.beginPath();
+  g.moveTo(-10, 610);
+  for (let x = -10; x <= LAND + 10; x += 5) g.lineTo(x, edge(x));
+  g.lineTo(LAND + 10, 610);
+  g.closePath();
+  g.fillStyle = '#8ccf74';
+  g.fill();
+  g.lineWidth = 2.5;
+  g.strokeStyle = INK;
+  g.stroke();
+  const grass = g.createLinearGradient(0, 320, 0, 600);
+  grass.addColorStop(0, 'rgba(215,235,150,0.55)');
+  grass.addColorStop(1, 'rgba(38,140,80,0.38)');
+  g.fillStyle = grass;
+  g.fillRect(0, top + 5, LAND, 300);
+  for (let i = 0; i < 9; i++) {
+    g.beginPath();
+    for (let x = 0; x <= LAND; x += 10) g.lineTo(x, 345 + i * i * 3.4 + Math.sin(x * 0.012 + i * 1.9) * (3 + i));
     g.lineWidth = 3 + i * 0.7;
     g.strokeStyle = i % 2 ? 'rgba(255,255,255,0.1)' : 'rgba(30,110,60,0.1)';
     g.stroke();
   }
-  // 꽃
-  for (let i = 0; i < 64; i++) {
-    const [x, y] = [rnd() * 800, 340 + rnd() * 250];
-    const s = 0.6 + ((y - 340) / 250) * 0.8;
-    const color = ['#ff8fb3', '#ffffff', '#ffd84d', '#b79bff'][i % 4];
+  // 벼랑 끝의 바위
+  g.lineWidth = 2;
+  g.strokeStyle = INK;
+  for (let i = 0; i < 26; i++) {
+    const x = rnd() * LAND;
+    if (Math.abs(x - MID) < 135) continue;
+    const s = 6 + rnd() * 10;
+    g.beginPath();
+    g.moveTo(x - s, edge(x) + 5);
+    g.lineTo(x - s * 0.7, edge(x) - s * 0.5);
+    g.lineTo(x + s * 0.1, edge(x) - s * 0.9);
+    g.lineTo(x + s * 0.8, edge(x) - s * 0.3);
+    g.lineTo(x + s, edge(x) + 5);
+    g.closePath();
+    g.fillStyle = i % 2 ? '#b9bcc6' : '#a3a7b4';
+    g.fill();
+    g.stroke();
+  }
+  // 꽃과 억새
+  for (let i = 0; i < 110; i++) {
+    const [x, y] = [rnd() * LAND, 352 + rnd() * 240];
+    if (Math.abs(x - MID) < 125 && y < 385) continue;
+    const s = 0.55 + ((y - 340) / 250) * 0.7;
     g.lineWidth = 1;
-    g.strokeStyle = INK;
     for (let k = 0; k < 5; k++) {
       g.beginPath();
       g.arc(x + Math.cos(k * 1.257) * 3.4 * s, y + Math.sin(k * 1.257) * 3 * s, 2.6 * s, 0, 7);
-      g.fillStyle = color;
+      g.fillStyle = ['#ff8fb3', '#ffffff', '#ffd84d', '#b79bff'][i % 4];
       g.fill();
       g.stroke();
     }
@@ -124,36 +209,86 @@ function makeLand() {
     g.fillStyle = '#ffb020';
     g.fill();
   }
-  // 울타리
+  // 해돋이 전망대: 나무 바닥과 난간
+  g.lineWidth = 2.5;
+  g.beginPath();
+  g.moveTo(MID - 118, 322);
+  g.lineTo(MID + 118, 322);
+  g.lineTo(MID + 138, 372);
+  g.lineTo(MID - 138, 372);
+  g.closePath();
+  g.fillStyle = '#d9a566';
+  g.fill();
+  g.stroke();
+  box(MID - 138, 372, 276, 9, '#b07a42', 1);
+  g.lineWidth = 1.4;
+  g.strokeStyle = 'rgba(43,34,51,0.45)';
+  for (let i = -5; i <= 5; i++) {
+    g.beginPath();
+    g.moveTo(MID + i * 21.5, 323);
+    g.lineTo(MID + i * 25, 371);
+    g.stroke();
+  }
   g.lineWidth = 2;
   g.strokeStyle = INK;
-  g.fillStyle = '#f4e3c0';
-  for (const y of [313, 322]) {
+  for (const y of [300, 311]) box(MID - 120, y, 240, 4.5, '#c98d4f', 1);
+  for (let i = 0; i <= 8; i++) box(MID - 121 + i * 29.6, 296, 6, 30, '#b07a42', 1);
+  // 안내판
+  box(MID + 206, 330, 6, 34, '#a06a3c');
+  box(MID + 168, 312, 82, 24, '#ffe9a8', 5);
+  txt(g, '해돋이 전망대', MID + 209, 328, 11, INK, 'center', '', 'title');
+  // 텐트
+  for (const [x, y, c, c2] of [[190, 372, '#ff8a5c', '#ffd9b0'], [262, 392, '#5aa9f0', '#d6ecff']] as const) {
     g.beginPath();
-    g.rect(-4, y, 262, 4);
-    g.fill();
-    g.stroke();
-  }
-  for (let x = 6; x < 262; x += 28) {
-    g.beginPath();
-    g.moveTo(x, 334);
-    g.lineTo(x, 308);
-    g.lineTo(x + 5, 302);
-    g.lineTo(x + 10, 308);
-    g.lineTo(x + 10, 334);
+    g.moveTo(x - 44, y);
+    g.lineTo(x, y - 58);
+    g.lineTo(x + 44, y);
     g.closePath();
+    g.lineWidth = 2.5;
+    g.fillStyle = c;
+    g.fill();
+    g.stroke();
+    g.beginPath();
+    g.moveTo(x - 15, y);
+    g.lineTo(x, y - 44);
+    g.lineTo(x + 15, y);
+    g.closePath();
+    g.fillStyle = c2;
     g.fill();
     g.stroke();
   }
-  tree(42, 340, 1.25, '#4fa860');
-  return c;
 }
+let layers: { back: Layer; near: Layer; sea: Layer; land: Layer } | null = null;
+const PAR = { back: 0.12, near: 0.3, sea: 0.45, land: 1 }; // 멀수록 카메라를 덜 따라온다
+const wide = (p: number) => 800 + (LAND - 800) * p;
+const makeLayers = () => ({
+  back: layer(wide(PAR.back), (g) => mountains(g, wide(PAR.back), 304, 176, 0.13, '#9fb4d8', 206)),
+  near: layer(wide(PAR.near), (g) => mountains(g, wide(PAR.near), 312, 104, 0.57, '#6f97a8', 0)),
+  // 산 밑에 깔린 구름바다
+  sea: layer(wide(PAR.sea) + 80, (g) => {
+    for (const [y, r, c] of [[304, 15, '#dfe9f8'], [313, 19, '#ffffff']] as const) {
+      g.fillStyle = c;
+      g.beginPath();
+      for (let x = -10; x < wide(PAR.sea) + 100; x += 24) {
+        const q = r * (0.75 + rnd() * 0.5);
+        g.moveTo(x + q, y);
+        g.ellipse(x, y, q * 1.5, q * 0.72, 0, 0, 7);
+      }
+      g.fill();
+      g.fillRect(0, y, wide(PAR.sea) + 80, 60);
+    }
+  }),
+  land: layer(LAND, plateau),
+});
 
 // 해돋이 미리 보기: f 는 0~1. 아니면 실제 시간
 const heightAt = (now: number, f?: number) => (f == null ? sunHeight(now) : -9 + f * 19);
+export const PREVIEW_RISE = (RISE + 9) / 19;
 
-// 하늘과 땅. 화면 좌표(800 x 600)
-export function drawMeadow(ctx: Ctx, t: number, now: number, preview?: number) {
+// 하늘과 땅. 화면 좌표(800 x 600). cam 은 카메라가 오른쪽으로 간 만큼, sky 는 하늘에 띄울 것(불꽃, 풍등)
+export function drawMeadow(ctx: Ctx, t: number, now: number, cam: number, preview: number | undefined, sky2: (dark: number) => void) {
+  if (!layers) layers = makeLayers();
+  const shift = (LAND - 800) / 2 - cam; // 가운데에서 벗어난 만큼
   const el = heightAt(now, preview);
   let i = SKY.findIndex((q) => q.e > el);
   if (i < 0) i = SKY.length;
@@ -197,14 +332,14 @@ export function drawMeadow(ctx: Ctx, t: number, now: number, preview?: number) {
     // 낮은 해는 1도에 17칸씩 떠오르고, 높이 뜨면 천천히
     const up = el + 0.833;
     const y = HILL + 6 - (up < 9 ? up * 17 : 153 + (up - 9) * 1.4);
-    const x = preview == null ? 200 + clamp((h - 7) / 11) * 400 : 240;
+    const x = 400 + (preview == null ? Math.max(-120, Math.min(330, (h - 7.7) * 34)) : 0) + shift * PAR.back;
     const low = clamp(1 - Math.abs(up - 3) / 9);
     const glow = ctx.createRadialGradient(x, y, 20, x, y, 340);
     glow.addColorStop(0, `rgba(255,225,130,${0.35 + low * 0.5})`);
     glow.addColorStop(0.4, `rgba(255,170,100,${low * 0.4})`);
     glow.addColorStop(1, 'rgba(255,150,90,0)');
     ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, 800, 340);
+    ctx.fillRect(0, 0, 800, 345);
     if (up > -0.5 && low > 0) {
       ctx.fillStyle = `rgba(255,236,150,${low * 0.3})`;
       for (let k = 0; k < 14; k++) {
@@ -233,8 +368,18 @@ export function drawMeadow(ctx: Ctx, t: number, now: number, preview?: number) {
     ctx.fillStyle = css(cloud, 0.85);
     ctx.fill();
   }
-  if (!land) land = makeLand();
-  ctx.drawImage(land, 0, 0, 800, 600);
+  sky2(dark);
+  // 밤이면 어두워지고, 해가 낮으면 노을빛이 돈다
+  const warm = el > -8 && el < 9 ? 1 - Math.abs(el) / 9 : 0;
+  const night = (k: number) => `rgba(22,26,84,${(dark * k).toFixed(2)})`;
+  const glow2 = (k: number) => `rgba(255,140,90,${(warm * k).toFixed(2)})`;
+  const put = (l: Layer, p: number, colors: string[], dx = 0) => ctx.drawImage(dye(l, colors), dx - cam * p, 0, l.w, 600);
+  put(layers.back, PAR.back, [night(0.62), glow2(0.38)]);
+  put(layers.near, PAR.near, [night(0.62), glow2(0.26)]);
+  put(layers.sea, PAR.sea, [night(0.55), glow2(0.36)], -40 + Math.sin(t * 0.06) * 38);
+  put(layers.land, PAR.land, [night(0.52), glow2(0.18)]);
+  ctx.save();
+  ctx.translate(-cam, 0);
   // 바람에 흔들리는 풀
   ctx.lineWidth = 2;
   ctx.lineCap = 'round';
@@ -249,9 +394,6 @@ export function drawMeadow(ctx: Ctx, t: number, now: number, preview?: number) {
     }
   }
   ctx.stroke();
-  // 밤이면 땅이 어두워지고, 해가 낮으면 노을빛이 돈다. 땅 모양으로만 칠한다
-  if (dark > 0) shade(ctx, 0, `rgba(22,26,84,${(dark * 0.56).toFixed(2)})`);
-  if (el > -8 && el < 9) shade(ctx, 1, `rgba(255,150,80,${(0.2 * (1 - Math.abs(el) / 9)).toFixed(2)})`);
   if (dark > 0.4)
     for (const [x, y, p] of FLIES) {
       const [fx, fyy] = [x + Math.sin(t * 0.5 + p) * 26, y + Math.cos(t * 0.7 + p * 2) * 14];
@@ -266,21 +408,116 @@ export function drawMeadow(ctx: Ctx, t: number, now: number, preview?: number) {
       ctx.fill();
     }
   ctx.globalAlpha = 1;
+  ctx.restore();
   return dark;
 }
-const masks: { c: HTMLCanvasElement; color: string }[] = [];
-function shade(ctx: Ctx, n: number, color: string) {
-  const mask = (masks[n] ||= { c: Object.assign(document.createElement('canvas'), { width: 800, height: 600 }), color: '' });
-  if (mask.color !== color && land) {
-    const g = mask.c.getContext('2d')!;
-    g.globalCompositeOperation = 'copy';
-    g.drawImage(land, 0, 0, 800, 600);
-    g.globalCompositeOperation = 'source-in';
-    g.fillStyle = color;
-    g.fillRect(0, 0, 800, 600);
-    mask.color = color;
+
+// ---------- 불꽃놀이와 풍등. 시간만으로 정해져서 모두에게 똑같이 보인다 ----------
+const dice = (n: number) => {
+  const v = Math.sin(n * 127.1 + 11.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+const FW = ['#ff6b9a', '#ffd84d', '#4c9bff', '#3dff9e', '#b98bff', '#ff9d3c', '#ffffff'];
+const GAP = 0.34; // 몇 초마다 한 발
+// T: 시작하고 몇 초 지났나, long: 몇 초 동안 쏘나
+export function drawFireworks(ctx: Ctx, T: number, long: number) {
+  if (T < 0 || T > long + 3) return;
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (let i = Math.max(0, Math.floor((T - 3) / GAP)); i <= T / GAP && i * GAP < long; i++) {
+    const age = T - i * GAP;
+    const [x, y] = [50 + dice(i) * 700, 45 + dice(i + 0.5) * 135];
+    const c = FW[Math.floor(dice(i + 0.2) * FW.length)];
+    if (age < 0.7) {
+      // 올라가는 중
+      const f = age / 0.7;
+      const yy = 310 + (y - 310) * (1 - (1 - f) ** 2);
+      ctx.strokeStyle = '#ffe9a0';
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(x, yy + 24 * (1 - f));
+      ctx.lineTo(x, yy);
+      ctx.stroke();
+      continue;
+    }
+    const q = age - 0.7;
+    if (q > 2) continue;
+    const big = dice(i + 0.7) > 0.75 ? 1.5 : 1;
+    const R = (1 - Math.exp(-q * 3.2)) * 78 * big;
+    const fade = clamp((2 - q) / 1.2);
+    if (q < 0.18) {
+      ctx.globalAlpha = (0.18 - q) * 1.6;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(x, y, 34 * big, 0, 7);
+      ctx.fill();
+    }
+    const kind = Math.floor(dice(i + 0.9) * 3);
+    const n = kind === 2 ? 14 : 22;
+    for (const [part, col] of [[1, c], [0.56, FW[(i * 3 + 1) % FW.length]]] as const)
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2 + i;
+        const star = kind === 1 ? 0.72 + 0.28 * Math.cos(a * 5) : 1;
+        const [r1, r0] = [R * part * star, Math.max(0, R * part * star - 16 * fade)];
+        const drop = q * q * 13;
+        ctx.globalAlpha = fade * (q > 1 ? 0.55 + 0.45 * Math.sin(q * 40 + k) : 1);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = kind === 2 ? 4 : 2.6;
+        ctx.beginPath();
+        ctx.moveTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0 + drop * 0.8);
+        ctx.lineTo(x + Math.cos(a) * r1, y + Math.sin(a) * r1 + drop);
+        ctx.stroke();
+      }
   }
-  ctx.drawImage(mask.c, 0, 0);
+  ctx.restore();
+}
+// 소원을 적어 날리는 풍등
+export function drawLanterns(ctx: Ctx, t: number, n: number, alpha: number) {
+  if (alpha <= 0) return;
+  for (let i = 0; i < n; i++) {
+    const life = 34 + dice(i) * 22;
+    const f = (t / life + dice(i + 0.3)) % 1;
+    const s = 0.55 + dice(i + 0.6) * 0.6;
+    const [x, y] = [dice(i + 0.8) * 860 - 30 + Math.sin(t * 0.3 + i) * 14, 316 - f * 350];
+    ctx.globalAlpha = alpha * clamp(f * 8);
+    ctx.fillStyle = 'rgba(255,170,70,0.2)';
+    ctx.beginPath();
+    ctx.arc(x, y, 21 * s, 0, 7);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x - 6 * s, y + 10 * s);
+    ctx.quadraticCurveTo(x - 13 * s, y - 12 * s, x, y - 13 * s);
+    ctx.quadraticCurveTo(x + 13 * s, y - 12 * s, x + 6 * s, y + 10 * s);
+    ctx.closePath();
+    ctx.fillStyle = '#ffb14d';
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ctx.fillStyle = '#fff2b8';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 4 * s, 4 * s, 5 * s, 0, 0, 7);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+// 행사 글자: 1분 전부터 하늘에 큰 시계, 정각에 인사
+export function drawFestText(ctx: Ctx, T: number, year: number, t: number) {
+  if (T >= -60 && T < 0) {
+    const n = Math.ceil(-T);
+    const f = -T - Math.floor(-T); // 1 → 0
+    const last = n <= 10;
+    const size = last ? 150 * (1 + Math.max(0, f - 0.8) * 1.6) : 84;
+    if (!last) txt(ctx, `${year}년까지`, 400, 96, 24, '#ffffff', 'center', INK, 'title', 7);
+    txt(ctx, String(n), 400, last ? 225 : 185, size, last ? '#ff6b9a' : '#ffd84d', 'center', INK, 'title', last ? 16 : 11);
+  } else if (T >= 0 && T < 25) {
+    const pop = 1 + Math.max(0, 0.3 - T) * 1.5;
+    ctx.globalAlpha = clamp((25 - T) / 1.5);
+    txt(ctx, 'HAPPY NEW YEAR', 400, 122, 58 * pop, '#ffffff', 'center', INK, 'title', 13);
+    txt(ctx, String(year), 400, 222 + Math.sin(t * 3) * 4, 104 * pop, '#ffd84d', 'center', INK, 'title', 16);
+    ctx.globalAlpha = 1;
+  }
 }
 function disc(ctx: Ctx, x: number, y: number, r: number, color: string) {
   ctx.beginPath();
@@ -292,9 +529,9 @@ function disc(ctx: Ctx, x: number, y: number, r: number, color: string) {
   ctx.stroke();
 }
 
-// 빨랫줄에 걸린 선생님 사진과 꼬마전구. 화면 좌표
-export function drawPhotos(ctx: Ctx, ts: Teacher[], t: number, dark: number, colors: string[]) {
-  const [x0, x1, top] = [372, 690, 214];
+// 빨랫줄에 걸린 선생님 사진, 청사초롱, 행사 꾸미기. 고원 좌표 (카메라만큼 옮긴 화면 크기)
+export function drawPhotos(ctx: Ctx, ts: Teacher[], t: number, dark: number, fest: { on: boolean; year: number }) {
+  const [x0, x1, top] = [1070, 1388, 214];
   const sag = (x: number) => top + Math.sin(((x - x0) / (x1 - x0)) * Math.PI) * 13;
   ctx.lineWidth = 2.5;
   ctx.strokeStyle = INK;
@@ -344,29 +581,114 @@ export function drawPhotos(ctx: Ctx, ts: Teacher[], t: number, dark: number, col
     ctx.stroke();
     ctx.restore();
   });
-  // 꼬마전구: 왼쪽 나무에서 사진 기둥까지
-  const wire = (f: number) => [60 + f * (x0 - 60), 262 + (top - 272) * f + Math.sin(f * Math.PI) * 34];
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  for (let f = 0; f <= 1.001; f += 0.04) ctx.lineTo(wire(f)[0], wire(f)[1]);
-  ctx.stroke();
-  for (let i = 1; i < 14; i++) {
-    const [x, y] = wire(i / 14);
-    const c = colors[i % colors.length];
-    if (dark > 0.2) {
-      ctx.globalAlpha = dark * (0.3 + 0.12 * Math.sin(t * 3 + i * 2));
-      ctx.fillStyle = c;
+  // 청사초롱 줄. 가운데는 해가 보이게 비워 둔다
+  const pole = (x: number, y: number) => {
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(x - 4, y, 8, 326 - y, 3);
+    ctx.fillStyle = '#c98d4f';
+    ctx.fill();
+    ctx.stroke();
+  };
+  ctx.strokeStyle = INK;
+  for (const x of [400, MID - 148, MID + 148]) pole(x, 206);
+  for (const [a, b, n] of [[400, MID - 148, 8], [MID + 148, x0, 5]]) {
+    const at = (f: number) => [a + f * (b - a), 212 + Math.sin(f * Math.PI) * 26];
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    for (let f = 0; f <= 1.001; f += 0.05) ctx.lineTo(at(f)[0], at(f)[1]);
+    ctx.stroke();
+    for (let i = 1; i < n; i++) {
+      const [x, y] = at(i / n);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(Math.sin(t * 1.4 + i) * 0.09);
+      if (dark > 0.2) {
+        ctx.globalAlpha = dark * (0.3 + 0.08 * Math.sin(t * 3 + i * 2));
+        ctx.fillStyle = '#ffcf70';
+        ctx.beginPath();
+        ctx.arc(0, 16, 24, 0, 7);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      ctx.lineWidth = 1.8;
+      for (const [y0, c] of [[5, '#ff5d6e'], [16, '#4c8dff']] as const) {
+        ctx.beginPath();
+        ctx.roundRect(-9, y0, 18, 11, y0 === 5 ? [6, 6, 0, 0] : [0, 0, 6, 6]);
+        ctx.fillStyle = c;
+        ctx.fill();
+        ctx.stroke();
+      }
       ctx.beginPath();
-      ctx.arc(x, y + 6, 13, 0, 7);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, 5);
+      ctx.moveTo(0, 27);
+      ctx.lineTo(0, 35);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+  if (fest.on) {
+    // 떡국 가게
+    const [x, y] = [470, 372];
+    ctx.lineWidth = 2.5;
+    for (const k of [-46, 40]) {
+      ctx.beginPath();
+      ctx.rect(x + k, y - 66, 6, 66);
+      ctx.fillStyle = '#c98d4f';
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.roundRect(x - 50, y - 27, 100, 27, 3);
+    ctx.fillStyle = '#e0a868';
+    ctx.fill();
+    ctx.stroke();
+    for (let i = 0; i < 6; i++) {
+      ctx.beginPath();
+      ctx.roundRect(x - 57 + i * 19, y - 82, 19, 24, [0, 0, 9, 9]);
+      ctx.fillStyle = i % 2 ? '#ffffff' : '#ff6b7e';
+      ctx.fill();
+      ctx.stroke();
+    }
+    txt(ctx, '떡국', x, y - 8, 17, '#ffffff', 'center', INK, 'title', 5);
+    for (const k of [-26, 0, 26]) {
+      ctx.beginPath();
+      ctx.arc(x + k, y - 34, 9, 0, Math.PI);
+      ctx.closePath();
+      ctx.fillStyle = '#fffdf7';
+      ctx.fill();
+      ctx.stroke();
+      const f = (t * 0.6 + k * 0.1 + 9) % 1;
+      ctx.globalAlpha = 0.7 * (1 - f);
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(x + k + Math.sin(t * 3 + k) * 2, y - 38 - f * 16, 3 + f * 3, 0, 7);
       ctx.fill();
       ctx.globalAlpha = 1;
     }
+    // 전망대 앞 행사 이름표
     ctx.beginPath();
-    ctx.ellipse(x, y + 6, 4, 5.5, 0, 0, 7);
-    ctx.fillStyle = c;
+    ctx.roundRect(MID - 92, 384, 184, 30, 6);
+    ctx.fillStyle = '#ff6b7e';
     ctx.fill();
-    ctx.lineWidth = 1.6;
     ctx.stroke();
+    txt(ctx, `${fest.year} 해맞이 축제`, MID, 406, 20, '#ffffff', 'center', INK, 'title', 5);
+    for (const k of [-1, 1])
+      for (let i = 0; i < 3; i++) {
+        const [bx, by] = [MID + k * (104 + i * 11), 352 - i * 13 + (i % 2) * 20 + Math.sin(t * 1.6 + i + k) * 3];
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(MID + k * 96, 400);
+        ctx.quadraticCurveTo(bx, by + 30, bx, by + 11);
+        ctx.stroke();
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(bx, by, 9, 11, 0, 0, 7);
+        ctx.fillStyle = ['#ffd84d', '#4c9bff', '#3dbf6e'][i];
+        ctx.fill();
+        ctx.stroke();
+      }
   }
 }
 
@@ -421,50 +743,31 @@ export function drawFire(ctx: Ctx, t: number, dark: number) {
   ctx.globalAlpha = 1;
 }
 
-// 앞에서 본 사람: 머리(직업 그림) + 몸 + 다리. (x, y) 는 몸 가운데
+// 앞에서 본 사람: 직업 그림 그대로에 발만 달았다. (x, y) 는 몸 가운데
 export function drawStand(ctx: Ctx, job: string, color: string, x: number, y: number, s: number, t: number, walk: boolean, left: boolean, alpha: number, spin: number) {
-  const swing = walk ? Math.sin(t * 15) : 0;
-  const hop = walk ? Math.abs(swing) * 3 : Math.sin(t * 2.6 + x * 0.01) * 0.9;
+  const w = walk ? Math.sin(t * 14) : 0;
+  const hop = walk ? Math.abs(w) * 6 : 0;
+  const breath = walk ? 0 : Math.sin(t * 2.8 + x * 0.01) * 0.02;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(s, s);
   ctx.globalAlpha = alpha;
   ctx.beginPath();
-  ctx.ellipse(0, 40, 22, 6.5, 0, 0, 7);
-  ctx.fillStyle = 'rgba(43,34,51,0.25)';
+  ctx.ellipse(0, 28, 24 - hop * 0.7, 6.5, 0, 0, 7);
+  ctx.fillStyle = 'rgba(43,34,51,0.28)';
   ctx.fill();
+  ctx.lineWidth = 2.6;
   ctx.strokeStyle = INK;
-  ctx.lineCap = 'round';
-  ctx.lineWidth = 3;
   for (const k of [-1, 1]) {
-    const f = swing * k;
     ctx.beginPath();
-    ctx.ellipse(k * 6.5 + f * 5, 37 - Math.max(0, f) * 6, 6.5, 4.5, 0, 0, 7);
+    ctx.ellipse(k * 8, 24 - Math.max(0, w * k) * 8, 7, 4.6, 0, 0, 7);
     ctx.fillStyle = '#3a3350';
     ctx.fill();
     ctx.stroke();
   }
   ctx.translate(0, -hop);
-  ctx.rotate(spin);
-  for (const k of [-1, 1]) {
-    ctx.beginPath();
-    ctx.ellipse(k * 14, 21 - swing * k * 4, 4.6, 6, k * -0.4, 0, 7);
-    ctx.fillStyle = '#ffe0c2';
-    ctx.fill();
-    ctx.stroke();
-  }
-  ctx.beginPath();
-  ctx.roundRect(-11.5, 6, 23, 28, [8, 8, 10, 10]);
-  ctx.fillStyle = color;
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,0.8)';
-  ctx.beginPath();
-  ctx.moveTo(-6, 12);
-  ctx.lineTo(6, 12);
-  ctx.lineTo(0, 21);
-  ctx.fill();
-  drawArt(ctx, playerArt(job, color, 0, true), 0, -8, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 1.32, flip: left, alpha });
+  ctx.rotate(spin + w * 0.07);
+  drawArt(ctx, playerArt(job, color, 0, true), 0, 0, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 1.65, sx: 1 - breath, sy: 1 + breath, flip: left, alpha });
   ctx.restore();
   ctx.globalAlpha = 1;
 }

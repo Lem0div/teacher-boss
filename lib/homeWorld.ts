@@ -21,6 +21,7 @@ export type HomeState = {
   dance?: boolean;
   still?: boolean; // 시간 정지
   sun?: number; // 해돋이 미리 보기 (0~1)
+  ny?: number; // 신년 행사 미리 보기 (정각에서 몇 초 지났나)
   speed?: number;
   game: { k: string; name: string; ready: number; left: number; it: string; over: boolean; stars: [number, number, number, number][]; red?: boolean; tiles?: string; who?: string[]; chairs?: [number, number, number][]; hot?: number } | null;
   shots: [number, number, number, number, number, number, string, string][];
@@ -166,7 +167,7 @@ export function createHomeWorld() {
       ctx.strokeStyle = 'rgba(255,255,255,0.85)';
       ctx.lineWidth = 5;
       ctx.beginPath();
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < 32; i++) {
         const x = (i * 211) % (W - 80);
         const y = GROUND + 40 + ((i * 137) % (H - GROUND - 80));
         ctx.moveTo(x, y + 26);
@@ -399,7 +400,7 @@ export function createHomeWorld() {
     floats = floats.filter((f) => f.t < 1);
   }
   // 불 끄기: 사람 둘레만 밝다
-  function dark(ctx: Ctx, people: { x: number; y: number }[]) {
+  function dark(ctx: Ctx, people: { x: number; y: number }[], cam: number) {
     if (!st?.dark) return;
     if (!night) {
       night = document.createElement('canvas');
@@ -420,9 +421,9 @@ export function createHomeWorld() {
       c.fillStyle = g;
       c.fillRect(x - r, y - r, r * 2, r * 2);
     };
-    for (const p of people) hole(p.x * Z, p.y * Z, 95);
-    for (const s of st.shots.slice(0, 60)) hole(s[0] * Z, s[1] * Z, 26);
-    if (st.ball) hole(ball.x * Z, ball.y * Z, 40);
+    for (const p of people) hole((p.x - cam) * Z, p.y * Z, 95);
+    for (const s of st.shots.slice(0, 60)) hole((s[0] - cam) * Z, s[1] * Z, 26);
+    if (st.ball) hole((ball.x - cam) * Z, ball.y * Z, 40);
     ctx.drawImage(night, 0, 0);
   }
   function hud(ctx: Ctx, dt: number) {
