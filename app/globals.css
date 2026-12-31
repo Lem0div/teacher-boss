@@ -2291,3 +2291,98 @@ b {
   margin-left: 6px;
   opacity: 0.7;
 }
+
+/* 기념일 카운트다운 (components/Holiday.tsx). 클릭은 전부 아래로 지나간다 */
+.holiday {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  overflow: hidden;
+  pointer-events: none;
+}
+.holiday canvas {
+  position: absolute;
+  inset: 0;
+}
+.hol-pill {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 14px;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  background: var(--yellow);
+  box-shadow: 2px 3px 0 var(--ink);
+  color: var(--ink);
+  font: 16px var(--title);
+  white-space: nowrap;
+}
+.hol-pill b {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.hol-pill.hot {
+  background: var(--pink);
+  color: #fff;
+}
+.hol-big {
+  position: absolute;
+  top: 34%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: var(--yellow);
+  font: min(40vw, 240px) / 1 var(--title);
+  -webkit-text-stroke: 14px var(--ink);
+  paint-order: stroke fill;
+  animation: hol-pop 0.35s ease-out;
+}
+.hol-big.word {
+  color: #fff;
+  font-size: min(8.4vw, 96px);
+  -webkit-text-stroke-width: min(1.6vw, 14px);
+}
+.hol-big small {
+  display: block;
+  color: var(--yellow);
+  font-size: 1.6em;
+}
+@keyframes hol-pop {
+  from {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+/* 싸우는 중에는 작게 위쪽에 */
+body:has(.battle.playing) .hol-big {
+  top: 22%;
+  font-size: 80px;
+  -webkit-text-stroke-width: 8px;
+  opacity: 0.85;
+}
+body:has(.battle.playing) .hol-big.word {
+  font-size: min(8vw, 44px);
+  animation: hol-gone 0.6s 5s forwards;
+}
+@keyframes hol-gone {
+  to {
+    opacity: 0;
+  }
+}
+@media (max-width: 860px), (pointer: coarse) and (max-height: 500px) {
+  .hol-pill {
+    top: env(safe-area-inset-top);
+    padding: 1px 10px;
+    border-top: 0;
+    border-width: 2px;
+    border-radius: 0 0 10px 10px;
+    box-shadow: none;
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hol-big {
+    animation: none;
+  }
+}

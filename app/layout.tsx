@@ -1,4 +1,5 @@
 import './globals.css';
+import Holiday from '@/components/Holiday';
 import { Gowun_Dodum, Jua } from 'next/font/google';
 
 // 제목·숫자·캔버스 글씨: 주아(둥글둥글 카툰체) / 본문: 고운돋움 (둘 다 SIL OFL, 빌드할 때 받아서 같이 배포됨)
@@ -11,7 +12,10 @@ export const viewport = { width: 'device-width', initialScale: 1, viewportFit: '
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ko" className={`${jua.variable} ${gowun.variable}`}>
-      <body>{children}</body>
+      <body>
+        {children}
+        <Holiday />
+      </body>
     </html>
   );
 }
