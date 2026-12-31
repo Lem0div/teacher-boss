@@ -502,6 +502,22 @@ export function drawLanterns(ctx: Ctx, t: number, n: number, alpha: number) {
   }
   ctx.globalAlpha = 1;
 }
+// 하늘 가운데의 큰 시계 (한국 시간). 1분 전부터 25초 뒤까지는 행사 글자가 대신 나온다
+export function drawClock(ctx: Ctx, now: number, fest: { t: number; on: boolean; year: number; rise: number }) {
+  if (fest.t >= -60 && fest.t < 25) return;
+  const two = (n: number) => String(n).padStart(2, '0');
+  const hms = (s: number) => `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(Math.floor(s) % 60)}`;
+  const day = (now + 9 * 3600000) % 86400000;
+  // 숫자마다 자리를 정해 둬서 초가 바뀌어도 흔들리지 않는다
+  let x = 400 - (6 * 50 + 2 * 26) / 2;
+  for (const ch of hms(day / 1000)) {
+    const w = ch === ':' ? 26 : 50;
+    txt(ctx, ch, x + w / 2, ch === ':' ? 88 : 94, 82, '#ffffff', 'center', INK, 'title', 12);
+    x += w;
+  }
+  const left = fest.t < 0 ? -fest.t : -fest.rise;
+  if (fest.on && left > 0) txt(ctx, `${fest.t < 0 ? `${fest.year}년까지` : '첫 해돋이까지'} ${hms(Math.ceil(left))}`, 400, 126, 23, '#ffd84d', 'center', INK, 'title', 6);
+}
 // 행사 글자: 1분 전부터 하늘에 큰 시계, 정각에 인사
 export function drawFestText(ctx: Ctx, T: number, year: number, t: number) {
   if (T >= -60 && T < 0) {

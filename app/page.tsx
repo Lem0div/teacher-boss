@@ -11,7 +11,7 @@ import Roll, { type Perk } from '@/shared/roll';
 import { BASIC_ICON, slotIcon, INK, tinted, txt, devTag, dashPips } from '@/lib/art';
 import Touch, { isTouch } from '@/components/Touch';
 import { createHomeWorld, type HomeState } from '@/lib/homeWorld';
-import { PREVIEW_RISE, drawFestText, drawFire, drawFireworks, drawLanterns, drawMeadow, drawPhotos, drawStand, far, festival, fireAt, fy, gy } from '@/lib/meadow';
+import { PREVIEW_RISE, drawClock, drawFestText, drawFire, drawFireworks, drawLanterns, drawMeadow, drawPhotos, drawStand, far, festival, fireAt, fy, gy } from '@/lib/meadow';
 import { HOME_CD, createHomeFx, drawHomeSlot, homeIcon, specOf, type SkillKey } from '@/lib/homeFx';
 import { bindKeys, bindText, drawLook, keyChar, type Bind } from '@/lib/looks';
 import CodePane, { type CodeOut } from '@/components/CodePane';
@@ -955,6 +955,7 @@ export default function LobbyPage() {
         ctx.restore();
         world.dark(ctx, everyone(), cam);
         ctx.restore();
+        drawClock(ctx, now0, fest);
         drawFestText(ctx, fest.t, fest.year, s);
         world.hud(ctx, dt);
 
