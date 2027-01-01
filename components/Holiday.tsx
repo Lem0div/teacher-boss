@@ -2,12 +2,10 @@
 // 화면 맨 위의 기념일 카운트다운. 실제 한국 시간으로 간다. 기념일을 늘리려면 DAYS 에 한 줄 더 적는다
 import { useEffect, useRef, useState } from 'react';
 import { sfx } from '@/lib/sound';
-import { sunrise } from '@/lib/sun';
 
-const DAYS = [{ month: 1, day: 1, name: (y: number) => `${y} 신년`, title: 'HAPPY NEW YEAR', sub: (y: number) => `${y}년 새해 복 많이 받아!`, sun: true }]; // sun: 그날 첫 해돋이도 센다
+const DAYS = [{ month: 1, day: 1, name: (y: number) => `${y} 신년`, title: 'HAPPY NEW YEAR', sub: (y: number) => `${y}년 새해 복 많이 받아!` }];
 const BEFORE = 30; // 며칠 전부터 보일지
 const PARTY = 15; // 불꽃놀이 (초)
-const SUN = 600; // 해가 뜬 다음 '첫 해' 를 띄워 둘 시간 (초)
 const DAY = 86400000;
 const KST = 9 * 3600000;
 const COLORS = ['#ff6b9a', '#ffd84d', '#4c9bff', '#3dbf6e', '#9b6bff', '#ff9d3c'];
@@ -81,28 +79,21 @@ export default function Holiday() {
   }, []);
   const q = now ? find(now) : undefined;
   const left = q ? Math.ceil((q.at - now) / 1000) : NaN;
-  const sun = q && q.d.sun && left <= -PARTY ? Math.ceil((sunrise(q.at + 3600000) - now) / 1000) : NaN; // 해돋이까지
   useEffect(() => {
     if (left > 0 && left <= 10) sfx('pop', left <= 3 ? 1.4 : 1);
     if (left === 0) sfx('jingle');
-    if (sun === 0) sfx('jingle');
-  }, [left, sun]);
+  }, [left]);
   if (!q) return null;
   const two = (n: number) => String(n).padStart(2, '0');
-  const clock = (s: number) => `${s >= 86400 ? `${Math.floor(s / 86400)}일 ` : ''}${two(Math.floor(s / 3600) % 24)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+  const days = Math.floor(left / 86400);
+  const clock = `${days ? `${days}일 ` : ''}${two(Math.floor(left / 3600) % 24)}:${two(Math.floor(left / 60) % 60)}:${two(left % 60)}`;
   return (
     <div className="holiday">
-      <div className={`hol-pill${left <= 60 && !(sun > 60) ? ' hot' : ''}`} role="timer">
+      <div className={`hol-pill${left <= 60 ? ' hot' : ''}`} role="timer">
         {left > 0 ? (
           <>
-            {q.d.name(q.y)}까지 <b>{clock(left)}</b>
+            {q.d.name(q.y)}까지 <b>{clock}</b>
           </>
-        ) : sun > 0 ? (
-          <>
-            {q.y} 첫 해돋이까지 <b>{clock(sun)}</b>
-          </>
-        ) : sun > -SUN ? (
-          `${q.y}년 첫 해가 떴다! 소원 빌자`
         ) : (
           q.d.sub(q.y)
         )}

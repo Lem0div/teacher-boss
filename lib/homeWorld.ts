@@ -3,7 +3,6 @@ import { BASIC_ICON, BOSS_BOX, INK, bossArt, drawArt, drawDrop, iconArt, spiky, 
 import { createEffects } from './effects';
 import { type Tags, drawTag, drawBubble, drawLook, drawSummon, type Bubbles } from './looks';
 import { sfx } from './sound';
-import { GROUND, K, fa, far, fy } from './meadow';
 import Room from '@/shared/room';
 
 type Ctx = CanvasRenderingContext2D;
@@ -20,8 +19,6 @@ export type HomeState = {
   flip?: boolean;
   dance?: boolean;
   still?: boolean; // 시간 정지
-  sun?: number; // 해돋이 미리 보기 (0~1)
-  ny?: number; // 신년 행사 미리 보기 (정각에서 몇 초 지났나)
   speed?: number;
   game: { k: string; name: string; ready: number; left: number; it: string; over: boolean; stars: [number, number, number, number][]; red?: boolean; tiles?: string; who?: string[]; chairs?: [number, number, number][]; hot?: number } | null;
   shots: [number, number, number, number, number, number, string, string][];
@@ -30,29 +27,10 @@ export type HomeState = {
 type Burst = (x: number, y: number, n: number, colors: string[], sp?: number) => void;
 type Float = { x: number; y: number; text: string; color: string; size: number; t: number };
 const RED = '#e8475f';
-const { W, H, TOP, TILE, GOAL, FINISH, Z } = Room;
+const { W, H, BOARD, TOP, TILE, GOAL, FINISH, Z } = Room;
 const COLS = Math.floor(W / TILE);
 const TILE_COLORS = ['#ff6b9a', '#4c9bff', '#ffd84d', '#3dbf6e', '#9b6bff', '#ff9f1c', '#4cc9f0', '#c98d4f'];
 export const tileColor = (i: number) => TILE_COLORS[i % TILE_COLORS.length];
-
-// 서버의 자리를 앞에서 본 자리로 바꾼다 (사건마다 세로 위치가 몇 번째 칸인지)
-const EV_Y: Record<string, number[]> = { hit: [3], ko: [3], star: [3], tag: [3], caught: [3], fx: [4], bhit: [2], boom: [2], del: [2], win: [2], kick: [2], cut: [2], cboom: [2], ray: [2], fw: [2], warp: [2, 4] };
-const front = (s: HomeState): HomeState => ({
-  ...s,
-  boss: s.boss && { ...s.boss, y: fy(s.boss.y) },
-  units: s.units?.map((u) => [u[0], u[1], fy(u[2]), u[3], u[4], u[5], u[6]]),
-  ball: s.ball && [s.ball[0], fy(s.ball[1]), s.ball[2], s.ball[3], s.ball[4]],
-  game: s.game && { ...s.game, stars: s.game.stars.map((q) => [q[0], fy(q[1]), q[2], q[3]]), chairs: s.game.chairs?.map((q) => [q[0], fy(q[1]), q[2]]) },
-  shots: s.shots.map((q) => [q[0], fy(q[1]), q[2], q[3] * K, q[4], q[5], q[6], q[7]]),
-  ev: s.ev.map((e) => {
-    const ys = EV_Y[String(e[0])];
-    if (!ys) return e;
-    const q = [...e];
-    for (const i of ys) q[i] = fy(Number(q[i]));
-    if (e[0] === 'cut' || e[0] === 'ray') q[3] = fa(Number(q[3]));
-    return q;
-  }),
-});
 
 export function createHomeWorld() {
   let st: HomeState | null = null;
@@ -68,8 +46,7 @@ export function createHomeWorld() {
   let rings: { x: number; y: number; r: number; color: string; t: number }[] = [];
   let night: HTMLCanvasElement | null = null;
 
-  function recv(raw: HomeState, me: string, burst: Burst, posOf: (id: string) => { x: number; y: number } | undefined, out: (text: string, bad: boolean) => void, driving: () => void) {
-    const s = front(raw);
+  function recv(s: HomeState, me: string, burst: Burst, posOf: (id: string) => { x: number; y: number } | undefined, out: (text: string, bad: boolean) => void, driving: () => void) {
     st = s;
     at = performance.now();
     if (!s.boss) boss.init = false;
@@ -159,17 +136,17 @@ export function createHomeWorld() {
     if (!st) return;
     if (st.pvp) {
       ctx.fillStyle = `rgba(232,71,95,${0.05 + 0.03 * Math.sin(t * 3)})`;
-      ctx.fillRect(0, GROUND, W, H - GROUND);
+      ctx.fillRect(0, BOARD, W, H - BOARD);
     }
     if (st.ice) {
       ctx.fillStyle = 'rgba(120,205,255,0.28)';
-      ctx.fillRect(0, GROUND, W, H - GROUND);
+      ctx.fillRect(0, BOARD + 4, W, H - BOARD);
       ctx.strokeStyle = 'rgba(255,255,255,0.85)';
       ctx.lineWidth = 5;
       ctx.beginPath();
-      for (let i = 0; i < 32; i++) {
+      for (let i = 0; i < 16; i++) {
         const x = (i * 211) % (W - 80);
-        const y = GROUND + 40 + ((i * 137) % (H - GROUND - 80));
+        const y = BOARD + 40 + ((i * 137) % (H - BOARD - 80));
         ctx.moveTo(x, y + 26);
         ctx.lineTo(x + 46, y);
       }
@@ -182,20 +159,20 @@ export function createHomeWorld() {
         if (c < 0) continue;
         ctx.globalAlpha = 0.5;
         ctx.fillStyle = tileColor(c);
-        ctx.fillRect((i % COLS) * TILE + 2, fy(TOP + Math.floor(i / COLS) * TILE) + 30, TILE - 4, TILE * K - 2);
+        ctx.fillRect((i % COLS) * TILE + 2, TOP + Math.floor(i / COLS) * TILE + 2, TILE - 4, TILE - 4);
         ctx.globalAlpha = 1;
       }
     if (g?.k === 'light') {
       if (g.red) {
         ctx.fillStyle = 'rgba(232,71,95,0.16)';
-        ctx.fillRect(0, GROUND, W, H - GROUND);
+        ctx.fillRect(0, BOARD, W, H - BOARD);
       }
-      for (let y = GROUND + 10, i = 0; y < H; y += 24, i++)
+      for (let y = BOARD + 4, i = 0; y < H; y += 24, i++)
         for (let q = 0; q < 2; q++) {
           ctx.fillStyle = (i + q) % 2 ? INK : '#ffffff';
           ctx.fillRect(FINISH + q * 24, y, 24, 24);
         }
-      drawArt(ctx, bossArt('korean', '#ff6b8a', g.red ? 1 : 0), FINISH + 100, fy(700), BOSS_BOX.cx, BOSS_BOX.cy, { scale: g.red ? 1.5 : 1.3, rot: g.red ? 0 : Math.sin(t * 4) * 0.1 });
+      drawArt(ctx, bossArt('korean', '#ff6b8a', g.red ? 1 : 0), FINISH + 100, 760, BOSS_BOX.cx, BOSS_BOX.cy, { scale: g.red ? 1.5 : 1.3, rot: g.red ? 0 : Math.sin(t * 4) * 0.1 });
     }
     for (const [x, y, by] of g?.chairs || []) {
       ctx.globalAlpha = by ? 0.45 : 1;
@@ -212,64 +189,45 @@ export function createHomeWorld() {
     }
     if (st.ball) goals(ctx);
     for (const [x, y, big, id] of st.game?.stars || []) drawArt(ctx, iconArt('star'), x, y + Math.sin(t * 4 + id) * 3, 12, 12, { scale: big ? 2.6 : 1.7, rot: Math.sin(t * 2 + id) * 0.25 });
-  }
-  // 사람과 앞뒤 순서를 맞춰서 그릴 것: 소환한 것과 선생님
-  function things(t: number, dt: number) {
-    const out: { y: number; draw: (ctx: Ctx) => void }[] = [];
-    if (!st) return out;
-    const s = st;
     const seen = new Set<number>();
     const ku = 1 - Math.exp(-dt * 16);
-    for (const [id, x, y, r, look, foe, hp] of s.units || []) {
+    for (const [id, x, y, r, look, foe, hp] of st.units || []) {
       seen.add(id);
       const u = units.get(id) || { x, y };
       units.set(id, u);
       if (Math.hypot(x - u.x, y - u.y) > 260) Object.assign(u, { x, y });
       u.x += (x - u.x) * ku;
       u.y += (y - u.y) * ku;
-      out.push({
-        y: u.y,
-        draw: (ctx) => {
-          tinted(s.tints?.[`u:${id}`], () => drawSummon(ctx, look, u.x, u.y, r * 1.3 * far(u.y), s.still ? id : t, id, foe && s.pvp ? hp / 100 : 1, !foe));
-          if (s.dance) txt(ctx, '♪', u.x + 26, u.y - 40 - Math.abs(Math.sin(t * 6 + id)) * 14, 30, '#ff6b9a', 'center', '#fff', 'title', 6);
-        },
-      });
+      tinted(st.tints?.[`u:${id}`], () => drawSummon(ctx, look, u.x, u.y, r * 1.3, st!.still ? id : t, id, foe && st!.pvp ? hp / 100 : 1, !foe));
+      if (st.dance) txt(ctx, '♪', u.x + 26, u.y - 40 - Math.abs(Math.sin(t * 6 + id)) * 14, 30, '#ff6b9a', 'center', '#fff', 'title', 6);
     }
     for (const id of units.keys()) if (!seen.has(id)) units.delete(id);
-    const b = s.boss;
-    if (!b) return out;
+    const b = st.boss;
+    if (!b) return;
+    const z = b.size || 1;
     if (!boss.init) Object.assign(boss, { x: b.x, y: b.y, init: true });
     const k = 1 - Math.exp(-dt * 14);
     boss.x += (b.x - boss.x) * k;
     boss.y += (b.y - boss.y) * k;
-    const z = (b.size || 1) * far(boss.y);
-    out.push({
-      y: boss.y + 40 * z,
-      draw: (ctx) => {
-        ctx.beginPath();
-        ctx.ellipse(boss.x, boss.y + 70 * z, 62 * z, 16 * z, 0, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(43,34,51,0.25)';
-        ctx.fill();
-        const sway = Math.sin(t * (s.dance ? 9 : 5)) * (s.dance ? 0.35 : 0.03);
-        tinted(s.tints?.b, () => {
-          if (b.look) drawLook(ctx, b.look, boss.x, boss.y, 60 * z, t, sway);
-          else drawArt(ctx, bossArt(b.id, b.color, s.pvp ? 1 : 0), boss.x, boss.y + Math.sin(t * 5) * 4, BOSS_BOX.cx, BOSS_BOX.cy, { scale: 1.5 * z, rot: sway });
-        });
-        txt(ctx, b.name, boss.x, boss.y - 104 * z, 25, b.color, 'center', '#fff', 'title', 7);
-        if (s.pvp) bar(ctx, boss.x, boss.y - 104 * z + 10, 130, b.hp, RED);
-      },
+    ctx.beginPath();
+    ctx.ellipse(boss.x, boss.y + 70 * z, 62 * z, 16 * z, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(43,34,51,0.2)';
+    ctx.fill();
+    const sway = Math.sin(t * (st.dance ? 9 : 5)) * (st.dance ? 0.35 : 0.03);
+    tinted(st.tints?.b, () => {
+    if (b.look) drawLook(ctx, b.look, boss.x, boss.y, 60 * z, t, sway);
+    else drawArt(ctx, bossArt(b.id, b.color, st!.pvp ? 1 : 0), boss.x, boss.y + Math.sin(t * 5) * 4, BOSS_BOX.cx, BOSS_BOX.cy, { scale: 1.5 * z, rot: sway });
     });
-    return out;
+    txt(ctx, b.name, boss.x, boss.y - 104 * z, 25, b.color, 'center', '#fff', 'title', 7);
+    if (st.pvp) bar(ctx, boss.x, boss.y - 104 * z + 10, 130, b.hp, RED);
   }
   function goals(ctx: Ctx) {
     for (const [x, color] of [[0, '#4c9bff'], [W - 26, RED]] as const) {
       ctx.fillStyle = 'rgba(255,255,255,0.75)';
-      const y = fy(GOAL.y - GOAL.h / 2) - 60; // 골대는 서 있으니까 위로 더 높게
-      const h = GOAL.h * K + 90;
-      ctx.fillRect(x, y, 26, h);
+      ctx.fillRect(x, GOAL.y - GOAL.h / 2, 26, GOAL.h);
       ctx.lineWidth = 7;
       ctx.strokeStyle = color;
-      ctx.strokeRect(x, y, 26, h);
+      ctx.strokeRect(x, GOAL.y - GOAL.h / 2, 26, GOAL.h);
     }
   }
   function drawBall(ctx: Ctx, dt: number) {
@@ -400,7 +358,7 @@ export function createHomeWorld() {
     floats = floats.filter((f) => f.t < 1);
   }
   // 불 끄기: 사람 둘레만 밝다
-  function dark(ctx: Ctx, people: { x: number; y: number }[], cam: number) {
+  function dark(ctx: Ctx, people: { x: number; y: number }[]) {
     if (!st?.dark) return;
     if (!night) {
       night = document.createElement('canvas');
@@ -421,9 +379,9 @@ export function createHomeWorld() {
       c.fillStyle = g;
       c.fillRect(x - r, y - r, r * 2, r * 2);
     };
-    for (const p of people) hole((p.x - cam) * Z, p.y * Z, 95);
-    for (const s of st.shots.slice(0, 60)) hole((s[0] - cam) * Z, s[1] * Z, 26);
-    if (st.ball) hole((ball.x - cam) * Z, ball.y * Z, 40);
+    for (const p of people) hole(p.x * Z, p.y * Z, 95);
+    for (const s of st.shots.slice(0, 60)) hole(s[0] * Z, s[1] * Z, 26);
+    if (st.ball) hole(ball.x * Z, ball.y * Z, 40);
     ctx.drawImage(night, 0, 0);
   }
   function hud(ctx: Ctx, dt: number) {
@@ -447,5 +405,5 @@ export function createHomeWorld() {
     }
   }
   const note = (x: number, y: number, text: string, bad: boolean) => void (floats.length < 60 && floats.push({ x, y, text: text.slice(0, 40), color: bad ? RED : INK, size: 22, t: 0 }));
-  return { note, recv, under, things, person, over, dark, hud, state: () => st, reset: () => (st = null) };
+  return { note, recv, under, person, over, dark, hud, state: () => st, reset: () => (st = null) };
 }

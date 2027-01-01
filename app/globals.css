@@ -2386,8 +2386,3 @@ body:has(.battle.playing) .hol-big.word {
     animation: none;
   }
 }
-/* 로비에서는 고원 하늘에 카운트다운과 불꽃놀이가 나온다 (lib/meadow.ts) */
-body:has(.room-view) .hol-big,
-body:has(.room-view) .holiday canvas {
-  display: none;
-}

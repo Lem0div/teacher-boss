@@ -1,6 +1,6 @@
 // shared/movement.js (CommonJS) 를 클라이언트 TS에서 쓰기 위한 타입
 export type MoveInput = { up: boolean; down: boolean; left: boolean; right: boolean };
-export type Mover = { x: number; y: number; moveT: number; dashLeft: number; dashDx: number; dashDy: number; vy?: number; maxX?: number };
+export type Mover = { x: number; y: number; moveT: number; dashLeft: number; dashDx: number; dashDy: number; vy?: number };
 
 declare const Movement: {
   W: number;

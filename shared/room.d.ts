@@ -1,7 +1,6 @@
 declare const Room: {
   Z: number;
   W: number;
-  VIEW: number;
   H: number;
   BOARD: number;
   TOP: number;

@@ -8,10 +8,9 @@ import { useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
 import { createSocket } from '@/lib/socket';
 import Roll, { type Perk } from '@/shared/roll';
-import { BASIC_ICON, slotIcon, INK, tinted, txt, devTag, dashPips } from '@/lib/art';
+import { BASIC_ICON, slotIcon, BOSS_BOX, INK, PLAYER_BOX, bossArt, drawArt, paper, playerArt, tinted, txt, devTag, dashPips } from '@/lib/art';
 import Touch, { isTouch } from '@/components/Touch';
 import { createHomeWorld, type HomeState } from '@/lib/homeWorld';
-import { PREVIEW_RISE, drawBoard, drawFire, drawFireworks, drawLanterns, drawMeadow, drawPhotos, drawStand, far, festival, fireAt, fy, gy } from '@/lib/meadow';
 import { HOME_CD, createHomeFx, drawHomeSlot, homeIcon, specOf, type SkillKey } from '@/lib/homeFx';
 import { bindKeys, bindText, drawLook, keyChar, type Bind } from '@/lib/looks';
 import CodePane, { type CodeOut } from '@/components/CodePane';
@@ -24,7 +23,7 @@ import { DIFF_COLOR, sec, type Config, type Diff, type Job, type LeaderRow, type
 type LobbyPlayer = { id: string; name: string; dev?: boolean; x: number; y: number; color: string; job: string; ep?: number; hp?: number; dead?: number; inv?: number; out?: boolean; pts?: number; size?: number; look?: string; spd?: number; ctl?: number; drv?: [string, string | number, string]; binds?: Bind[]; jobs?: number };
 // 빌더의 R 메뉴
 type HomeMenu = '' | 'main' | 'game' | 'boss' | 'prank';
-const MENU_TITLE: Record<string, string> = { main: '고원 메뉴', game: '미니게임', boss: '보스 소환', prank: '장난' };
+const MENU_TITLE: Record<string, string> = { main: '교실 메뉴', game: '미니게임', boss: '보스 소환', prank: '장난' };
 const HOME_MENU: [string, string, string][] = [
   ['game', '미니게임', '다 같이 하는 놀이'],
   ['boss', '보스 소환', '선생님 부르기'],
@@ -45,12 +44,10 @@ const HOME_GAMES: [string, string, string][] = [
 ];
 // 켜고 끌 수 있는 것들. 같이 켜도 된다
 const HOME_PRANKS: [string, string, string][] = [
-  ['dark', '불 끄기', '손전등만 켜진 고원'],
+  ['dark', '불 끄기', '손전등만 켜진 교실'],
   ['ice', '빙판 바닥', '미끄러져서 바로 못 멈춘다'],
   ['size', '크기 뽑기', '누구는 거인, 누구는 꼬마'],
   ['party', '폭죽 파티', '7초 동안 펑펑'],
-  ['sunrise', '해돋이 보기', '30초 동안 해가 뜬다'],
-  ['newyear', '신년 행사 보기', '카운트다운과 불꽃놀이'],
 ];
 type PartyInfo = {
   id: string;
@@ -69,7 +66,7 @@ const W = 800;
 const H = 600;
 const { Z } = Room;
 // 교실 오른쪽 벽의 PVP서버 문. 걸어서 닿으면 들어간다
-const DOOR = { x: Room.DOOR.x * Room.Z, y: 350, w: 84, h: 128 }; // 고원 크기로
+const DOOR = { x: 752, y: 350, w: 84, h: 128 };
 const HOME_DASH = 1000; // 홈 대시 한 칸이 다시 차는 시간(ms)
 const cssVar = (c: string) => ({ '--c': c }) as CSSProperties;
 const LOGO_COLORS = ['#ff6b9a', '#ffd84d', '#4c9bff', '#3dbf6e', '#9b6bff', '#ff9f1c'];
@@ -197,7 +194,7 @@ function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs:
             <br />
             친구는 <b>열린 파티</b>에서 참가하거나 초대 링크로 들어와. 파티장이 <b>전투 시작</b>!
           </p>
-          <p className="muted">선생님은 이리저리 마음대로 돌아다니고, 체력이 줄면 페이즈가 바뀌면서 더 세져.</p>
+          <p className="muted">선생님은 교실을 마음대로 돌아다니고, 체력이 줄면 페이즈가 바뀌면서 더 세져.</p>
         </>
       ),
     },
@@ -335,7 +332,7 @@ function Tutorial({ onClose, jobs, diffs, config }: { onClose: () => void; jobs:
       content: (
         <>
           <p>
-            로비에서 <b>WASD</b>로 오른쪽 끝까지 걸어가서 <b>보라색 문</b>에 들어가면 돼. <b>한 명이 보스</b>가 되고 나머지(최대 6명)는 한 팀이 되어 싸워!
+            홈 교실에서 <b>WASD</b>로 걸어서 오른쪽 벽의 <b>보라색 문</b>에 들어가면 돼. <b>한 명이 보스</b>가 되고 나머지(최대 6명)는 한 팀이 되어 싸워!
           </p>
           <p>
             <b>보스</b>는 선생님 모습과 <b>스킬 6개</b>를 골라. WASD로 움직이고, 마우스로 노리고, <b>1~6</b> 키로 스킬을 써. 떨어뜨리거나 돌진하는 스킬은 번호를 누르고 원하는 곳을 <b>클릭</b>! 스킬은 1성 3개, 2성 2개(2페이즈부터), 3성 1개(3페이즈부터)! 겹쳐서 쓸 수 있고, 기본 공격은 없어.
@@ -547,11 +544,10 @@ export default function LobbyPage() {
     socketRef.current = socket;
 
     // 내 캐릭터는 이 화면에서 바로 움직이고 위치를 서버에 알려준다 (조작이 밀리지 않게)
-    const my = { x: 0, y: 0, moveT: 0, dashLeft: 0, dashDx: 0, dashDy: 0, vy: 0, maxX: Room.W, init: false, dashFull: 0, sentAt: 0, sx: 0, sy: 0, ep: 0 };
+    const my = { x: 0, y: 0, moveT: 0, dashLeft: 0, dashDx: 0, dashDy: 0, vy: 0, init: false, dashFull: 0, sentAt: 0, sx: 0, sy: 0, ep: 0 };
     const fx = createHomeFx();
     const world = createHomeWorld();
     let aimAt = 0;
-    let cam = -1; // 카메라 왼쪽 끝 (세계 좌표). 아직 안 정했으면 -1
     const meNow = () => playersRef.current.find((p) => p.id === socket.id);
     const ready: Record<SkillKey, number> = { q: 0, e: 0, r: 0 };
     const mouse = { x: Room.W / 2, y: 320 };
@@ -580,10 +576,7 @@ export default function LobbyPage() {
     });
     let gone = false;
     let sentKeys = '';
-    const spot = (id: string) => {
-      const p = id === socket.id ? my : playersRef.current.find((q) => q.id === id);
-      return p && { x: p.x, y: fy(p.y) };
-    };
+    const spot = (id: string) => (id === socket.id ? my : playersRef.current.find((p) => p.id === id));
     socket.on('lobbyState', (list: LobbyPlayer[]) => {
       playersRef.current = list;
       const me = list.find((p) => p.id === socket.id);
@@ -601,7 +594,7 @@ export default function LobbyPage() {
       }
     });
     socket.on('home', (s: HomeState) => {
-      world.recv(s, socket.id || '', fx.burst, spot, (text, bad) => (codeOut.current ? codeOut.current(text, bad) : world.note(my.x, fy(my.y) - 70, text, bad)), () => setCodeOpen(false));
+      world.recv(s, socket.id || '', fx.burst, spot, (text, bad) => (codeOut.current ? codeOut.current(text, bad) : world.note(my.x, my.y - 70, text, bad)), () => setCodeOpen(false));
       setHomeOn([s.pvp && 'pvp', s.ball && 'ball', s.dark && 'dark', s.ice && 'ice', s.size && 'size'].filter(Boolean).join(' '));
     });
     socket.on('pvpCount', (n: number) => (pvpCountRef.current = n));
@@ -652,16 +645,14 @@ export default function LobbyPage() {
       if (!my.init || meNow()?.dead || my.dashLeft > 0 || my.dashFull - now > (Movement.DASH_MAX - 1) * HOME_DASH || !Movement.startDash(my, keys)) return;
       my.dashFull = Math.max(my.dashFull, now) + HOME_DASH;
       sfx('dash', 1 + 0.15 * Math.round((my.dashFull - now) / HOME_DASH - 1));
-      fx.burst(my.x, fy(my.y) + 34, 10, ['#ffffff', '#e8dcc4'], 140);
+      fx.burst(my.x, my.y, 10, ['#ffffff', '#e8dcc4'], 140);
     };
     const onMouse = (e: MouseEvent) => {
       const r = canvasRef.current?.getBoundingClientRect();
       if (!r?.width) return;
-      mouse.x = ((e.clientX - r.left) / r.width) * Room.VIEW;
+      mouse.x = ((e.clientX - r.left) / r.width) * Room.W;
       mouse.y = ((e.clientY - r.top) / r.height) * Room.H;
-      if (world.state()?.flip) Object.assign(mouse, { x: Room.VIEW - mouse.x, y: Room.H - mouse.y });
-      mouse.x += cam;
-      mouse.y = gy(mouse.y); // 화면은 앞에서 본 그림이라 땅 위의 자리로 되돌린다
+      if (world.state()?.flip) Object.assign(mouse, { x: Room.W - mouse.x, y: Room.H - mouse.y });
     };
     window.addEventListener('mousemove', onMouse);
     // 코드 창의 mouse, clicked() 가 쓴다. 빌더일 때만 보낸다
@@ -757,7 +748,7 @@ export default function LobbyPage() {
         if (isTouch()) {
           // 휴대폰: 제일 가까운 상대를 저절로 겨눈다
           const b = world.state()?.boss;
-          const foes = [...playersRef.current.filter((q) => q.id !== socket.id && !q.dead), ...(b ? [{ x: b.x, y: gy(b.y) }] : [])].sort((a, c) => Math.hypot(a.x - my.x, a.y - my.y) - Math.hypot(c.x - my.x, c.y - my.y));
+          const foes = [...playersRef.current.filter((q) => q.id !== socket.id && !q.dead), ...(b ? [b] : [])].sort((a, c) => Math.hypot(a.x - my.x, a.y - my.y) - Math.hypot(c.x - my.x, c.y - my.y));
           if (foes[0]) Object.assign(mouse, { x: foes[0].x, y: foes[0].y });
         }
         sendMouse(false);
@@ -797,11 +788,7 @@ export default function LobbyPage() {
           socket.emit('lobbyAt', Math.round(my.x), Math.round(my.y), my.ep);
         }
       }
-      // 그릴 때 쓰는 자리 (앞에서 본 높이)
-      const posOf = (id: string) => {
-        const p = id === socket.id ? (my.init ? my : undefined) : renderPos.get(id);
-        return p && { x: p.x, y: fy(p.y) };
-      };
+      const posOf = (id: string) => (id === socket.id ? (my.init ? my : undefined) : renderPos.get(id));
       fx.step(dt, posOf);
       const c = canvasRef.current;
       const ctx = c?.getContext('2d');
@@ -819,31 +806,50 @@ export default function LobbyPage() {
           ctx.translate(W, H);
           ctx.rotate(Math.PI);
         }
-        const now0 = Date.now();
-        const fest = festival(now0, world.state()?.ny);
-        // 카메라: 나를 따라가고, 11시 59분과 첫 해가 뜰 때는 앞뒤 1분 동안 가운데 전망대에 고정
-        const end = Room.W - Room.VIEW;
-        const sunUp = world.state()?.sun != null ? (world.state()!.sun! - PREVIEW_RISE) * 30 : fest.rise; // 첫 해가 뜨고 몇 초
-        const to = Math.abs(fest.t) <= 60 || Math.abs(sunUp) <= 60 ? end / 2 : Math.max(0, Math.min(end, my.x - Room.VIEW / 2));
-        const was = cam;
-        cam = cam < 0 || !my.init ? to : cam + (to - cam) * (1 - Math.exp(-dt * 6));
-        if (was >= 0) mouse.x += cam - was; // 마우스는 화면에 가만히 있다
-        const px = cam * Z;
-        const dark = drawMeadow(ctx, s, now0, px, world.state()?.sun, (night) => {
-          const near = Math.max(1 - Math.max(0, Math.abs(fest.t) - 3000) / 600, 1 - Math.max(0, Math.abs(sunUp) - 1500) / 300);
-          drawLanterns(ctx, now0 / 1000, 26, Math.min(1, near) * Math.max(0.35, night));
-          drawFireworks(ctx, fest.t, 180);
-          drawFireworks(ctx, sunUp, 20);
-        });
-        ctx.save();
-        ctx.translate(-px, 0);
-        drawBoard(ctx, s, world.state()?.sun != null ? { ...fest, t: 999, on: true } : fest, sunUp); // 해돋이 미리 보기 때는 해까지 남은 시간
-        drawPhotos(ctx, teachersRef.current.filter((q) => !q.hidden && !q.dummy && !q.survive), s, dark, fest);
-        ctx.restore();
-        // PVP서버 문
-        const gate = () => {
+        ctx.drawImage(paper(W, H), 0, 0);
+        // 게시판 + 선생님 사진
+        ctx.fillStyle = '#e9d7b5';
+        ctx.fillRect(0, 0, W, 128);
+        ctx.fillStyle = 'rgba(43,34,51,0.06)';
+        for (let i = 0; i < 60; i++) ctx.fillRect((i * 137) % W, (i * 53) % 128, 3, 3);
+        ctx.fillStyle = INK;
+        ctx.fillRect(0, 126, W, 3);
+        txt(ctx, '이번 학기 보스', 60, 30, 16, INK, 'left', '', 'title');
+        const ts = teachersRef.current.filter((q) => !q.hidden && !q.dummy && !q.survive);
+        ts.forEach((tc, i) => {
+          const x = W / 2 + 60 + (i - (ts.length - 1) / 2) * Math.min(170, (W - 200) / ts.length);
+          const rot = (i % 2 ? 1 : -1) * 0.05;
           ctx.save();
-          ctx.scale(1 / Z, 1 / Z);
+          ctx.translate(x, 62);
+          ctx.rotate(rot + Math.sin(s * 1.3 + i) * 0.015);
+          ctx.fillStyle = 'rgba(43,34,51,0.2)';
+          ctx.fillRect(-44, -48, 92, 108);
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(-46, -52, 92, 108);
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(-46, -52, 92, 108);
+          ctx.fillStyle = tc.color;
+          ctx.globalAlpha = 0.25;
+          ctx.fillRect(-38, -44, 76, 72);
+          ctx.globalAlpha = 1;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(-38, -44, 76, 72);
+          ctx.clip();
+          drawArt(ctx, bossArt(tc.id, tc.color, 0), 0, -8, BOSS_BOX.cx, BOSS_BOX.cy, { scale: 0.66 });
+          ctx.restore();
+          ctx.strokeRect(-38, -44, 76, 72);
+          txt(ctx, tc.subject, 0, 47, 15, INK, 'center', '', 'title');
+          ctx.beginPath();
+          ctx.arc(0, -52, 6, 0, Math.PI * 2);
+          ctx.fillStyle = LOGO_COLORS[i % LOGO_COLORS.length];
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        });
+        // PVP서버 문
+        {
           const { x, y, w, h } = DOOR;
           const glow = 0.5 + 0.5 * Math.sin(s * 3);
           ctx.fillStyle = `rgba(155,107,255,${0.1 + glow * 0.1})`;
@@ -878,8 +884,7 @@ export default function LobbyPage() {
           txt(ctx, pvpCountRef.current ? `${pvpCountRef.current}명 싸우는 중` : '걸어서 입장', x - 6, y + h / 2 + 22, 14, INK, 'center', '#fff', 'title', 5);
           const ax = x - w / 2 - 34 + Math.sin(s * 5) * 5;
           txt(ctx, '→', ax, y + 14, 34, '#9b6bff', 'center', '#fff', 'title', 6);
-          ctx.restore();
-        };
+        }
 
         const list = playersRef.current;
         const ids = new Set(list.map((p) => p.id));
@@ -888,14 +893,14 @@ export default function LobbyPage() {
         const angOf = (id: string) => (id === socket.id ? aim() : null);
         ctx.save();
         ctx.scale(Z, Z);
-        ctx.translate(-cam, 0);
         world.under(ctx, s, dt);
         fx.draw(ctx, s, true, posOf, everyone, angOf);
-        const person = (q: LobbyPlayer) => {
+        const sorted = [...list].sort((a, b) => a.y - b.y);
+        for (const q of sorted) {
           const p = q.id === socket.id && my.init ? { ...q, x: my.x, y: my.y } : q;
           let r = renderPos.get(p.id);
           if (!r) {
-            r = { x: p.x, y: p.y, moving: 0, ang: 1 };
+            r = { x: p.x, y: p.y, moving: 0, ang: Math.PI / 2 };
             renderPos.set(p.id, r);
           }
           const dx = p.x - r.x;
@@ -909,18 +914,24 @@ export default function LobbyPage() {
           }
           const mv = Math.hypot(dx, dy) > (p.id === socket.id ? 0.2 : 1.2);
           r.moving = mv ? 0.15 : Math.max(0, r.moving - dt);
-          if (mv && Math.abs(dx) > 0.3) r.ang = dx < 0 ? -1 : 1; // 보는 쪽
-          const ry = fy(Math.max(Room.TOP, r.y));
-          const big = (p.size || 1) * far(ry);
+          if (mv) {
+            // 걷는 방향으로 부드럽게 돌기
+            const to = Math.atan2(dy, dx) - r.ang;
+            r.ang += Math.atan2(Math.sin(to), Math.cos(to)) * Math.min(1, dt * 14);
+          }
+          const walking = r.moving > 0;
+          const frame = walking ? 1 + (Math.floor(s * 8) % 2) : 0;
+          const ry = Math.max(Room.TOP, r.y);
+          const big = p.size || 1;
           if (p.dead) {
             txt(ctx, `${Math.ceil(p.dead / 1000)}초 뒤 부활`, r.x, ry, 23, INK, 'center', '#fff', 'title', 7);
-            return;
+            continue;
           }
           const alpha = p.out ? 0.3 : p.inv && Math.floor(s * 12) % 2 ? 0.45 : 1;
           const spin = world.state()?.dance ? Math.sin(s * 9 + r.x) * 0.6 : 0;
           tinted(world.state()?.tints?.[`p:${p.id}`], () => {
           if (p.look) drawLook(ctx, p.look, r.x, ry, 26 * big, s, spin || Math.sin(s * 5) * 0.05);
-          else drawStand(ctx, p.job, p.color, r.x, ry, big * 1.3, s, r.moving > 0, r.ang < 0, alpha, spin);
+          else drawArt(ctx, playerArt(p.job, p.color, spin ? 1 + (Math.floor(s * 8) % 2) : frame), r.x, ry, PLAYER_BOX.cx, PLAYER_BOX.cy, { scale: 1.35 * big, rot: r.ang + spin, shadow: true, alpha });
           });
           if (p.ctl === 3) txt(ctx, '얼어붙었다!', r.x, ry + 52 * big, 18, '#2f9fe0', 'center', '#fff', 'title', 6);
           if (p.ctl === 1) txt(ctx, '조종당하는 중', r.x, ry + 52 * big, 18, '#2fbf71', 'center', '#fff', 'title', 6);
@@ -941,29 +952,20 @@ export default function LobbyPage() {
             ctx.strokeStyle = INK;
             ctx.stroke();
           }
-        };
-        // 뒤에 있는 것부터 그린다
-        [
-          { y: fy(Room.DOOR.y + 60), draw: gate },
-          { y: fireAt, draw: () => drawFire(ctx, s, dark) },
-          ...world.things(s, dt),
-          ...list.map((q) => ({ y: fy(q.id === socket.id && my.init ? my.y : q.y), draw: () => person(q) })),
-        ]
-          .sort((a, b) => a.y - b.y)
-          .forEach((q) => q.draw(ctx));
+        }
         fx.draw(ctx, s, false, posOf, everyone, angOf);
-        world.over(ctx, s, dt, posOf);
+        world.over(ctx, s, dt, (id) => (id === socket.id ? my : renderPos.get(id)));
         ctx.restore();
-        world.dark(ctx, everyone(), cam);
+        world.dark(ctx, everyone());
         ctx.restore();
         world.hud(ctx, dt);
 
         // 스킬 칸
         const j = jobsRef.current.find((q) => q.id === jobRef.current);
         if (j) {
-          ctx.globalAlpha = fy(my.y) * Z > H - 110 && Math.abs((my.x - cam) * Z - W / 2) < 170 ? 0.35 : 1;
+          ctx.globalAlpha = my.y * Z > H - 110 && Math.abs(my.x * Z - W / 2) < 170 ? 0.35 : 1;
           const now = Date.now();
-          (['q', 'e', 'r'] as const).forEach((k, i) => drawHomeSlot(ctx, W / 2 - 138 + i * 78, H - 68, k.toUpperCase(), j.build && k === 'r' ? 'build' : homeIcon(j, k), j.build && k === 'r' ? '고원 메뉴' : specOf(j, k).name, Math.max(0, ready[k] - now), HOME_CD[k]));
+          (['q', 'e', 'r'] as const).forEach((k, i) => drawHomeSlot(ctx, W / 2 - 138 + i * 78, H - 68, k.toUpperCase(), j.build && k === 'r' ? 'build' : homeIcon(j, k), j.build && k === 'r' ? '교실 메뉴' : specOf(j, k).name, Math.max(0, ready[k] - now), HOME_CD[k]));
           drawHomeSlot(ctx, W / 2 + 96, H - 68, 'SPACE', 'dash', '대시', Math.max(0, my.dashFull - now - (Movement.DASH_MAX - 1) * HOME_DASH), HOME_DASH);
           (self?.binds || []).forEach(([key, label, left, max], i) => drawHomeSlot(ctx, W / 2 + 168 + (i % 4) * 56, H - 68 - Math.floor(i / 4) * 68, key, 'build', label, left, max));
           if (self?.drv) txt(ctx, `${self.drv[2]} 조종 중 · SPACE 돌진 · Q 끝내기`, W / 2, H - 100, 20, '#4dff9a', 'center', INK, 'title', 7);

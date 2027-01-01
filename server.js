@@ -80,7 +80,7 @@ app.prepare().then(() => {
         name: G.freeName(name, [...lobby.values()].filter((p) => p.id !== socket.id).map((p) => p.name)),
         job: j.id,
         color: j.color,
-        x: Room.W / 2 - 350 + Math.random() * 700, // 가운데 전망대 근처
+        x: 100 + Math.random() * (Room.W - 480), // 오른쪽 벽의 PVP 문에서 떨어진 곳
         y: Room.TOP + 40 + Math.random() * (Room.H - Room.TOP - 160),
         cds: {},
       };
